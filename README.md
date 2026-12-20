@@ -311,7 +311,7 @@ Windows support is new and experimental: expect rough edges, and please report w
 ### The transcript
 
 - **Grouped by author**, with avatars and times. Point at a line for its time, or switch on *Show timestamps* for every line.
-- **Markdown** with tables, links that open in a new tab, and code blocks with a *Copy* button.
+- **Markdown** with tables, links that open in a new tab, and code blocks with *Wrap* and *Copy* buttons.
 - **File links**: a file path the agent writes in backticks, and each file in a tool card, opens the file with the system's default program, on the machine Mirador runs on, if it is in the workspace or the agent changed it. A script opens as text, in the system's text editor or a program named in *Settings → Files and links → File links*, since the program for its type could run it. A program, or a link that leads to one, opens nothing. On another computer or a phone, the file shows on the canvas there instead: text and code, Markdown, images, HTML in a sealed frame, and PDFs (text in fonts a PDF does not embed may look different), each with a *Download*; any other file, and a program, is only a download.
 - **Thinking** (folded), the agent's **plan** as a checklist, mode changes, turn ends and errors.
 - **What a longer turn did**: a turn that ended by itself after two minutes or more leaves a line under its reply, such as *Took 18 min · 9 files edited*: how long the turn took, waits for you included, and how many files its edit tools changed, its subagents' included. Files a command changed are not counted; *Changes → This turn* lists those too.
@@ -476,7 +476,7 @@ A sandbox keeps an agent apart from the rest of your computer, so it can work fr
 
 - **Appearance**: your profile (name, colour and picture), language, text size, canvas text size, theme (Light, Dark, Match system), *Waiting for you* style, workspace colours, machine colours, and pulsing status dots. Many choices come with pictures.
 - **Conversations**: *Sending while the agent works* (Enter or ⌥Enter to steer), message box style and formatting buttons, room GIF search, reminders (morning time), long lists (conversations per workspace) and older conversations fold, how long shared conversations last, side chat access (read-only vs write), check spelling (and spelling languages on Linux), and macOS typing aids.
-- **Transcript**: how shell commands show (style, colours, font and text size), timestamps, and whether long lines in code blocks wrap.
+- **Transcript**: how shell commands show (style, colours, font and text size), timestamps, and whether long lines in code blocks wrap (each code block's own Wrap button changes just that block).
 - **Templates**: your prompt templates.
 - **Files and links**: the program scripts open in from file links, your editor (for *Open in…* links), and images from other sites.
 - **Host**: which Claude Code program the host runs when not the one it finds, keeping the computer awake while agents work, which sandbox engine to use, the default base image of sandboxes, and disk space kept for sandboxes (with removal of unused images and tools).

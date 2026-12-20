@@ -24,7 +24,6 @@ import { applyNestedScroll } from "./nested-scroll.ts";
 import { applyTextCursor } from "./text-cursor.ts";
 import { applyTheme, giveThemeToDesktopApp, storedTheme, takeThemeFromTheRail } from "./theme.ts";
 import { applyTimestampsShown, storedTimestampsShown } from "./timestamps.ts";
-import { applyCodeWrap } from "./code-wrap.ts";
 import { applyWaitingStyle, storedWaitingStyle } from "./waiting.ts";
 import { applyWorkspaceColorStyle } from "./workspace-colors.ts";
 
@@ -38,7 +37,6 @@ takeMessageBoxFromTheRail();
 takeComposerHeightFromTheRail();
 applyShellAppearance(storedShellAppearance());
 applyTimestampsShown(storedTimestampsShown());
-applyCodeWrap();
 applyPulses(storedPulsesOn());
 keepPulsesInStep();
 applyWaitingStyle(storedWaitingStyle());

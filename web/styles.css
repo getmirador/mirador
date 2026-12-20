@@ -36,13 +36,14 @@
   --rail-hover: light-dark(rgb(24 24 48 / 0.05), rgb(255 255 255 / 0.05));
   --rail-selected: light-dark(rgb(24 24 48 / 0.08), rgb(255 255 255 / 0.09));
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --sans: "Inter var", Inter, -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
   --font-scale: 1;
   /* A url() image cannot read light-dark() or currentColor, so the theme rules below swap in a variant stroked as
      --muted is in that theme. (Consumers that paint through a mask follow the token by themselves.) */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2362656e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --select-chevron-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238d909a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   color-scheme: light;
-  font-family: "Inter var", Inter, -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  font-family: var(--sans);
   font-size: calc(13.5px * var(--font-scale));
   -webkit-font-smoothing: antialiased;
 }
@@ -4892,26 +4893,34 @@ button.waiting-pill.workspace-held {
 }
 
 /* Breaks only where the line is drawn: the text, and so what Copy or a selection takes, keeps its lines as written. */
-:root[data-code-wrap="wrap"] .markdown pre {
+.markdown pre[data-wrap="wrap"] {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* A wrapped first line can't scroll out from under the Copy button, so it ends before the button; generated text is neither copied nor selected. */
-:root[data-code-wrap="wrap"] .copyable-code > pre::before {
-  content: attr(data-copy-room);
+/* A wrapped first line can't scroll out from under the buttons, so it ends before them; generated text is neither copied nor selected.
+   Drawn in the buttons' font, with the side padding making up for their own padding, borders and the gap less the space between the labels. */
+.copyable-code > pre[data-wrap="wrap"]::before {
+  content: attr(data-buttons-room);
   float: right;
   visibility: hidden;
-  padding: 1px 8px;
+  padding: 1px 19px;
+  font-family: var(--sans);
+  font-weight: 500;
   font-size: calc(12px * var(--font-scale));
   line-height: 1;
-  white-space: nowrap;
+  white-space: pre;
 }
 
-.code-copy {
+.code-actions {
   position: absolute;
   top: 5px;
   right: 5px;
+  display: flex;
+  gap: 4px;
+}
+
+.code-action {
   padding: 1px 8px;
   border-radius: 4px;
   color: var(--muted);
@@ -4921,14 +4930,14 @@ button.waiting-pill.workspace-held {
   opacity: 0;
 }
 
-.copyable-code:hover .code-copy,
-.code-copy:focus-visible,
-.code-copy.shown {
+.copyable-code:hover .code-action,
+.code-actions:has(:focus-visible) .code-action,
+.code-action.shown {
   opacity: 1;
 }
 
 @media (hover: none) {
-  .code-copy {
+  .code-action {
     opacity: 1;
   }
 }

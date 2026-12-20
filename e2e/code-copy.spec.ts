@@ -63,6 +63,8 @@ test("each code block in a reply has a Copy button, shown on hover or always on 
     await page.locator(".chat-header h2").hover();
     await commandsCopy.focus();
     await page.keyboard.press("Shift+Tab");
+    await expect(commandsBlock.locator(".code-wrap")).toBeFocused();
+    await shown(commandsBlock.locator(".code-wrap"));
     await page.keyboard.press("Tab");
     await expect(commandsCopy).toBeFocused();
     await shown(commandsCopy);
@@ -132,6 +134,7 @@ test("each code block in a reply has a Copy button, shown on hover or always on 
     const buttons = touchPage.locator(".message.agent").first().locator(".code-copy");
     await expect(buttons).toHaveCount(2);
     for (const button of await buttons.all()) await shown(button);
+    for (const button of await touchPage.locator(".message.agent").first().locator(".code-wrap").all()) await shown(button);
     await touchContext.close();
   });
 
@@ -140,5 +143,6 @@ test("each code block in a reply has a Copy button, shown on hover or always on 
     await page.reload();
     await linkBlock.hover();
     await expect(linkCopy).toHaveText("Másolás");
+    await expect(linkBlock.locator(".code-wrap")).toHaveText("Tördelés");
   });
 });

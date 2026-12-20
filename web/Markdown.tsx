@@ -17,6 +17,7 @@ import type { RoomCustomEmoji } from "../shared/room-emojis.ts";
 import { LineIcon } from "./LineIcon.tsx";
 import { EditInEditorButton } from "./EditInEditor.tsx";
 import { roomEmojiAddress } from "./room-emojis.ts";
+import { blockCodeWrap, otherCodeWrap, useCodeWrap, type CodeWrap } from "./code-wrap.ts";
 
 /** How long a Copy button says it copied, or couldn't. */
 export const COPY_OUTCOME_SHOWN_MS = 1_500;
@@ -236,11 +237,14 @@ const remarkCustomEmojis =
     split(tree);
   };
 
-/** What a wrapped block keeps clear of its first line for the Copy/Copied button, without sizing every block to the longer error label. */
-const widestCopyLabel = () => (t.chat.entry.copied.length > t.chat.entry.copy.length ? t.chat.entry.copied : t.chat.entry.copy);
+/** What a wrapped block, whose own button then reads Unwrap, keeps clear of its first line for its buttons, without sizing every block to Copy's longer error label. */
+const buttonsRoom = () => `${t.chat.entry.unwrap} ${t.chat.entry.copied.length > t.chat.entry.copy.length ? t.chat.entry.copied : t.chat.entry.copy}`;
 
 function CodeBlock({ node: _node, ...props }: ComponentProps<"pre"> & ExtraProps) {
   const block = useRef<HTMLPreElement>(null);
+  const setting = useCodeWrap();
+  const [ownWrap, setOwnWrap] = useState<CodeWrap | null>(null);
+  const wrap = blockCodeWrap(ownWrap, setting);
   const [outcome, setOutcome] = useState<"copied" | "failed" | null>(null);
   useEffect(() => {
     if (!outcome) return;
@@ -258,12 +262,22 @@ function CodeBlock({ node: _node, ...props }: ComponentProps<"pre"> & ExtraProps
   const label = outcome === "copied" ? t.chat.entry.copied : outcome === "failed" ? t.chat.entry.copyFailed : t.chat.entry.copy;
   return (
     <div className="copyable-code">
-      <pre ref={block} {...props} data-copy-room={widestCopyLabel()}>
+      <pre ref={block} {...props} data-wrap={wrap} data-buttons-room={buttonsRoom()}>
         <InsideCodeBlock.Provider value={true}>{props.children}</InsideCodeBlock.Provider>
       </pre>
-      <button type="button" className={`code-copy ${outcome ? "shown" : ""}`} onClick={copy}>
-        {label}
-      </button>
+      <div className="code-actions">
+        <button
+          type="button"
+          className="code-action code-wrap"
+          data-hint={wrap === "wrap" ? hints.unwrapCodeBlock : hints.wrapCodeBlock}
+          onClick={() => setOwnWrap(otherCodeWrap(wrap))}
+        >
+          {wrap === "wrap" ? t.chat.entry.unwrap : t.chat.entry.wrap}
+        </button>
+        <button type="button" className={`code-action code-copy ${outcome ? "shown" : ""}`} onClick={copy}>
+          {label}
+        </button>
+      </div>
     </div>
   );
 }

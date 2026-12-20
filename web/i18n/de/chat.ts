@@ -161,6 +161,8 @@ export const chat: Messages["chat"] = {
     copyLastMessageAsMarkdown: "Letzte Nachricht als Markdown kopieren",
     copied: "Kopiert",
     copyFailed: "Kopieren fehlgeschlagen",
+    wrap: "Umbrechen",
+    unwrap: "Nicht umbrechen",
   },
   timeline: {
     loading: "Wird geladen…",

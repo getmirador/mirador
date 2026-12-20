@@ -65,7 +65,7 @@ const ASK_HOST_AFTER_MS = 150;
 /** Highlighting creates a range per match, and every range slows each later change of the page. */
 export const MAX_HIGHLIGHTED = 1_000;
 
-export function textNodesOf(entry: Element, skip = ".author, .code-copy") {
+export function textNodesOf(entry: Element, skip = ".author, .code-actions") {
   const walker = document.createTreeWalker(entry.querySelector(".entry-body") ?? entry, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => (node.parentElement?.closest(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });

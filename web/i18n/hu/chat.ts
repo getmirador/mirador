@@ -156,6 +156,8 @@ export const chat: Messages["chat"] = {
     copyLastMessageAsMarkdown: "Utolsó üzenet másolása Markdownként",
     copied: "Másolva",
     copyFailed: "Nem sikerült másolni",
+    wrap: "Tördelés",
+    unwrap: "Tördelés nélkül",
   },
   timeline: {
     loading: "Betöltés…",

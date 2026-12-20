@@ -156,6 +156,8 @@ export const chat: Messages["chat"] = {
     copyLastMessageAsMarkdown: "以 Markdown 复制最后一条消息",
     copied: "已复制",
     copyFailed: "无法复制",
+    wrap: "换行",
+    unwrap: "不换行",
   },
   timeline: {
     loading: "加载中…",

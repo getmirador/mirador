@@ -84,8 +84,10 @@ test("Wrap long lines in code blocks breaks a code block's long lines to fit, wh
   await expect(highlighted.pre.locator(".token.keyword", { hasText: "const" })).toHaveCount(1);
 
   const heightsUnwrapped = await test.step("by default a long line scrolls sideways", async () => {
-    expect(await page.evaluate(() => document.documentElement.dataset.codeWrap)).toBe("scroll");
-    for (const { pre } of blocks) expect(await scrollsSideways(pre)).toBe(true);
+    for (const { pre } of blocks) {
+      await expect(pre).toHaveAttribute("data-wrap", "scroll");
+      expect(await scrollsSideways(pre)).toBe(true);
+    }
     return Promise.all(blocks.map(async ({ pre }) => (await pre.boundingBox())!.height));
   });
 
@@ -102,15 +104,16 @@ test("Wrap long lines in code blocks breaks a code block's long lines to fit, wh
     await expect(highlighted.pre.locator(".token.keyword", { hasText: "const" })).toHaveCount(1);
   });
 
-  await test.step("the first line ends before the Copy button, which would otherwise cover its end with no scrolling to uncover it", async () => {
+  await test.step("the first line ends before the Wrap and Copy buttons, which would otherwise cover its end with no scrolling to uncover it", async () => {
     for (const { block, pre, copy } of blocks) {
       await block.hover();
       await expect(copy).toHaveCSS("opacity", "1");
-      const button = (await copy.boundingBox())!;
+      const group = (await block.locator(".code-actions").boundingBox())!;
+      const copyWidth = (await copy.boundingBox())!.width;
       const [firstEnd, secondEnd] = await firstLinesEnds(pre);
-      expect(firstEnd).toBeLessThanOrEqual(button.x);
-      expect(button.x - firstEnd, "room reserved matches Copy/Copied rather than the longer error label").toBeLessThan(button.width);
-      expect(secondEnd, "the next line, below the button, runs on under its column").toBeGreaterThan(button.x + button.width / 2);
+      expect(firstEnd, `first line ends at ${firstEnd}, the buttons start at ${group.x}`).toBeLessThanOrEqual(group.x);
+      expect(group.x - firstEnd, "room reserved matches Wrap/Unwrap and Copy/Copied rather than the longer error label").toBeLessThan(copyWidth);
+      expect(secondEnd, "the next line, below the buttons, runs on under their column").toBeGreaterThan(group.x + group.width / 2);
     }
   });
 
@@ -140,6 +143,107 @@ test("Wrap long lines in code blocks breaks a code block's long lines to fit, wh
     await plain.block.hover();
     await plain.copy.click();
     await expect.poll(() => clipboard(page)).toBe(asCopied(PLAIN_CODE));
+  });
+});
+
+test("A code block's own Wrap button wraps just that block, and Unwrap brings back scrolling even with the setting on", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await signIn(page, host);
+  // The host keeps the project the first test added, when this one runs after it.
+  const addProject = page.getByRole("button", { name: "+ Add a project directory" });
+  const newConversation = page.getByRole("button", { name: "+ New conversation" });
+  await expect(addProject.or(newConversation).first()).toBeVisible();
+  if (await addProject.isVisible()) await addWorkspace(page, host.projectDir);
+  const conversationId = await startConversation(page);
+  await host.stop();
+  execFileSync("bun", [join(import.meta.dirname, "seed-events.ts"), join(host.dataDir, "state.sqlite"), conversationId, JSON.stringify(turn)]);
+  await host.start();
+  await reloadFromRestartedHost(page);
+
+  const [first, second] = [PLAIN_CODE, TS_CODE].map((code, index) => {
+    const block = page.locator(".message.agent").first().locator(".copyable-code").nth(index);
+    return { code, block, pre: block.locator("pre"), wrap: block.locator(".code-wrap"), copy: block.locator(".code-copy") };
+  });
+  await expect(first.pre).toContainText("listener-29=created");
+  for (const { pre } of [first, second]) await expect(pre).toHaveAttribute("data-wrap", "scroll");
+
+  await test.step("both blocks scroll sideways and offer Wrap, with a hint saying so", async () => {
+    for (const { pre, wrap } of [first, second]) {
+      expect(await scrollsSideways(pre)).toBe(true);
+      await expect(wrap).toHaveText("Wrap");
+      await expect(wrap).toHaveAttribute("data-hint", /.+/);
+    }
+  });
+
+  await test.step("a block's Wrap button wraps only that block, and its Copy still takes the code as written", async () => {
+    await first.block.hover();
+    await first.wrap.click();
+    await expect.poll(() => scrollsSideways(first.pre)).toBe(false);
+    await expect(first.wrap).toHaveText("Unwrap");
+    await expect(first.pre).toHaveAttribute("data-wrap", "wrap");
+    expect(await scrollsSideways(second.pre)).toBe(true);
+    await expect(second.wrap).toHaveText("Wrap");
+
+    await page.evaluate(() => navigator.clipboard.writeText(""));
+    await first.block.hover();
+    await first.copy.click();
+    await expect.poll(() => clipboard(page)).toBe(asCopied(PLAIN_CODE));
+
+    await first.block.hover();
+    const group = (await first.block.locator(".code-actions").boundingBox())!;
+    const [firstEnd] = await firstLinesEnds(first.pre);
+    expect(firstEnd, `first line ends at ${firstEnd}, the buttons start at ${group.x}`).toBeLessThanOrEqual(group.x);
+  });
+
+  await test.step("Find in the conversation doesn't match the buttons' labels", async () => {
+    await expect(first.wrap).toHaveText("Unwrap");
+    await page.locator(".chat-header").getByRole("button", { name: "Find" }).click();
+    const bar = page.getByRole("search");
+    const tally = bar.locator(".find-tally");
+    await bar.getByLabel("Find in this conversation").fill("listener-29");
+    await expect(tally).toHaveText("1 of 1");
+    for (const label of ["Unwrap", "Wrap", "Copy"]) {
+      await bar.getByLabel("Find in this conversation").fill(label);
+      await expect(tally, `"${label}" is a button label, not the reply's text`).toHaveText(/^No matches/);
+    }
+    await page.keyboard.press("Escape");
+  });
+
+  await test.step("Unwrap makes the block scroll again", async () => {
+    await first.block.hover();
+    await first.wrap.click();
+    await expect.poll(() => scrollsSideways(first.pre)).toBe(true);
+    await expect(first.wrap).toHaveText("Wrap");
+    await expect(first.pre).toHaveAttribute("data-wrap", "scroll");
+  });
+
+  await test.step("with the setting on, a block whose own button was used keeps its choice while the other follows the setting", async () => {
+    await first.block.hover();
+    await first.wrap.click();
+    await expect(first.wrap).toHaveText("Unwrap");
+    await first.block.hover();
+    await first.wrap.click();
+    await expect(first.wrap).toHaveText("Wrap");
+
+    await openSettings(page, "Transcript");
+    await page.getByLabel("Wrap long lines in code blocks").check();
+    await page.keyboard.press("Escape");
+    await expect.poll(() => scrollsSideways(second.pre)).toBe(false);
+    await expect(second.wrap).toHaveText("Unwrap");
+    expect(await scrollsSideways(first.pre), "the block that chose to scroll keeps scrolling").toBe(true);
+    await expect(first.wrap).toHaveText("Wrap");
+  });
+
+  await test.step("Unwrap on a block that wraps by the setting makes only it scroll", async () => {
+    await second.block.hover();
+    await second.wrap.click();
+    await expect.poll(() => scrollsSideways(second.pre)).toBe(true);
+    await expect(second.wrap).toHaveText("Wrap");
+    await expect(second.pre).toHaveAttribute("data-wrap", "scroll");
+    await first.block.hover();
+    await first.wrap.click();
+    await expect.poll(() => scrollsSideways(first.pre)).toBe(false);
+    expect(await scrollsSideways(second.pre)).toBe(true);
   });
 });
 

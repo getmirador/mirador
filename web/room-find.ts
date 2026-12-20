@@ -8,7 +8,7 @@ import { joinedText, rangesOver, scrollToMiddle } from "./text-ranges.ts";
 
 /** Chrome, quotes and thread previews inside a room entry that are excluded so each message is counted once. */
 const SKIP_IN_ROOM_ENTRY =
-  ".author, .code-copy, .timestamp, .room-quote, .room-shared-origin, .room-react-picker-anchor, .room-reactions, .room-message-editor, .room-tags-line, .room-thread-summary, .room-inline-thread, .room-thread-line, .room-reply-in-thread, .room-vote, .room-thread-share-row, .room-working-row";
+  ".author, .code-actions, .timestamp, .room-quote, .room-shared-origin, .room-react-picker-anchor, .room-reactions, .room-message-editor, .room-tags-line, .room-thread-summary, .room-inline-thread, .room-thread-line, .room-reply-in-thread, .room-vote, .room-thread-share-row, .room-working-row";
 
 export interface ThreadTimelineHandle {
   threadId: string | null;
