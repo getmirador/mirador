@@ -84,7 +84,6 @@ export const media: Messages["media"] = {
   },
   studio: {
     title: "Média Stúdió",
-    canvasTab: "Média",
     popOut: "A Média Stúdió megnyitása külön ablakban",
     openSettings: "Médiabeállítások megnyitása",
     settingsHint: "Médiabeállítások",

@@ -84,7 +84,6 @@ export const media: Messages["media"] = {
   },
   studio: {
     title: "Estudio de medios",
-    canvasTab: "Medios",
     popOut: "Abrir Estudio de medios en su propia ventana",
     openSettings: "Abrir configuración de medios",
     settingsHint: "Configuración de medios",

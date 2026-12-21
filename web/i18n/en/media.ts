@@ -82,7 +82,6 @@ export const media = {
   },
   studio: {
     title: "Media Studio",
-    canvasTab: "Media",
     popOut: "Open Media Studio in its own window",
     openSettings: "Open Media settings",
     settingsHint: "Media settings",

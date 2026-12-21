@@ -84,7 +84,6 @@ export const media: Messages["media"] = {
   },
   studio: {
     title: "媒体工作室",
-    canvasTab: "媒体",
     popOut: "在独立窗口中打开媒体工作室",
     openSettings: "打开媒体设置",
     settingsHint: "媒体设置",

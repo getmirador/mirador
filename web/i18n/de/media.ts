@@ -84,7 +84,6 @@ export const media: Messages["media"] = {
   },
   studio: {
     title: "Medienstudio",
-    canvasTab: "Medien",
     popOut: "Medienstudio in eigenem Fenster öffnen",
     openSettings: "Medieneinstellungen öffnen",
     settingsHint: "Medieneinstellungen",
