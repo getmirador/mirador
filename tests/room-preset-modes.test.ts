@@ -34,6 +34,7 @@ function codexAgent(opensIn = "agent") {
       modes.set(sessionId, opensIn);
       return { sessionId, configOptions: modesOn(opensIn) };
     },
+    optionsOnceOffering: async (_sessionId: string, answered: SessionConfigOption[]) => answered,
     setConfigOption: async (sessionId: string, _configId: string, value: string) => {
       modes.set(sessionId, value);
       return { configOptions: modesOn(value) };
@@ -105,6 +106,7 @@ function agentWithModels() {
       chosen.set(sessionId, { model: "default", effort: "low" });
       return { sessionId, configOptions: optionsOf(sessionId) };
     },
+    optionsOnceOffering: async (_sessionId: string, answered: SessionConfigOption[]) => answered,
     setConfigOption: async (sessionId: string, configId: string, value: string) => {
       chosen.set(sessionId, { ...chosen.get(sessionId)!, [configId]: value });
       return { configOptions: optionsOf(sessionId) };
@@ -184,6 +186,7 @@ function agentOffering(models: string[]) {
       chosen.set(sessionId, models[0]!);
       return { sessionId, configOptions: optionsOf(sessionId) };
     },
+    optionsOnceOffering: async (_sessionId: string, answered: SessionConfigOption[]) => answered,
     setConfigOption: async (sessionId: string, _configId: string, value: string) => {
       chosen.set(sessionId, value);
       return { configOptions: optionsOf(sessionId) };

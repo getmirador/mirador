@@ -122,6 +122,7 @@ function stubAgent({
       return { stopReason };
     },
     closeSession: async () => {},
+    optionsOnceOffering: async (_sessionId: string, answered: SessionConfigOption[]) => answered,
   };
   return { agent, heard };
 }

@@ -92,7 +92,7 @@ const answersEndedBackgroundCommand = ({ messages }: MessagesRequest) => {
  * reply, so that call gets no result. A message starting
  * with `ADVISOR CUT OFF ` calls the advisor in a reply that only pings after the call, then goes quiet at
  * `stallAdvisorReply`, so the call gets no result; once Claude Code gives up on that reply and asks again, it runs the
- * rest in Bash. A message starting with `KEEP WRITING ` streams the rest as the reply, which then only pings and never
+ * rest in Bash and holds the reply to its output, as `hold` does, until `answerHeld`. A message starting with `KEEP WRITING ` streams the rest as the reply, which then only pings and never
  * ends, until Claude Code drops it. A message
  * starting with `WRITE ` writes the file whose absolute path follows with the words after it. A message
  * starting with `SUBAGENT ` has a subagent do the rest in the background, on the model Claude Code picks for it, and one
@@ -304,7 +304,8 @@ export class FakeClaudeApi {
     if (this.runAfterCutOff !== null && asksAfterCutOff(body)) {
       const command = this.runAfterCutOff;
       this.runAfterCutOff = null;
-      return this.send(body, response, [this.bashCall(command, false)]);
+      this.send(body, response, [this.bashCall(command, false)]);
+      return this.hold();
     }
     if (body.stream && typed.startsWith(KEEP_WRITING)) return this.send(body, response, [{ type: "text", text: typed.slice(KEEP_WRITING.length) }], { pingsAfterBlocks: true });
     this.send(body, response, this.answerTo(typed, offersBash(body)));

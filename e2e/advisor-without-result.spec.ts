@@ -91,6 +91,8 @@ test("a message sent while the advisor runs joins the turn once Claude Code give
   await expect(page.locator(".queued-delivery")).toHaveText(["joins the turn"]);
   await expect.poll(keptOutLines, { message: "the advisor call it waits on is still running" }).toEqual([expect.stringMatching(/the agent's own tool call srvtoolu_\S+ \(other\) is still open$/)]);
   api.stallAdvisorReply();
+  await expect.poll(() => eventsInOrder, { message: "the message is handed over before the agent answers the command's output, which would end the turn", timeout: 60_000 }).toContain(joining);
+  api.answerHeld();
 
   await waitForTurnToEnd(page);
   await expect(timeline).toContainText("ran-42");

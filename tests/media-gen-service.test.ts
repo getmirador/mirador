@@ -1371,6 +1371,7 @@ describe("MediaGenService generation & lifecycle", () => {
     const createStartedPromise = new Promise<void>((resolve) => {
       createStarted = resolve;
     });
+    const { promise: deleteArrived, resolve: noteDelete } = Promise.withResolvers<void>();
 
     const server = serve(async (req) => {
       const url = new URL(req.url);
@@ -1385,6 +1386,7 @@ describe("MediaGenService generation & lifecycle", () => {
       }
       if (url.pathname === "/v1/videos/vid_race" && req.method === "DELETE") {
         deleteHits += 1;
+        noteDelete();
         return new Response(null, { status: 204 });
       }
       return new Response("not found", { status: 404 });
@@ -1412,8 +1414,9 @@ describe("MediaGenService generation & lifecycle", () => {
 
     const done = await service.awaitGeneration(started.id, 5000);
     expect(done.generation.state).toBe("cancelled");
-    expect(pollHits).toBe(0);
+    await deleteArrived;
     await Bun.sleep(40);
+    expect(pollHits).toBe(0);
     expect(deleteHits).toBe(1);
   });
 

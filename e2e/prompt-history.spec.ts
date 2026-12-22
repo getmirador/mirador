@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, pasteImage, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, pasteImage, pressEnterOnceUploaded, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { ScriptedModel, scriptedOpencodeEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -108,7 +108,7 @@ test("↑ brings back what was typed before, newest first, and ↓ goes forward 
     await composer.fill("what is ");
     await pasteImage(composer, { width: 300, height: 200 });
     await expect(pasted).toHaveJSProperty("naturalWidth", 300);
-    await sendAndAwaitReply(page, () => composer.press("Enter"));
+    await sendAndAwaitReply(page, () => pressEnterOnceUploaded(composer));
     await expect(pasted).toHaveCount(0);
 
     await composer.fill("draft ");

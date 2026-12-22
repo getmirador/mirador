@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { agentEnvironment } from "../host/acp/environment.ts";
 import { applyEnvironment, parseEnvironment } from "../shared/profile-environment.ts";
-import { addWorkspace, answerCanvasQuestion, chooseFromCanvasMore, clickWorkspaceButton, conversationSettings, createProfile, dragOnto, lastAgentMessage, openCanvasHistory, openCanvasMore, openFromCanvasHistory, pasteImage, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, chooseFromCanvasMore, clickWorkspaceButton, conversationSettings, createProfile, dragOnto, lastAgentMessage, openCanvasHistory, openCanvasMore, openFromCanvasHistory, pasteImage, pressEnterOnceUploaded, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { SPARE_MODELS, ScriptedModel, opencodeProgram, scriptedOpencodeEnvironment } from "./scripted-model.ts";
 import { TestHost, spawnProgram } from "./test-host.ts";
 
@@ -267,7 +267,7 @@ test("an image pasted into the message box goes to the agent with the message an
   await expect(composer).toHaveValue("what is in [Image #1] ");
   await expect(page.locator(".pasted-images img")).toHaveJSProperty("naturalWidth", 300);
   await page.keyboard.type("this picture");
-  await composer.press("Enter");
+  await pressEnterOnceUploaded(composer);
 
   await expect(lastAgentMessage(page)).toContainText("Echo: what is in [Image #1] this picture", { timeout: 60_000 });
   expect(JSON.stringify(model.requests.at(-1))).toContain("data:image/png;base64,");

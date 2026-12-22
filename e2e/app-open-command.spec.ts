@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, signIn } from "./helpers.ts";
+import { addWorkspace, createProfile, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -23,7 +23,8 @@ test.afterAll(async () => {
 
 const composer = (page: Page) => page.locator(".composer:visible textarea");
 const appToggle = (page: Page) => page.locator(".canvas-header:visible .app-toggle");
-const view = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-frame.app iframe");
+const appFrame = (page: Page) => page.locator(".canvas-panel:visible .canvas-frame.app iframe");
+const view = (page: Page) => appFrame(page).contentFrame();
 const problem = (page: Page) => page.locator(".composer-problem:visible");
 
 test("the user opens an installed app on a file with /<app>:open, picking the file from the path menu, without the agent", async ({ page }) => {
@@ -80,6 +81,7 @@ test("the user opens an installed app on a file with /<app>:open, picking the fi
 
   await test.step("while a task runs on the file for this conversation alone, opening another is refused and the task goes on; once it's stopped, the same message opens it", async () => {
     writeFileSync(join(host.projectDir, "other.json"), JSON.stringify({ count: 9 }));
+    await untilFramePainted(page, appFrame(page));
     await view(page).getByRole("button", { name: "Wait" }).click();
     await expect(view(page).locator("#task")).toHaveText("wait running (waiting)");
     await composer(page).fill("/counter:open other.json ");

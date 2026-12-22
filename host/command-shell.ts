@@ -31,19 +31,31 @@ export function findGitBash(environment: Environment, exists: (path: string) => 
 
 const WINPID_SETTLE_MS = 200;
 const WINPID_READS = 10;
+const AGREEING_READS = 2;
+const AGREEING_READS_OF_A_JOB_STARTER = 5;
+const JOB_STARTERS = new Set(["bash", "sh", "nohup"]);
 
-function winpidReading(gitBash: string, pid: number) {
-  const reading = Bun.spawnSync([gitBash, "-c", `cat /proc/${pid}/winpid`], { stdout: "pipe", stderr: "ignore" });
-  const windowsPid = Number(reading.stdout.toString().trim());
-  return reading.exitCode === 0 && Number.isInteger(windowsPid) && windowsPid > 0 ? windowsPid : null;
+type WinpidReading = { windowsPid: number; program: string };
+
+function winpidReading(gitBash: string, pid: number): WinpidReading | null {
+  const reading = Bun.spawnSync([gitBash, "-c", `cat /proc/${pid}/winpid && cat /proc/${pid}/exename`], { stdout: "pipe", stderr: "ignore" });
+  const [winpid, exename = ""] = reading.stdout.toString().split("\n");
+  const windowsPid = Number(winpid!.trim());
+  return Number.isInteger(windowsPid) && windowsPid > 0 ? { windowsPid, program: win32.basename(exename.trim()).replace(/\.exe$/i, "") } : null;
 }
 
-/** Right after `&` the pid behind a Git Bash pid is still the bash or nohup that goes on to start the job, so read until two reads agree. */
-function settledReading(read: () => number | null, readsLeft: number, previous = read()): number | null {
-  if (previous === null || readsLeft === 0) return previous;
+/**
+ * Right after `&` the pid behind a Git Bash pid is still the bash or nohup that goes on to start the job, so read until
+ * two reads agree. On a busy machine such a starter is there for two reads too, so one of those has to stay for longer;
+ * a job that is a script of its own stays a bash.
+ */
+function settledReading(read: () => WinpidReading | null, readsLeft: number, previous = read(), agreeing = 1): number | null {
+  if (previous === null) return null;
+  const settled = agreeing >= (JOB_STARTERS.has(previous.program) ? AGREEING_READS_OF_A_JOB_STARTER : AGREEING_READS);
+  if (settled || readsLeft === 0) return previous.windowsPid;
   Bun.sleepSync(WINPID_SETTLE_MS);
   const next = read();
-  return next === previous ? next : settledReading(read, readsLeft - 1, next);
+  return settledReading(read, readsLeft - 1, next, next?.windowsPid === previous.windowsPid ? agreeing + 1 : 1);
 }
 
 /** The Windows pid of a job started from Git Bash, whose `$!` is an MSYS pid; a pid no MSYS process has stays. */

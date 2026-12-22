@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, chooseFromConversationMore, createProfile, pasteImage, reloadFromRestartedHost, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, chooseFromConversationMore, createProfile, pasteImage, pressEnterOnceUploaded, reloadFromRestartedHost, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { ScriptedModel, scriptedOpencodeEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -101,7 +101,7 @@ test("a pasted image taken out of the message box, or left out of the message se
   await expect(thumbnails).toHaveCount(2);
   await expect(composer(page)).toHaveValue("[Image #1] [Image #2] ");
   await composer(page).fill("only the first [Image #1]");
-  await composer(page).press("Enter");
+  await pressEnterOnceUploaded(composer(page));
   await expect(page.locator(".timeline:visible .message.user .message-images img")).toHaveCount(1);
   await waitForTurnToEnd(page);
   await expect.poll(() => storedImages(conversationId)).toHaveLength(1);

@@ -12,6 +12,20 @@ test.afterAll(async () => {
   await host.cleanUp();
 });
 
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = []);
+    const named = (target: EventTarget | null) => (target instanceof Element ? `${target.tagName}.${target.className}`.slice(0, 60) : String(target));
+    for (const kind of ["keydown", "keypress", "keyup", "click", "focusin", "focusout", "blur", "focus"])
+      window.addEventListener(kind, (event) => seen.push(`${Math.round(event.timeStamp)} ${kind} ${(event as KeyboardEvent).key ?? ""} ${named(event.target)} active=${named(document.activeElement)} prevented=${event.defaultPrevented}`), true);
+  });
+});
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return;
+  console.log("LAB " + (await page.evaluate(() => [...(window as unknown as { seen: string[] }).seen.slice(-40), `now active=${document.activeElement?.className} prompts=${[...document.querySelectorAll("[role=alertdialog]")].map((each) => each.getAttribute("aria-label") + "|" + each.textContent).join(";")} older=${document.querySelector(".older-group")?.outerHTML}`].join("\nLAB "))));
+});
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 test("the Older line's trash asks with a list of every conversation under it, then deletes them, the open one too", async ({ page }) => {
@@ -31,6 +45,8 @@ test("the Older line's trash asks with a list of every conversation under it, th
     await page.clock.setFixedTime(Date.now() + 8 * DAY_MS);
     await row(first).click();
     await expect(older.getByRole("button", { name: /^Older/ })).toHaveText("Older · 2");
+    // The Older line may fold in right under the pointer, which clicked the first conversation's line.
+    await page.mouse.move(0, 0);
     await expect(deleteOlder).toBeHidden();
     await older.locator(".older-heading").hover();
     await expect(deleteOlder).toBeVisible();
@@ -59,6 +75,7 @@ test("the Older line's trash asks with a list of every conversation under it, th
     await page.keyboard.press("Tab");
     await expect(deleteOlder).toBeFocused();
     await page.keyboard.press("Enter");
+    await expect(prompt).toBeVisible();
     await prompt.getByRole("button", { name: "Delete 2 conversations" }).click();
     await expect(prompt).toHaveCount(0);
     await expect(older).toHaveCount(0);

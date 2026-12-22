@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -448,7 +448,12 @@ test("updateTapCask pulls remote commits first so pushing a new cask succeeds, a
       gitIn(tapDir, "config", key!, value!);
     }
     mkdirSync(join(tapDir, "Casks"), { recursive: true });
-    writeFileSync(join(tapDir, "Casks", "mirador.rb"), 'cask "mirador" do\n  version "0.18.0"\nend\n');
+    const publishedCask = join(tapDir, "Casks", "mirador.rb");
+    writeFileSync(publishedCask, 'cask "mirador" do\n  version "0.18.0"\nend\n');
+    // Git for Windows compares times by the second, and a copy keeps its source's: two casks as long as each other,
+    // written in the same second, are the same file to it.
+    const aWeekAgo = new Date(Date.now() - 7 * 24 * 3600_000);
+    utimesSync(publishedCask, aWeekAgo, aWeekAgo);
     gitIn(tapDir, "add", ".");
     gitIn(tapDir, "commit", "-m", "Mirador 0.18.0");
     gitIn(tapDir, "push", "-u", "origin", "main");

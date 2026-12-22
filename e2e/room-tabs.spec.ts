@@ -1,7 +1,7 @@
 import { cpSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, createRoom, openRoomSettings, signIn } from "./helpers.ts";
+import { addWorkspace, createProfile, createRoom, openRoomSettings, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -20,7 +20,8 @@ test.afterAll(async () => {
 });
 
 const pulseTabButton = (page: Page) => page.locator(".canvas-panel:visible button.workspace-tab-toggle", { hasText: "Pulse" });
-const pulseFrame = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-frame.room-tab iframe");
+const pulseIframe = (page: Page) => page.locator(".canvas-panel:visible .canvas-frame.room-tab iframe");
+const pulseFrame = (page: Page) => pulseIframe(page).contentFrame();
 
 async function letIntoLaunch(page: Page, person: string, role: "Approver" | "Member" | "Guest") {
   const dialog = await openRoomSettings(page, "Launch", "People");
@@ -69,6 +70,7 @@ test("room plugin tab posts with badge, tracks roomAnswer, jumps to message, and
   });
 
   await test.step("posting from the room tab tags Builder, shows the plugin badge, completes via roomAnswer, and jumps to the message", async () => {
+    await untilFramePainted(page, pulseIframe(page));
     await pulseFrame(page).locator("#post-agent").click();
 
     const pluginEntry = page.locator(".room-timeline .room-entry").filter({ hasText: "Pulse check complete" });
@@ -94,6 +96,7 @@ test("room plugin tab posts with badge, tracks roomAnswer, jumps to message, and
       await expect(pulseFrame(asAva.page).locator("#mode")).toHaveText("editable");
       await expect(pulseFrame(asAva.page).locator("#runs li")).toHaveCount(1);
 
+      await untilFramePainted(asAva.page, pulseIframe(asAva.page));
       await pulseFrame(asAva.page).locator("#post-agent").click();
       await expect(pulseFrame(asAva.page).locator("#runs li")).toHaveCount(2);
       await expect(pulseFrame(asAva.page).locator("#runs li").first()).toContainText("finished: @Builder SAY Pulse check complete", { timeout: 20_000 });
@@ -106,6 +109,7 @@ test("room plugin tab posts with badge, tracks roomAnswer, jumps to message, and
       await expect(pulseFrame(asMia.page).locator("#post-agent")).toHaveCount(0);
       await expect(pulseFrame(asMia.page).locator("#runs li")).toHaveCount(2);
 
+      await untilFramePainted(asMia.page, pulseIframe(asMia.page));
       await pulseFrame(asMia.page).locator("#runs button.jump-run").first().click();
       await expect(asMia.page.locator(".room-timeline .room-entry.highlighted")).toHaveCount(1);
     });

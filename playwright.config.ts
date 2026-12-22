@@ -1,4 +1,14 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+
+/** The folder of an older opencode, as people run who don't update at once; the opencode on PATH is a current one. */
+const oldOpencodeFolder = process.env.MIRADOR_E2E_OLD_OPENCODE;
+
+const specsRunningOpencode = () => {
+  const folder = join(import.meta.dirname, "e2e");
+  return readdirSync(folder).filter((name) => name.endsWith(".spec.ts") && readFileSync(join(folder, name), "utf8").includes("scriptedOpencodeEnvironment"));
+};
 
 export default defineConfig({
   testDir: "e2e",
@@ -8,6 +18,10 @@ export default defineConfig({
   // The 16-core Mac runs the suite in about 10 minutes with 6, while other work runs on it too. CI runners have 4 cores.
   workers: process.platform === "darwin" ? 6 : 4,
   fullyParallel: false,
+  projects: [
+    { name: "" },
+    ...(oldOpencodeFolder ? [{ name: "old opencode", testMatch: specsRunningOpencode(), metadata: { opencodeFolder: oldOpencodeFolder } }] : []),
+  ],
   // With no file named, Playwright's JSON report would go to stdout among the list's lines.
   reporter: process.env.PLAYWRIGHT_JSON_OUTPUT_FILE ? [["list"], ["json"]] : [["list"]],
   use: {

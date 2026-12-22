@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { join, sep } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, addWorkspaceFromSidebar, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, addWorkspaceFromSidebar, reloadFromRestartedHost, signIn, startConversation } from "./helpers.ts";
 import { echo, setVariable, shellPid, sum, variableOr } from "./terminal-shell.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -87,7 +87,11 @@ test("a terminal asked for in a conversation whose folder is gone says so, rathe
   await addWorkspaceFromSidebar(page, folder);
   await page.getByRole("region", { name: "removed-project" }).getByRole("button", { name: "+ New conversation" }).click();
   await expect(page.locator(".chat-header:visible h2")).toHaveText("New conversation");
-  rmSync(folder, { recursive: true, force: true });
+  // Windows deletes no folder a process works in, as the conversation's agent does in this one.
+  await host.stop();
+  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await host.start();
+  await reloadFromRestartedHost(page);
   await page.getByRole("button", { name: "Show terminal" }).click();
   await expect(page.getByText(`The folder ${folder} does not exist, so a terminal can't open in it.`)).toBeVisible();
   await expect(page.getByText("posix_spawn")).toHaveCount(0);

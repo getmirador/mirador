@@ -127,6 +127,19 @@ function letGoOfCaretFormatLeftBehind(editor: LexicalEditor, state: EditorState)
   if (!caretStillThere) kept.timeStamp = -Infinity;
 }
 
+/**
+ * A key that comes before the selectionchange of the one before it finds the caret where that one moved it, read from the
+ * page, but still with the format it had before the move, as long as it stayed in the same text.
+ */
+function $giveMovedCaretTheFormatOfItsText(editor: LexicalEditor) {
+  const caret = $getSelection();
+  const caretBefore = editor.getEditorState().read($getSelection);
+  if (!$isRangeSelection(caret) || !$isRangeSelection(caretBefore) || !caret.isCollapsed()) return;
+  const text = caret.anchor.getNode();
+  if (!$isTextNode(text) || caret.anchor.key !== caretBefore.anchor.key || caret.anchor.offset === caretBefore.anchor.offset) return;
+  caret.format = text.getFormat();
+}
+
 /** The caret at the end of inline code, still writing code: → there turns code off before it moves on, as in Slack. */
 function $caretAtEndOfInlineCode() {
   const selection = $getSelection();
@@ -291,6 +304,7 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
         editor.registerCommand(
           KEY_DOWN_COMMAND,
           (event) => {
+            $giveMovedCaretTheFormatOfItsText(editor);
             const format = FORMAT_KEYS.find(({ code, shift }) => event.code === code && event.shiftKey === shift && (event.metaKey || event.ctrlKey) && !event.altKey);
             if (format) {
               event.preventDefault();

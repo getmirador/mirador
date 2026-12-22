@@ -508,7 +508,8 @@ test("a thread opens at its latest, follows the agent's work from there, leaves 
     const builderThread = thread(page, "Builder");
     await builderThread.locator(".room-thread-tag-chip", { hasText: "@Builder" }).click();
     const box = builderThread.getByRole("textbox", { name: "Reply in thread — tag @Builder to ask it…" });
-    await box.pressSequentially(text);
+    const tagWritten = await box.inputValue();
+    await box.fill(`${tagWritten}${text}`);
     await box.press("Enter");
   };
 

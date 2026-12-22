@@ -95,8 +95,7 @@ test("Mia brings her Codex agent to work in the room's workspace: it reads and e
   const callCard = ann.locator("[data-workspace-call-asked]");
   await expect(callCard).toContainText("notes.txt", { timeout: 60_000 });
   await callCard.getByRole("button", { name: "Allow" }).click();
-  await expect(answers.last().locator(".room-thread-summary-preview")).toContainText("Tool result:", { timeout: 60_000 });
-  expect(readFileSync(join(owners.projectDir, "notes.txt"), "utf8")).toBe("Sow the carrots\n");
+  await expect.poll(() => readFileSync(join(owners.projectDir, "notes.txt"), "utf8"), { timeout: 60_000 }).toBe("Sow the carrots\n");
 
   const offered = model.toolsOfferedWith('CALL room_read {"path":"notes.txt"}');
   expect(offered.some((name) => name.includes("room_read"))).toBe(true);

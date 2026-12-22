@@ -161,10 +161,14 @@ test("quoteForWindowsBatch leaves plain flags alone and quotes paths with spaces
   expect(quoteForWindowsBatch("C:\\Users\\Jane Doe\\")).toBe('"C:\\Users\\Jane Doe\\\\"');
 });
 
+/** macOS checks a program written a moment ago as it first starts, which on a busy machine outlasts the 10 s the version check has. */
+const runOnceSoMacOSHasCheckedIt = (program: string) => runDeepseekCommand(program, ["--version"], process.env, 60_000);
+
 test("refuseUnrunnableDeepseek rejects a dsh launcher that exits 0 with no output (Node < 24)", async () => {
   const baseEnv = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
 
   const silent = fakeProgram(mkdtempSync(join(scratch, "dsh-silent-")), "dsh", "");
+  await runOnceSoMacOSHasCheckedIt(silent);
   const refused = await refuseUnrunnableDeepseek({ ...baseEnv, DSH_PATH: silent }).catch((error: unknown) => error);
   expect(refused).toBeInstanceOf(HostProblemError);
   expect((refused as HostProblemError).problem.code).toBe("deepseek-needs-newer-node");
@@ -176,7 +180,7 @@ test("refuseUnrunnableDeepseek rejects a dsh launcher that exits 0 with no outpu
   const failing = fakeProgram(mkdtempSync(join(scratch, "dsh-fail-")), "dsh", "process.exit(1);");
   expect(await runDeepseekCommand(failing, ["--version"], baseEnv)).toMatchObject({ status: 1, stdout: "" });
   await expect(refuseUnrunnableDeepseek({ ...baseEnv, DSH_PATH: failing })).resolves.toBeUndefined();
-});
+}, 90_000);
 
 test("isDeepseekAuthError recognises missing credentials, account sign-in errors and HTTP 401", () => {
   expect(isDeepseekAuthError('llm-deepseek: no API key for provider route "deepseek-official"')).toBe(true);

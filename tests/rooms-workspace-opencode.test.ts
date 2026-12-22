@@ -12,6 +12,7 @@ import {
   OPENCODE_ROOMS_WORKSPACE_PERMISSIONS,
   opencodeMajorVersion,
   opencodeRoomsWorkspaceEnvironment,
+  opencodeSessionOnModel,
   parseJsonc,
   substituteConfigTokens,
 } from "../host/acp/rooms-workspace-opencode.ts";
@@ -345,8 +346,8 @@ describe("a brought opencode agent working in a room's workspace", () => {
       ];
 
       await harness.start();
-      const created = await harness.newSession({ cwd: workDir, mcpServers });
-      assertOpencodeModelAvailable(lockedEnv[OPENCODE_EXPECTED_MODEL_ENV], created);
+      const opened = await harness.newSession({ cwd: workDir, mcpServers });
+      const created = { ...opened, ...(await opencodeSessionOnModel(harness, opened.sessionId, opened, lockedEnv[OPENCODE_EXPECTED_MODEL_ENV])) };
 
       // opencode connects to the canvas only a moment after its session starts.
       const untilCanvasToolsAreOffered = async (marker: string) => {
@@ -378,7 +379,7 @@ describe("a brought opencode agent working in a room's workspace", () => {
 
         // 3. Resumed/loaded session stays locked down too.
         const loaded = await harness.loadSession({ sessionId: created.sessionId, cwd: workDir, mcpServers });
-        assertOpencodeModelAvailable(lockedEnv[OPENCODE_EXPECTED_MODEL_ENV], loaded);
+        await opencodeSessionOnModel(harness, created.sessionId, loaded, lockedEnv[OPENCODE_EXPECTED_MODEL_ENV]);
         await untilCanvasToolsAreOffered("MARKER_LOADED");
         await harness.prompt(created.sessionId, [{ type: "text", text: "MARKER_RESUMED\nhello" }]);
         const offeredOnResume = model.toolsOfferedWith("MARKER_RESUMED");

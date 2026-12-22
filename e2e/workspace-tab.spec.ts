@@ -94,6 +94,7 @@ test("a plugin's workspace tab shows its state, takes the user's actions, and ha
   await test.step("the new conversation's canvas has the same tab, with the workspace's state", async () => {
     await tabToggle(page).click();
     await expect(tabView(page).locator("#count")).toHaveText("Counted 1 here, 1 everywhere");
+    await untilFramePainted(page, page.locator(".canvas-panel:visible .canvas-frame.workspace-tab iframe"));
   });
 
   await test.step("the tab opens a conversation of its workspace, and refuses one that isn't", async () => {

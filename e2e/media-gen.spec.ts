@@ -2463,7 +2463,7 @@ test.describe.serial("Media generation workflows", () => {
     });
     expect(radianceRequests.some((r) => r.path === "/send")).toBe(true);
     expect(radianceRequests.some((r) => r.path === "/v1/send")).toBe(false);
-    expect(radianceRequests.some((r) => r.path === "/status/shape_1")).toBe(true);
+    await expect.poll(() => radianceRequests.some((r) => r.path === "/status/shape_1")).toBe(true);
     expect(radianceRequests.some((r) => r.path.includes("?model="))).toBe(false);
 
     await expect(studio.locator(".media-studio-stage-card")).toHaveAttribute("data-media-kind", "shape");

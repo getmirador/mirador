@@ -1,7 +1,7 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, allowNotifications, clickNotification, createProfile, createRoom, notificationsShown, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, signIn } from "./helpers.ts";
+import { addWorkspace, allowNotifications, bashPath, clickNotification, createProfile, createRoom, notificationsShown, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, signIn } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -195,6 +195,49 @@ test("a member whose tasks wait for approval can't answer in words of their own,
     await expect(asked.locator(".ask-answer")).toHaveText("Answered: None of these");
     await expect(asked.locator(".ask-own-answer")).toHaveCount(0);
     await expect(asked.getByRole("radio", { checked: true })).toHaveCount(0);
+  });
+});
+
+test("an answer half given stays, the caret in it too, as the question moves under the agent's answer once that comes", async ({ page, browser }) => {
+  await signIn(page, host);
+  await roomCard(page, "Launch").click();
+  const mia = await openAs(browser, people.mia);
+  await roomCard(mia, "Launch").click();
+  const answered = join(host.root, "asked-and-answered");
+  const askThenAnswerLater = (question: string) =>
+    `CANVAS_MANY ${JSON.stringify([{ tool: "ask", input: { question, options: [{ label: "Oak" }, { label: "Pine" }] }, thenWaitFor: bashPath(answered) }])}`;
+  const underTheAnswer = (each: Page, question: string) => roomEntries(each).filter({ has: vote(each, question) });
+
+  await test.step("the owner's own words", async () => {
+    rmSync(answered, { force: true });
+    const question = "Which wood?";
+    await writeTagging(memberComposer(page, "Launch"), tagMenu(page), "Bu", "Builder", askThenAnswerLater(question));
+    const words = vote(page, question).getByRole("textbox", { name: "Or write another answer…" });
+    await words.pressSequentially("Beh");
+    await words.press("ArrowLeft");
+    await expect(underTheAnswer(page, question), "the agent hasn't answered yet").toHaveCount(0);
+    writeFileSync(answered, "");
+    await expect(underTheAnswer(page, question)).toHaveCount(1);
+    await expect(words).toHaveValue("Beh");
+    await expect(words).toBeFocused();
+    await page.keyboard.type("ec");
+    await words.press("Enter");
+    await expect(vote(page, question).locator(".room-vote-status")).toHaveText("Olivia confirmed: Beech");
+  });
+
+  await test.step("a member's None of these", async () => {
+    rmSync(answered, { force: true });
+    const question = "Which finish?";
+    await writeTagging(memberComposer(mia, "Launch"), tagMenu(mia), "Bu", "Builder", askThenAnswerLater(question));
+    await page.locator(".room-timeline ~ .room-approvals").getByRole("button", { name: "Allow", exact: true }).click();
+    const noneOfThese = vote(mia, question).getByRole("button", { name: "None of these", exact: true });
+    await noneOfThese.click();
+    await expect(underTheAnswer(mia, question), "the agent hasn't answered yet").toHaveCount(0);
+    writeFileSync(answered, "");
+    await expect(underTheAnswer(mia, question)).toHaveCount(1);
+    await expect(noneOfThese).toHaveAttribute("aria-pressed", "true");
+    await vote(mia, question).getByRole("button", { name: "Confirm: None of these" }).click();
+    await expect(vote(mia, question).locator(".room-vote-status")).toHaveText("Mia confirmed: None of these");
   });
 });
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, chooseFromConversationMore, chooseInSettings, openSettings, primaryModifier, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, chooseFromConversationMore, chooseInSettings, openSettings, primaryModifier, signIn, startConversation, untilFramePainted } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -135,7 +135,10 @@ test("panes resize, swap by their grips without reloading, go fullscreen, hide, 
   await page.reload();
   await expect(page.locator(".canvas-title")).toHaveText("Second drawing");
   expect(await boxOf(page, "canvas")).toEqual(area);
-  const canvasPage = page.frameLocator(".canvas-panel:visible .canvas-frame.show iframe");
+  const canvasIframe = page.locator(".canvas-panel:visible .canvas-frame.show iframe");
+  const canvasPage = canvasIframe.contentFrame();
+  await expect(canvasPage.getByLabel("Note")).toBeVisible();
+  await untilFramePainted(page, canvasIframe);
   await canvasPage.getByLabel("Note").click();
   await page.keyboard.press("Escape");
   expect(await boxOf(page, "canvas")).toEqual(area);

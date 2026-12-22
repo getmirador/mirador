@@ -48,13 +48,19 @@ jobs:
         run: |
           irm https://claude.ai/install.ps1 | iex
           "$env:USERPROFILE\.local\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
-      # The version the Mac and the Linux image run. npm puts an opencode.cmd on PATH, as it does for users who install it so.
+      # A current version, which npm puts on PATH as opencode.cmd, as it does for users who install it so, and an old one in a
+      # folder of its own: the specs that run opencode run on both. scripts/linux-test.Dockerfile names the same two.
       - name: Install opencode
         shell: pwsh
         run: |
-          npm install --global @opencode/cli@2.0.27
+          npm install --global @opencode/cli@2.6.7
           npm prefix --global | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
           & (Join-Path (npm prefix --global) "opencode.cmd") --version
+          $old = Join-Path $env:RUNNER_TEMP "old-opencode"
+          npm install --prefix $old @opencode/cli@2.0.27
+          $oldFolder = Join-Path $old "node_modules\.bin"
+          "MIRADOR_E2E_OLD_OPENCODE=$oldFolder" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          & (Join-Path $oldFolder "opencode.cmd") --version
       # The Codex codex-acp carries, on PATH as codex.cmd. The Codex spec runs against the scripted model, so it needs no sign-in.
       - name: Install Codex
         shell: pwsh
@@ -83,14 +89,6 @@ jobs:
             "  $($current.name) $($current.pid)$(if (& $isStale $current) { ', parent pid stale' })"
             $current = if (& $isStale $current) { $null } else { $byPid[[int]$current.parentPid] }
           }
-      # A spec that waits for a real reply hangs for minutes on a model server that doesn't answer, so the run asks for a
-      # completion first and ends here instead, saying which it was (vcs-1yvyg).
-      - name: Does the model server answer
-        shell: pwsh
-        env:
-          ANTHROPIC_BASE_URL: ${{ secrets.LLM_SERVER_URL }}
-          ANTHROPIC_AUTH_TOKEN: ${{ secrets.LLM_SERVER_KEY }}
-        run: bun e2e/model-server-check.ts
       # As in the unit tests: Git for Windows puts only its cmd folder on PATH, so a user's Windows has no sh, sleep or
       # openssl there; the runner's PATH has them, from Git's other folders and from OpenSSL.
       # Specs that wait for a real reply get it from the owner's model server, on the "haiku" the test hosts choose. The

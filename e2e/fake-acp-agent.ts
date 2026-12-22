@@ -584,9 +584,13 @@ async function sayCanvasAnswer(client: acp.AgentContext, sessionId: string, call
   return sayText(client, sessionId, await callCanvasTool(sessionId, tool!, JSON.parse(input.join(" "))));
 }
 
-async function sayCanvasMany(client: acp.AgentContext, sessionId: string, calls: { tool: string; input: Record<string, unknown> }[]) {
+/** Calls the canvas tools one after another; one with `thenWaitFor` holds the turn until that file is there. */
+async function sayCanvasMany(client: acp.AgentContext, sessionId: string, calls: { tool: string; input: Record<string, unknown>; thenWaitFor?: string }[]) {
   const results: string[] = [];
-  for (const { tool, input } of calls) results.push(await callCanvasTool(sessionId, tool, input));
+  for (const { tool, input, thenWaitFor } of calls) {
+    results.push(await callCanvasTool(sessionId, tool, input));
+    while (thenWaitFor && !existsSync(thenWaitFor)) await Bun.sleep(50);
+  }
   return sayText(client, sessionId, results.at(-1) ?? "Done.");
 }
 

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, createProfile, createRoom, openRoomSettings, roomCard, signIn, untilFramePainted } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, canvasToolNames, createProfile, createRoom, openRoomSettings, roomCard, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -281,9 +281,11 @@ test("privileged agent app_run tasks and member plugin prompts wait in ApprovalS
     await dialog.getByLabel("Role of Sam").selectOption({ label: "Approver" });
     await dialog.getByRole("tab", { name: "Plugins" }).click();
     await dialog.getByRole("switch", { name: "Use Board in this room" }).click();
-    await dialog.getByRole("button", { name: "Change" }).click();
-    await expect(dialog.getByRole("switch", { name: "Use Board in this room" })).toBeChecked();
+    // Both before the one confirmation: until the host has started Builder afresh, another change asks for its own.
     await dialog.getByRole("switch", { name: "Use Counter in this room" }).click();
+    await dialog.getByRole("button", { name: "Change" }).click();
+    await expect(dialog.locator(".room-starts-afresh")).toHaveCount(0);
+    await expect(dialog.getByRole("switch", { name: "Use Board in this room" })).toBeChecked();
     await expect(dialog.getByRole("switch", { name: "Use Counter in this room" })).toBeChecked();
     await dialog.getByRole("button", { name: "Close" }).click();
   });
@@ -301,6 +303,7 @@ test("privileged agent app_run tasks and member plugin prompts wait in ApprovalS
   const samSession = await openAs(sam);
 
   await test.step("agent app_run waits in ApprovalStrip for approver Sam (never shown to member Lena), supports Deny and Allow", async () => {
+    await expect.poll(() => canvasToolNames(host, convId), "the room's agent has Counter once the host took the switch").toContain("app_open");
     expect(await callCanvasTool(host, convId, "app_open", { app: "counter", file: "gate.counter.json" })).toContain("Counter is open on gate.counter.json");
     await expect(appView(samSession.page).locator("#count")).toHaveText("0");
 

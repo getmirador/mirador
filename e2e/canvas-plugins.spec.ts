@@ -30,7 +30,8 @@ test.afterAll(async () => {
 const canvasTitle = (page: Page) => page.locator(".canvas-header:visible .canvas-title");
 const canvasKind = (page: Page) => page.locator(".canvas-header:visible .canvas-kind");
 const toggle = (page: Page) => page.locator(".checklist-toggle:visible");
-const pageView = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-body > .canvas-frame.plugin iframe");
+const pageFrame = (page: Page) => page.locator(".canvas-panel:visible .canvas-body > .canvas-frame.plugin iframe");
+const pageView = (page: Page) => pageFrame(page).contentFrame();
 const canvasPane = (page: Page) => page.locator('[data-pane="canvas"]');
 const tabView = (page: Page) => page.frameLocator(".checklist:visible .canvas-frame.plugin iframe");
 const delegatedTask = (page: Page, title: string) => page.locator(".delegated-tasks:visible li:not(.delegated-group)", { hasText: title });
@@ -42,8 +43,12 @@ const delegatedTask = (page: Page, title: string) => page.locator(".delegated-ta
 async function backToTheMessageBox(page: Page) {
   const shownCanvas = canvasPane(page).filter({ visible: true });
   await expect(shownCanvas).toHaveCount(1);
-  await page.keyboard.press(`${await primaryModifier(page)}+Shift+ArrowLeft`);
-  await expect(shownCanvas).not.toHaveClass(/fullscreen/);
+  const messageBoxShortcut = `${await primaryModifier(page)}+Shift+ArrowLeft`;
+  await expect(async () => {
+    await page.keyboard.press(messageBoxShortcut);
+    await expect(shownCanvas).not.toHaveClass(/fullscreen/, { timeout: 1_000 });
+    await expect(page.locator(".composer:visible textarea")).toBeFocused({ timeout: 1_000 });
+  }).toPass();
 }
 
 /** The stub agent offers no model to pick, so this is `startConversation` without that wait. */
@@ -83,6 +88,7 @@ test("a plugin's tools show its items on the canvas and in the tab, its view tak
   });
 
   await test.step("the user's action in the view reaches the plugin, and its reply or refusal comes back", async () => {
+    await untilFramePainted(page, pageFrame(page));
     await pageView(page).getByRole("button", { name: "Press" }).click();
     await expect(pageView(page).locator("#reply")).toHaveText("Pressed 1 times");
     await expect(pageView(page).locator("#text")).toHaveText("Second (pressed 1 times)");
@@ -123,7 +129,10 @@ test("a plugin's tools show its items on the canvas and in the tab, its view tak
     });
     await page.reload();
     const pagesBefore = page.context().pages().length;
-    await pageView(page).getByRole("link", { name: "The board's site" }).click();
+    const boardsSite = pageView(page).getByRole("link", { name: "The board's site" });
+    await expect(boardsSite).toBeVisible();
+    await untilFramePainted(page, pageFrame(page));
+    await boardsSite.click();
     const openedLinks = async () =>
       (await page.evaluate(() => (window as unknown as { sentToDesktopApp: DesktopMenuMessage[] }).sentToDesktopApp)).filter(({ type }) => type === "desktop-open-link");
     await expect.poll(openedLinks).toEqual([{ type: "desktop-open-link", nonce: "nonce-1", url: "https://example.invalid/board" }]);

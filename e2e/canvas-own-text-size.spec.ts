@@ -1,7 +1,7 @@
 import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, answerCanvasQuestion, callCanvasTool, chooseInSettings, createProfile, openSettings, primaryModifier, sendMessage, signIn, walkthroughView } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, callCanvasTool, chooseInSettings, createProfile, openSettings, primaryModifier, sendMessage, signIn, walkthroughView, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -66,6 +66,7 @@ test("zoom keys pressed in a shown page size the canvas alone, and 0 gives it th
   const primary = await primaryModifier(page);
 
   await test.step("Ctrl/Cmd and + in the page zooms the page and leaves the app's text size", async () => {
+    await untilFramePainted(page, shownFrame(page));
     await shownPage(page).locator("#line").click();
     await page.keyboard.press(`${primary}+Equal`);
     await expect.poll(() => canvasZoom(page)).toBeCloseTo(1.4, 1);
@@ -149,7 +150,8 @@ test("zoom keys in the canvas's own window step the canvas text size when a page
   await page.locator(".canvas-panel:visible .canvas-popout").click();
   const canvasWindow = await opened;
   await canvasWindow.waitForLoadState();
-  const windowShownPage = canvasWindow.locator(".canvas-window .canvas-panel:visible .canvas-frame.show iframe").contentFrame();
+  const windowShownFrame = canvasWindow.locator(".canvas-window .canvas-panel:visible .canvas-frame.show iframe");
+  const windowShownPage = windowShownFrame.contentFrame();
   const windowCanvasZoom = () => windowShownPage.locator("#line").evaluate((node) => node.getBoundingClientRect().height / 20);
   await expect(windowShownPage.locator("#line")).toBeVisible();
   await expect.poll(windowCanvasZoom).toBeCloseTo(1, 1);
@@ -169,6 +171,7 @@ test("zoom keys in the canvas's own window step the canvas text size when a page
     });
 
     await test.step("Ctrl/Cmd and +/−/0 in the canvas window's page step and reset the canvas text size without resizing chrome", async () => {
+      await untilFramePainted(canvasWindow, windowShownFrame);
       await windowShownPage.locator("#line").click();
       await canvasWindow.keyboard.press(`${primary}+Equal`);
       await expect.poll(windowCanvasZoom).toBeCloseTo(2, 1);

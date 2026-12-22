@@ -131,7 +131,9 @@ test("/reload has opencode pick up an MCP server added to its opencode.json, res
   await expectReloadToPickUpAddedServer("opencode", scriptedOpencodeEnvironment(model, host.root), () => {
     const configFolder = join(host.root, "opencode-config", "opencode");
     mkdirSync(configFolder, { recursive: true });
-    writeFileSync(join(configFolder, "opencode.json"), JSON.stringify({ mcp: { servers: { [PROBE_SERVER]: { type: "local", command: ["bun", ...probeArguments] } } } }));
+    // Unless told otherwise, newer versions name no tool of such a server: the model finds them with their `execute` tool.
+    const listsItsTools = { codemode: false };
+    writeFileSync(join(configFolder, "opencode.json"), JSON.stringify({ mcp: { servers: { [PROBE_SERVER]: { type: "local", command: ["bun", ...probeArguments], ...listsItsTools } } } }));
   });
 });
 
