@@ -11,7 +11,9 @@ import { SystemNotifications } from "../host/system-notifications.ts";
 import { carriedImageSource } from "../shared/images.ts";
 
 const conversationId = "0b6f2c1e-58d4-4a8e-9a43-4d2b8c6f0e11";
-const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]).buffer;
+const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]).buffer;
+const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]).buffer;
+const html = new TextEncoder().encode("<html>not an image</html>").buffer;
 let directory: string;
 let images: ImageStore;
 
@@ -33,9 +35,20 @@ test("an image is stored with its conversation, goes to the agent as base64, and
 });
 
 test("only image types the agents take are stored, and ids can't reach outside the conversation's folder", async () => {
-  await expect(images.save(conversationId, "text/html", png)).rejects.toThrow("can't be sent");
+  await expect(images.save(conversationId, "text/html", html)).rejects.toMatchObject({ problem: { code: "image-type-unsupported", type: "text/html" } });
+  await expect(images.save(conversationId, "image/png", html)).rejects.toMatchObject({ problem: { code: "image-type-unsupported", type: "unknown" } });
   expect(() => images.file(conversationId, "../../state.sqlite")).toThrow();
   expect(() => images.file("../elsewhere", "0b6f2c1e-58d4-4a8e-9a43-4d2b8c6f0e11.png")).toThrow();
+});
+
+test("mislabeled images are stored and sent under the format their bytes carry", async () => {
+  const savedId = await images.save(conversationId, "image/png", jpeg);
+  expect(savedId).toMatch(/^[0-9a-f-]{36}\.jpg$/);
+  expect(await images.contentBlock(conversationId, savedId)).toEqual({ type: "image", mimeType: "image/jpeg", data: Buffer.from(jpeg).toString("base64") });
+
+  const preExistingId = "1c7e3d2f-69e5-4b9f-8b54-5e3c9d7a1f22.png";
+  images.writeWithId(conversationId, preExistingId, new Uint8Array(jpeg));
+  expect(await images.contentBlock(conversationId, preExistingId)).toEqual({ type: "image", mimeType: "image/jpeg", data: Buffer.from(jpeg).toString("base64") });
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;

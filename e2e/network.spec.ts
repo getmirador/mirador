@@ -209,7 +209,7 @@ test("the network closes a connection that goes quiet after a request, so a devi
 });
 
 /** Posts to the network a chunk every 2 s, as a page signed in with `token` on a slow connection does, and answers what came back. */
-function trickleToTheNetwork(path: string, token: string, headers: string[], chunks: string[]) {
+function trickleToTheNetwork(path: string, token: string, headers: string[], chunks: (string | Uint8Array)[]) {
   const { hostname, port } = new URL(networkOrigin());
   const signedInCookie = `${TOKEN_COOKIE}=${token}`;
   return new Promise<{ status: string; body: string }>((resolve) => {
@@ -222,7 +222,7 @@ function trickleToTheNetwork(path: string, token: string, headers: string[], chu
           `Origin: ${networkOrigin()}`,
           `Cookie: ${signedInCookie}`,
           ...headers,
-          `Content-Length: ${Buffer.byteLength(chunks.join(""))}`,
+          `Content-Length: ${chunks.reduce((sum, chunk) => sum + Buffer.byteLength(chunk), 0)}`,
           "Connection: close",
           "",
           "",
@@ -248,7 +248,8 @@ test("an image or file a device on a slow network sends still arrives, though it
   await addWorkspaceFromSidebar(page, host.projectDir);
   const conversationId = await startConversation(page);
   const fileChunks = Array.from({ length: 8 }, (_, index) => `line ${index} of a file that trickles in\n`);
-  const imageChunks = Array.from({ length: 8 }, (_, index) => `bytes ${index} of an image`);
+  const pngHeader = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const imageChunks: (string | Uint8Array)[] = [pngHeader, ...Array.from({ length: 7 }, (_, index) => `bytes ${index + 1} of an image`)];
   const code = /Invite code: (\S+)/.exec(host.mirador("invite"))![1]!;
   const joined = await fetch(`${host.origin}/join`, { method: "POST", body: JSON.stringify({ code, name: "Phone" }) });
   const { token } = (await joined.json()) as { token: string };

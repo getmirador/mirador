@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, chooseFromConversationMore, createProfile, pasteImage, pressEnterOnceUploaded, reloadFromRestartedHost, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, chooseFromConversationMore, createProfile, lastAgentMessage, pasteImage, pressEnterOnceUploaded, reloadFromRestartedHost, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { ScriptedModel, scriptedOpencodeEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -184,4 +184,32 @@ test("a side chat keeps an image whose upload finishes while closed, and shows i
   await expect(sideChat.locator(".pasted-images .thumbnail")).toHaveCount(2);
   await expect(sideChat.locator(".composer .send")).toBeEnabled();
   await page.unroute("**/conversations/*/images");
+});
+
+test("a JPEG pasted with an image/png type is stored and sent to the agent as image/jpeg", async ({ page }) => {
+  await signIn(page, host);
+  await page.locator(".workspace li").first().click();
+  const conversationId = await startScriptedConversation(page);
+  const before = model.requests.length;
+
+  await composer(page).evaluate(async (element) => {
+    const canvas = new OffscreenCanvas(40, 30);
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#5b5bd6";
+    context.fillRect(0, 0, 40, 30);
+    const jpeg = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([jpeg], "mislabeled.png", { type: "image/png" }));
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
+  });
+
+  await expect(page.locator(".pasted-images .thumbnail")).toHaveCount(1);
+  expect(storedImages(conversationId)).toEqual([expect.stringMatching(/\.jpg$/)]);
+  await pressEnterOnceUploaded(composer(page));
+  await expect(lastAgentMessage(page)).toContainText("Echo: [Image #1]", { timeout: 60_000 });
+  await waitForTurnToEnd(page);
+  await expect(page.locator(".error-line")).toHaveCount(0);
+  const userMessages = JSON.stringify(model.requests.slice(before).flatMap((request) => request.messages.filter((message) => message.role === "user")));
+  expect(userMessages).toContain("data:image/jpeg;base64,");
+  expect(userMessages).not.toContain("data:image/png;base64,");
 });

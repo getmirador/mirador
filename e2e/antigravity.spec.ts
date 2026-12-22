@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chmodSync, existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { addWorkspace, addWorkspaceFromSidebar, answerCanvasQuestion, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
+import { addWorkspace, addWorkspaceFromSidebar, answerCanvasQuestion, createProfile, lastAgentMessage, pressEnterOnceUploaded, sendMessage, signIn, startConversation, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
 import { ScriptedModel, antigravityProgram, scriptedAntigravityEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -132,4 +132,23 @@ test("an Antigravity conversation in another workspace sees only that workspace,
   await waitForTurnToEnd(page);
   await expect(lastAgentMessage(page)).toContainText("Echo: hello second workspace", { timeout: 60_000 });
   expect(activeWorkspacesOf(model.systemPromptInContext())).toEqual([realpathSync(secondProject)]);
+});
+
+test("an Antigravity conversation accepts a JPEG pasted with an image/png type", async () => {
+  const composer = page.locator(".composer:visible textarea");
+  await composer.evaluate(async (element) => {
+    const canvas = new OffscreenCanvas(40, 30);
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#5b5bd6";
+    context.fillRect(0, 0, 40, 30);
+    const jpeg = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 });
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([jpeg], "mislabeled.png", { type: "image/png" }));
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator(".pasted-images .thumbnail")).toHaveCount(1);
+  await pressEnterOnceUploaded(composer);
+  await expect(lastAgentMessage(page)).toContainText("Echo: [Image #1]", { timeout: 60_000 });
+  await waitForTurnToEnd(page);
+  await expect(page.locator(".error-line")).toHaveCount(0);
 });
