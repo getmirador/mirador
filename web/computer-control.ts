@@ -1,15 +1,9 @@
 import { createContext, useContext } from "react";
-import type { ComputerStatus } from "../shared/computer-setup.ts";
-import { worksForARoom, type Conversation } from "../shared/model.ts";
-
-export const isComputerOn = ({ driver, on }: ComputerStatus) => driver.state === "installed" && on;
+import { mayAskForComputer } from "../shared/computer.ts";
+import type { Conversation } from "../shared/model.ts";
 
 /** Whether agents may control the computer the host runs on, as its owner set it up. */
 export const ComputerIsOn = createContext(false);
 
-/** Whether the conversation's agent can ask to control the computer: the host refuses the others. */
-export function useMayAskForComputer({ sideChatOf, sideChatMayChangeFiles, inSandbox, ...conversation }: Conversation) {
-  const isOn = useContext(ComputerIsOn);
-  const onlyReads = sideChatOf !== undefined && !sideChatMayChangeFiles;
-  return isOn && !onlyReads && !inSandbox && !worksForARoom(conversation);
-}
+/** Whether the conversation's agent can ask to control the computer. */
+export const useMayAskForComputer = (conversation: Conversation) => useContext(ComputerIsOn) && mayAskForComputer(conversation);

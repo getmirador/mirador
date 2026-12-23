@@ -3442,11 +3442,12 @@ export function startServer(services: HostServices) {
         if (!socket.data.readsProfileLaunch) return reply(ONLY_OWN_PAGES_SET_UP_VOICE);
         if (thisMacModelsInUse(store.voiceSettings()).includes(message.model)) return reply(MODEL_IN_USE);
         return await voiceEngine.removeModel(message.model);
+      case "computer.switch":
+      case "computer.check":
+        return await computerSetup.handle(message);
       case "computer.set-up":
       case "computer.cancel":
-      case "computer.switch":
       case "computer.remove":
-      case "computer.check":
       case "computer.show-grant":
       case "computer.show-driver":
         if (!socket.data.readsProfileLaunch) return reply(ONLY_OWN_PAGES_SET_UP_COMPUTER);

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { isEveryGrantGiven, type ComputerGrants, type ComputerSetupRequest, type ComputerStatus } from "../shared/computer-setup.ts";
+import { computerStateOf, waitsForGrants, type ComputerGrants, type ComputerSetupRequest, type ComputerStatus } from "../shared/computer-setup.ts";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { connection } from "./connection.ts";
 import { CopyButton } from "./CopyButton.tsx";
@@ -13,8 +13,6 @@ const CHECK_AGAIN_MS = 3_000;
 const ask = (request: ComputerSetupRequest) => connection.send(request);
 
 const megabytes = (bytes: number) => formatNumber(bytes / 1e6, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-
-const waitsForGrants = ({ grants }: ComputerStatus) => grants !== null && !isEveryGrantGiven(grants);
 
 function NotSetUp({ status: { driver, downloadBytes } }: { status: ComputerStatus }) {
   return (
@@ -109,15 +107,9 @@ function MissingGrants({ grants, addedByHand, driverAppPath }: { grants: Compute
   );
 }
 
-function stateOf({ on, problem, grants, system }: ComputerStatus): keyof typeof words.states {
-  if (!on) return "off";
-  if (problem) return "problem";
-  return system === "macos" && grants === null ? "checking" : "ready";
-}
-
 function Installed({ status }: { status: ComputerStatus }) {
   const row = useSettingRow();
-  const state = stateOf(status);
+  const state = computerStateOf(status);
   return (
     <>
       <div className="computer-row" {...row(words.allow)}>
@@ -201,7 +193,7 @@ function searchableWords(status: ComputerStatus): string[] {
       ...(grantsAddedByHand ? [words.copyPath, words.pickDriverHint, ...words.grantSteps.accessibility, ...words.grantSteps.screenRecording] : [words.turnOnDriver]),
     ];
   }
-  return stateOf(status) === "ready" && system === "macos" && grantsAddedByHand ? [words.firstLookPrompt] : [];
+  return computerStateOf(status) === "ready" && system === "macos" && grantsAddedByHand ? [words.firstLookPrompt] : [];
 }
 
 export function ComputerSettings({ status }: { status: ComputerStatus }) {

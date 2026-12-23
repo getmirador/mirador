@@ -35,7 +35,7 @@ export interface ComputerStatus {
   problem: HostProblem | null;
 }
 
-/** What your own pages ask of the host about it; the answer is a new status. */
+/** What the owner asks of the host about it; the answer is a new status. A phone may only switch it and check it: the rest needs the computer's screen. */
 export type ComputerSetupRequest =
   | { type: "computer.set-up" }
   | { type: "computer.cancel" }
@@ -48,3 +48,16 @@ export type ComputerSetupRequest =
   | { type: "computer.show-driver" };
 
 export const isEveryGrantGiven = (grants: ComputerGrants) => grants.accessibility && grants.screenRecording;
+
+export const waitsForGrants = ({ grants }: ComputerStatus) => grants !== null && !isEveryGrantGiven(grants);
+
+export const isComputerOn = ({ driver, on }: ComputerStatus) => driver.state === "installed" && on;
+
+export type ComputerState = "off" | "problem" | "checking" | "ready";
+
+/** How an installed driver does, once nothing waits for a grant. */
+export function computerStateOf({ on, problem, grants, system }: ComputerStatus): ComputerState {
+  if (!on) return "off";
+  if (problem) return "problem";
+  return system === "macos" && grants === null ? "checking" : "ready";
+}

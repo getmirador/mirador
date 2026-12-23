@@ -1,7 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import type { ComputerSetupRequest, ComputerStatus } from "../shared/computer-setup.ts";
+import { TOKEN_COOKIE } from "../shared/protocol.ts";
 import { serveFakeDriverRelease } from "../tests/fake-driver-release.ts";
 import { addWorkspace, createProfile, openSettings, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { scratchPath, TestHost, writeBunProgram } from "./test-host.ts";
@@ -216,6 +218,69 @@ test("switched off in Settings while a request waits, the request goes away", as
   await settings.getByRole("button", { name: "Close" }).click();
   await waitForTurnToEnd(page);
   await expect(lastReply()).toContainText("Computer control is off");
+});
+
+async function joinedPhone(browser: Browser) {
+  const code = /Invite code: (\S+)/.exec(host.mirador("invite"))![1]!;
+  const joined = await fetch(`${host.origin}/join`, { method: "POST", body: JSON.stringify({ code, name: "Phone" }) });
+  const { token } = (await joined.json()) as { token: string };
+  const device = await browser.newContext();
+  await device.addCookies([{ name: TOKEN_COOKIE, value: token, url: host.origin }]);
+  const devicePage = await device.newPage();
+  await devicePage.goto(`${host.origin}/mirador-ca.pem`);
+  return devicePage;
+}
+
+/** What the host answers a request over a socket that, like the phone app's, doesn't ask for the profiles' launch settings. */
+const askedByThePhone = (devicePage: Page, request: ComputerSetupRequest) =>
+  devicePage.evaluate(
+    (request) =>
+      new Promise<{ status?: ComputerStatus; message?: string }>((resolve) => {
+        const socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/ws`);
+        let asked = false;
+        socket.onmessage = ({ data }) => {
+          const answer = JSON.parse(String(data));
+          if (answer.type !== "computer.status" && !(asked && answer.type === "error")) return;
+          if (asked) {
+            socket.close();
+            return resolve(answer);
+          }
+          asked = true;
+          socket.send(JSON.stringify(request));
+        };
+      }),
+    request,
+  );
+
+test("the owner's phone checks it and switches it off and on, but only Mirador's own pages set it up or take it away", async ({ browser }) => {
+  const phone = await joinedPhone(browser);
+  if (isMac) {
+    allowInMacos(false);
+    expect((await askedByThePhone(phone, { type: "computer.check" })).status).toMatchObject({ grants: { accessibility: false, screenRecording: false } });
+    allowInMacos(true);
+    expect((await askedByThePhone(phone, { type: "computer.check" })).status).toMatchObject({ grants: { accessibility: true, screenRecording: true } });
+  }
+  const settings = await openSettings(page, "Computer");
+  const switchedOn = settings.getByRole("checkbox", { name: "Agents may control this computer" });
+  await expect(switchedOn).toBeChecked();
+
+  expect((await askedByThePhone(phone, { type: "computer.switch", on: false })).status).toMatchObject({ on: false });
+  await expect(switchedOn).not.toBeChecked();
+  expect((await askedByThePhone(phone, { type: "computer.switch", on: true })).status).toMatchObject({ on: true });
+  await expect(switchedOn).toBeChecked();
+
+  const forOwnPagesAlone: ComputerSetupRequest[] = [
+    { type: "computer.set-up" },
+    { type: "computer.cancel" },
+    { type: "computer.remove" },
+    { type: "computer.show-grant", grant: "accessibility" },
+    { type: "computer.show-driver" },
+  ];
+  for (const request of forOwnPagesAlone)
+    expect(await askedByThePhone(phone, request), request.type).toMatchObject({ message: "Only Mirador's own pages set up computer control." });
+  await expect(settings.locator(".computer-state")).toHaveText("Ready");
+  await settings.getByRole("button", { name: "Close" }).click();
+  await phone.context().close();
 });
 
 test("only the computer's own YOLO lets the agent into an app without asking, and never takes the mouse", async () => {
