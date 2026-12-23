@@ -41,6 +41,7 @@ import { registerLandTool } from "./land-tool.ts";
 import { registerComputerTools } from "./computer-tools.ts";
 import { registerMediaTools } from "./media-tools.ts";
 import type { MediaGenService } from "../media-gen.ts";
+import { askFilesProblem } from "./ask-files.ts";
 import { registerRoomTools, type RoomTools } from "./room-tools.ts";
 import { registerRoomWorkspaceTools, type RoomsWorkspaces } from "./room-workspace-tools.ts";
 import { registerBroughtPluginTools, type BroughtRoomPlugins } from "./brought-plugin-tools.ts";
@@ -53,6 +54,7 @@ const optionShape = {
   label: z.string().min(1),
   description: z.string().optional(),
   html: z.string().optional(),
+  file: z.string().optional(),
   recommended: z.boolean().optional(),
 };
 
@@ -72,6 +74,7 @@ const describedOptionSchema = z.object(
     label: "Short name of the option; returned verbatim when chosen.",
     description: "One or two sentences on the trade-off.",
     html: "Optional HTML preview of this option (mockup, diagram drawn in HTML and CSS, inline SVG or Mermaid rather than ASCII art, code sample).",
+    file: "Optional sound, video or picture the user plays or sees in this option, such as one take of several to choose from: its path, absolute or from the folder you work in.",
     recommended:
       "True on the option you recommend, rather than a mark in its label; with multiple, on each option you recommend ticking. The user sees it marked, and hears it recommended in a spoken conversation.",
   }),
@@ -148,6 +151,8 @@ const recommendsMoreThanCanBePicked = ({ multiple, options }: { multiple?: boole
 
 const ONE_OPTION_EACH_IN_A_ROOM =
   "People in a room vote for one option of a question, so multiple doesn't work here. Ask about each option in a question of its own, with questions.";
+
+const NO_FILES_IN_A_ROOM = "The people in a room can't play or see files of this computer, so an option's file doesn't work here. Describe each option in words, or draw it in html.";
 
 const whyNoAnswerYet = (givenUp: AnswerWaitGivenUp, spills: string[]) => (typeof givenUp === "string" ? ANSWER_COMES_LATER[givenUp] : describeAsk(givenUp.pageErrors, spills));
 
@@ -361,6 +366,9 @@ function registerShowAndAskTools(
       const caller = await callingConversation(ctx);
       const inRoom = Boolean(roomId || worksForARoomHere(store, caller));
       if (inRoom && askedQuestions.some(({ multiple }) => multiple)) return toolError(ONE_OPTION_EACH_IN_A_ROOM);
+      if (inRoom && askedQuestions.some((asked) => asked.options.some(({ file }) => file))) return toolError(NO_FILES_IN_A_ROOM);
+      const filesProblem = store && (await askFilesProblem(store, caller, askedQuestions));
+      if (filesProblem) return toolError(filesProblem);
       canvas.takeBackBrokenAsks(caller);
       const takenBack = canvas.takeBackTurnAsks(caller);
       const noteTakenBack = (text: string, stillOpen: boolean) => (inRoom ? text : withTakenBackAsks(text, takenBack, { stillOpen }));

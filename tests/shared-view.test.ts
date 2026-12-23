@@ -197,6 +197,15 @@ describe("a shared conversation's pages and questions", () => {
     } as CanvasItem);
   });
 
+  test("leave out the files of a question's options, which are on the owner's computer", () => {
+    const options = [{ label: "Take 1", file: `${WORKSPACE}/takes/one.wav` }, { label: "Take 2", description: "Livelier" }];
+    const question = { id: "a1", conversationId: "conversation-1", kind: "ask", title: "Which?", question: "Which?", options, status: "waiting", createdAt: 1 } as AskItem;
+    const seen = [{ label: "Take 1" }, { label: "Take 2", description: "Livelier" }];
+    expect(sharedCanvasItemSeen(question, scrubbing)).toEqual({ ...question, options: seen });
+    const several = { ...question, questions: [{ question: "Which?", options }] } as AskItem;
+    expect(sharedCanvasItemSeen(several, scrubbing)).toEqual({ ...question, options: seen, questions: [{ question: "Which?", options: seen }] } as AskItem);
+  });
+
   test("never include a plugin's items, as a review's diff", () => {
     const review: CanvasItem = { id: "r1", conversationId: "conversation-1", kind: "plugin", plugin: "review", type: "review", icon: "", placement: "page", title: "Review", status: "shown", createdAt: 1, data: {} };
     expect(sharedCanvasItemSeen(review, scrubbing)).toBeNull();

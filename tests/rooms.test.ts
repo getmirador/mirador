@@ -996,6 +996,13 @@ describe("a room's canvas", () => {
     expect(await callTool(conversationOf("p1"), "ask", { questions: [question, { ...question, multiple: true }] })).toEqual(refused);
   });
 
+  test("refuses an option's file in a room, whose people can't reach the files of this computer", async () => {
+    const { rooms, room, ownerId, callTool, conversationOf } = machineWithRooms();
+    rooms.write(room.id, ownerId, "@Builder which voice?", ["p1"], null);
+    const question = { question: "Which voice?", options: [{ label: "Warm", file: "takes/one.wav" }, { label: "Bright" }] };
+    expect(await callTool(conversationOf("p1"), "ask", question)).toEqual({ text: expect.stringContaining("can't play or see files of this computer"), isError: true });
+  });
+
   test("a strict-schema single question with empty or duplicated questions stays one question, and asking again in the same turn replaces the earlier waiting vote", async () => {
     const machine = machineWithRooms();
     const { store, rooms, room, ownerId, conversationOf, turnOnLastSent } = machine;

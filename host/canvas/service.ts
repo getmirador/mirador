@@ -52,6 +52,7 @@ const sameOption = (a: AskOption, b: AskOption) =>
   a.label.trim() === b.label.trim() &&
   (a.description ?? "").trim() === (b.description ?? "").trim() &&
   (a.html ?? "").trim() === (b.html ?? "").trim() &&
+  (a.file ?? "") === (b.file ?? "") &&
   Boolean(a.recommended) === Boolean(b.recommended);
 
 const repeatsQuestion = (kept: AskQuestion, candidate: AskQuestion) => {

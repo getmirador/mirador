@@ -1130,6 +1130,8 @@ export interface AskOption {
   label: string;
   description?: string;
   html?: string;
+  /** A sound, video or picture the option plays or shows: its path, absolute or from the folder the conversation works in. */
+  file?: string;
   /** The agent recommends it: marked on the canvas, and named in a spoken conversation. Several can be where several can be ticked. */
   recommended?: boolean;
 }

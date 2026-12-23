@@ -128,6 +128,7 @@ import { isRoomGifId, type GifSearchSettingsRequest } from "../shared/room-gifs.
 import type { RoomEmojiStore } from "./room-emojis.ts";
 import { isRoomEmojiId, isRoomEmojiName, MAX_ROOM_CUSTOM_EMOJIS, MAX_ROOM_EMOJI_BYTES, type RoomCustomEmoji } from "../shared/room-emojis.ts";
 import { imagesOf, lowDataEvents, lowDataHistoryMessage, pageHistoryBefore, readersPageBefore, wholeToolOutput } from "./low-data.ts";
+import { askFileResponse } from "./canvas/ask-files.ts";
 import { localImage } from "./local-images.ts";
 import { FileGrants, grantedFileResponse } from "./shown-files.ts";
 import { completeDirectories, createsDirectory, directoryToAdd, existingDirectory, onSameFolder } from "./paths.ts";
@@ -1862,6 +1863,13 @@ export function startServer(services: HostServices) {
     const image = await localImage(new URL(request.url).searchParams.get("path") ?? "", { allowedRoots });
     if (!image) return new Response("not found", { status: 404 });
     return new Response(image.bytes, { headers: { "Content-Type": image.mimeType, "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" } });
+  }
+
+  /** The sound, video or picture of an option of a question, for the page to play or show. */
+  async function serveAskFile(request: Bun.BunRequest<"/conversations/:conversationId/ask-files/:itemId/:question/:option">) {
+    const { conversationId, itemId, question, option } = request.params;
+    const refused = refusedAttachmentRequest(request, conversationId);
+    return refused ?? askFileResponse(store, conversationId, itemId, Number(question), Number(option));
   }
 
   /** A file a link led to, for the page on another computer that shows it. */
@@ -3925,6 +3933,7 @@ export function startServer(services: HostServices) {
     "/conversations/:conversationId/images/:imageId": { GET: serveImage },
     "/conversations/:conversationId/events/:seq/images/:index": { GET: serveEventImage },
     "/conversations/:conversationId/local-image": { GET: serveLocalImage },
+    "/conversations/:conversationId/ask-files/:itemId/:question/:option": { GET: serveAskFile },
     "/conversations/:conversationId/files/:grant": { GET: serveShownFile },
     "/computer-shots/:conversationId/:id": { GET: serveComputerShot },
     "/media-library/reference": { POST: uploadMediaReference },

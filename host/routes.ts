@@ -27,6 +27,7 @@ export const DEVICE_ROUTES = {
   "/conversations/:conversationId/images/:imageId": ["GET"],
   "/conversations/:conversationId/events/:seq/images/:index": ["GET"],
   "/conversations/:conversationId/local-image": ["GET"],
+  "/conversations/:conversationId/ask-files/:itemId/:question/:option": ["GET"],
   "/conversations/:conversationId/files/:grant": ["GET"],
   "/computer-shots/:conversationId/:id": ["GET"],
   "/media-library/reference": ["POST"],

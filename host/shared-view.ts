@@ -1,6 +1,6 @@
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import { isComputerToolReport } from "../shared/computer.ts";
-import type { AskItem, CanvasItem, ConversationEvent, ShowItem, StoredEvent } from "../shared/model.ts";
+import type { AskItem, AskOption, CanvasItem, ConversationEvent, ShowItem, StoredEvent } from "../shared/model.ts";
 import { replaceAssetsOrigins } from "../shared/brought-canvas.ts";
 import { isRawOutputOnHost } from "../shared/low-data.ts";
 import { MODE_NAME_META_KEY } from "../shared/notices.ts";
@@ -451,6 +451,15 @@ const ASK_FIELDS: { [K in keyof Required<AskItem>]: FieldChoice } = {
   awaitsToolResult: "left-out",
 };
 
+/** An option's file is on the owner's computer: readers can't play it, and its path is not theirs to see. */
+const withoutFile = ({ file: _, ...option }: AskOption): AskOption => option;
+
+const askWithoutFiles = (item: AskItem): AskItem => ({
+  ...item,
+  ...(item.options && { options: item.options.map(withoutFile) }),
+  ...(item.questions && { questions: item.questions.map((question) => ({ ...question, options: question.options.map(withoutFile) })) }),
+});
+
 const htmlRewritten = (value: unknown, rewrite: (html: string) => string, key = ""): unknown => {
   if (typeof value === "string") return key === "html" ? rewrite(value) : value;
   if (Array.isArray(value)) return value.map((each) => htmlRewritten(each, rewrite, key));
@@ -476,6 +485,6 @@ export const canvasItemWithAssetsAt = (item: CanvasItem, ownersOrigins: readonly
 export function sharedCanvasItemSeen(item: CanvasItem, scrubbing: Scrubbing): CanvasItem | null {
   if (item.kind === "plugin" || item.kind === "media") return null;
   const fields: Record<string, FieldChoice> = item.kind === "show" ? SHOW_FIELDS : ASK_FIELDS;
-  const shown = Object.fromEntries(Object.entries(item).filter(([name]) => fields[name] === "shown"));
+  const shown = Object.fromEntries(Object.entries(item.kind === "ask" ? askWithoutFiles(item) : item).filter(([name]) => fields[name] === "shown"));
   return scrubbedDeep(shown, scrubbing) as CanvasItem;
 }

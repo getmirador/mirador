@@ -8239,8 +8239,13 @@ button.jump-to-latest svg {
 /* Columns as wide as the agent asked, or as the widest preview needs (plus the option's padding and borders), side by side while they fit; fewer options than fit share the whole row */
 .ask-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(200px, var(--option-width, 0px), var(--preview-width, 0px) + 24px)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(200px, var(--option-width, 0px), var(--player-width, 0px), var(--preview-width, 0px) + 24px)), 1fr));
   gap: 8px;
+}
+
+/* Room for a player's timeline beside its buttons and time */
+.ask-options:has(> .ask-option > :is(audio, video)) {
+  --player-width: 300px;
 }
 
 .ask-option {
@@ -8303,6 +8308,18 @@ button.jump-to-latest svg {
 .ask-option-key {
   flex: none;
   margin-left: auto;
+}
+
+.ask-file {
+  width: 100%;
+  cursor: default;
+}
+
+img.ask-file,
+video.ask-file {
+  max-height: 60vh;
+  border-radius: 4px;
+  object-fit: contain;
 }
 
 @media (hover: none) {

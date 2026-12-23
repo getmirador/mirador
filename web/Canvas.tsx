@@ -3,6 +3,7 @@ import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect,
 import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoomMessage, canvasShellUrl, canvasShortcutsMessage, canvasTextScaleMessage, canvasThemeMessage, engineScrollsCanvasFrames, isCanvasFrameMessage, pageSpillsOf, type CanvasFrameMessage, type CanvasPagePolicy, type PageSpills } from "../shared/canvas-document.ts";
 import type { CanvasShortcutCancelList } from "../shared/shortcuts.ts";
 import { appKey, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
+import { askFileUrl } from "../shared/ask-files.ts";
 import { answerPicking, answersSummary, answerTo, isNoneOfTheOptions, pickedIn, questionsOf, SECRET_ANSWER_SHOWN, type AskPage } from "../shared/ask.ts";
 import type { AskAnswerEntry, AskItem, AskQuestion, CanvasItem, PluginCanvasItem, ShowItem } from "../shared/model.ts";
 import {
@@ -23,10 +24,11 @@ import type { ShareCounts } from "../shared/shares.ts";
 import type { ShownFile } from "../shared/shown-file.ts";
 import { nextSelectionAfterSettle, nextSelectionOnArrival, waitingRoomAsks as waitingQuestions, type CanvasItemAuthor } from "../shared/room-canvas.ts";
 import { AppView } from "./AppView.tsx";
+import { AskFile } from "./AskFile.tsx";
 import { BarMenu, type BarMenuEntry } from "./BarMenu.tsx";
 import { FOLDS, foldSteps, type BarFold, type BarTab } from "./canvas-bar-folds.ts";
 import { agentMarks } from "./Chat.tsx";
-import { connection } from "./connection.ts";
+import { besideThePage, connection } from "./connection.ts";
 import { tabAfterQuestions, tabInFront, type AppTab, type CoveringTab, type PluginTab, type TabsThere } from "./covering-tab.ts";
 import { settledEditNote, type EditRequest } from "./edit-approval.ts";
 import { ChangesView } from "./Changes.tsx";
@@ -420,6 +422,7 @@ function AskQuestionFields({
   idPrefix,
   radioName,
   assetsOrigin,
+  fileUrl,
   reportPage,
 }: {
   question: AskQuestion;
@@ -430,6 +433,8 @@ function AskQuestionFields({
   idPrefix: string;
   radioName: string;
   assetsOrigin: string;
+  /** Where an option's file is played or shown from; without it, as for a reader who is not the owner, no file is. */
+  fileUrl?: (option: number) => string;
   /** How a page of the question rendered: an option's, or with null the one above the options. */
   reportPage?: (option: number | null) => (errors: string[], spills: PageSpills | null) => void;
 }) {
@@ -487,6 +492,7 @@ function AskQuestionFields({
               )}
             </span>
             {option.description && <span className="ask-option-description">{option.description}</span>}
+            {option.file && fileUrl && <AskFile file={option.file} label={option.label} url={fileUrl(index)} />}
             {option.html && (
               <CanvasFrame
                 frameId={`${idPrefix}-option-${index}`}
@@ -622,6 +628,7 @@ function AskView({
   const onReviewPage = several && waiting && page >= questions.length;
   const shownQuestion = questions[Math.min(page, questions.length - 1)];
   const questionIndex = several ? Math.min(page, questions.length - 1) : 0;
+  const fileUrlOf = (question: number) => (readOnly ? undefined : (option: number) => besideThePage(askFileUrl(item.conversationId, item.id, question, option)).toString());
   const [pageAskedToAnswer, setPageAskedToAnswer] = useState<number | null>(null);
   const howToAnswerId = useId();
   const canvasTextScale = FONT_SCALES[useEffectiveCanvasScale()];
@@ -723,6 +730,7 @@ function AskView({
           idPrefix={several ? `${item.id}-${questionIndex}` : item.id}
           radioName={several ? `ask-${item.id}-${questionIndex}` : `ask-${item.id}`}
           assetsOrigin={assetsOrigin}
+          fileUrl={fileUrlOf(questionIndex)}
           reportPage={readOnly ? undefined : (option) => reportRender(item.id, { question: questionIndex, option })}
         />
       )}
@@ -743,6 +751,7 @@ function AskView({
                 idPrefix={`${item.id}-${index}`}
                 radioName={`ask-${item.id}-${index}`}
                 assetsOrigin={assetsOrigin}
+                fileUrl={fileUrlOf(index)}
               />
               {answer?.note && <div className="ask-question-note">{words.ask.yourNote(answer.note)}</div>}
             </section>
