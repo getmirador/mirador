@@ -38,6 +38,21 @@ describe("commandFor", () => {
     expect(commandFor(press("Backslash", { metaKey: true }), "typing", true)).toEqual({ type: "toggle-canvas" });
   });
 
+  test("toggling the canvas also accepts the typed backslash, so UK ISO keyboards (where \\ is IntlBackslash) work", () => {
+    expect(commandFor(press("IntlBackslash", { ctrlKey: true }, "\\"), "not-typing", false)).toEqual({ type: "toggle-canvas" });
+    expect(commandFor(press("IntlBackslash", { ctrlKey: true }, "\\"), "typing", false)).toEqual({ type: "toggle-canvas" });
+    expect(commandFor(press("IntlBackslash", { metaKey: true }, "\\"), "not-typing", true)).toEqual({ type: "toggle-canvas" });
+    expect(commandFor(press("IntlBackslash", { ctrlKey: true }, "\\"), "not-typing", true)).toBeNull();
+    expect(commandFor(press("IntlYen", { ctrlKey: true }, "\\"), "not-typing", false)).toEqual({ type: "toggle-canvas" });
+    expect(commandFor(press("IntlRo", { ctrlKey: true }, "\\"), "not-typing", false)).toEqual({ type: "toggle-canvas" });
+    expect(commandFor(press("Backslash", { ctrlKey: true }, "#"), "not-typing", false)).toEqual({ type: "toggle-canvas" });
+    expect(commandFor(press("Backquote", { ctrlKey: true }, "\\"), "not-typing", false)).toEqual({ type: "toggle-terminal" });
+    expect(commandFor(press("Backquote", { metaKey: true }, "\\"), "not-typing", true)).toEqual({ type: "toggle-canvas" });
+    expect(commandFor(press("IntlBackslash", { ctrlKey: true }, "í"), "not-typing", false)).toBeNull();
+    expect(commandFor(press("IntlBackslash", { ctrlKey: true, shiftKey: true }, "|"), "not-typing", false)).toBeNull();
+    expect(commandFor(press("IntlBackslash", { ctrlKey: true, altKey: true }, "\\"), "not-typing", false)).toBeNull();
+  });
+
   test("Cmd+Shift+S (Ctrl+Shift+S elsewhere) toggles the sidebar, while typing and in a terminal too; plain Cmd+S does not", () => {
     expect(commandFor(press("KeyS", { metaKey: true, shiftKey: true }), "typing", true)).toEqual({ type: "toggle-sidebar" });
     expect(commandFor(press("KeyS", { metaKey: true, shiftKey: true }), "terminal", true)).toEqual({ type: "toggle-sidebar" });
