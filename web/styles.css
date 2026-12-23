@@ -4527,6 +4527,15 @@ input.picker-search {
   gap: 4px;
 }
 
+.modal.machine-color {
+  width: min(340px, 100%);
+}
+
+.modal.machine-color .color-swatches {
+  grid-template-columns: repeat(9, 24px);
+  margin-top: 12px;
+}
+
 .modal.machine-editor {
   width: min(480px, 100%);
 }

@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, chooseInSettings, createProfile, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openInviteDialog, openRoomSettings, openSettings, reachedAtOwnPort, roomCard, signIn } from "./helpers.ts";
+import { addWorkspace, chooseInSettings, createProfile, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openInviteDialog, openRoomSettings, openSettings, reachedAtOwnPort, removeMachineInMenu, roomCard, signIn } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** The owner's machine, with the room, which other machines reach at its address. */
@@ -211,7 +211,7 @@ test("one invite brings several people to a room's door, where the owner lets ea
     await expect(eli.locator(".sidebar .rooms li.joined-room")).toHaveCount(0);
   });
 
-  await test.step("someone who comes by a name already in the room waits at the door without it, the name they gave marked for the owner alone", async () => {
+  await test.step("someone who comes by a name already in the room waits at the door without it, the name they gave marked for the owner alone, until they remove the machine from its card", async () => {
     const fay = await browser.newPage();
     await signIn(fay, fays);
     await nameOwnProfile(fay, "DORA");
@@ -222,6 +222,11 @@ test("one invite brings several people to a room's door, where the owner lets ea
     await expect(waiting.locator(".room-joiner-name")).toHaveText(["Someone without a name"]);
     await expect(waiting.locator(".room-person-name-clash")).toHaveText(["Gave the name “DORA”, which reads as a name already in the room."]);
     await settings.getByRole("button", { name: "Close" }).click();
+
+    await knockCard(fay).hover();
+    await knockCard(fay).getByRole("button", { name: "More for Ann's machine" }).click();
+    await removeMachineInMenu(fay.getByRole("menu", { name: "More for Ann's machine" }), "Ann's machine");
+    await expect(knockCard(fay)).toHaveCount(0);
     await fay.close();
   });
 

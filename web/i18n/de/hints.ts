@@ -99,7 +99,7 @@ export const hints: Messages["hints"] = {
     "Ein Handy oder ein anderer Computer mit Mirador tritt per Peer-to-Peer bei, wo das funktioniert: aus den meisten Netzwerken, ohne VPN. Ein Browser tritt an der Adresse dieses Rechners bei. QR-Code und Link ändern sich mit der Auswahl.",
   removeMachineArmed:
     "Klicke erneut, um diesen Rechner aus der Liste zu entfernen. Er läuft weiter, und dieser Computer bleibt unter seinen Geräten, bis du ihn dort widerrufst.",
-  removeSomeoneElsesMachineArmed: "Klicke erneut, um diesen Rechner aus der Liste zu entfernen. Du bleibst in deinen Räumen dort, bis sein Besitzer dich daraus entfernt.",
+  removeSomeoneElsesMachineArmed: "Klicke erneut, um diesen Rechner mit allen deinen Räumen dort von diesem Computer zu entfernen. Du bleibst in diesen Räumen, bis sein Besitzer dich daraus entfernt, brauchst aber eine neue Einladung, um sie hier wieder zu öffnen.",
   removeMachineNotJoinedArmed: "Klicke erneut, um diesen Rechner aus der Liste zu entfernen. Du kannst ihn später wieder hinzufügen.",
   thisComputer: "Die eigenen Arbeitsbereiche und Unterhaltungen dieses Computers",
   manageMachines: "Rechner hinzufügen oder entfernen",

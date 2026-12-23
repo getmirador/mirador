@@ -110,7 +110,7 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
     await expect(dorasView.locator(".message")).toHaveCount(0);
     await expect(dorasView.locator('[data-pane="canvas"]')).toHaveCount(0);
     await dora.locator(".invited-room-bar").getByRole("button", { name: "More for Chart" }).click();
-    await expect(dora.getByRole("menu", { name: "More for Chart" }).getByRole("menuitem")).toHaveText(["Leave room"]);
+    await expect(dora.getByRole("menu", { name: "More for Chart" }).getByRole("menuitem")).toHaveText(["Rename machine…", "Machine colour…", "Leave room", "Remove machine"]);
     await dora.keyboard.press("Escape");
   });
 

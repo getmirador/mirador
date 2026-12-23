@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addWorkspace, allowNotifications, clickNotification, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, notificationsShown, openSettings, reachedAtOwnPort, roomCard, signIn } from "./helpers.ts";
+import { addWorkspace, allowNotifications, clickNotification, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, notificationsShown, openRoomMenu, openSettings, reachedAtOwnPort, roomCard, signIn } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 /** Ann's machine, with the room Dora is invited to. */
@@ -99,15 +99,46 @@ test("a person's rail holds their own machines alone, while a room they were inv
     await expect(roomCard(visitor, "Garden")).toHaveClass(/\bselected\b/);
   });
 
-  await test.step("Open under Machines shows the room's machine in the person's own window too", async () => {
+  await test.step("Machines… lists the person's own machines alone, and given the address of the room's machine says it is under Rooms and opens it", async () => {
     await createRoom(visitor, "Own room", []);
     await expect(garden).toBeHidden();
     await rail.getByRole("button", { name: "Machines…" }).click();
     const machines = visitor.getByRole("dialog", { name: "Machines" });
-    await machines.locator(".machine-list li", { hasText: "Ann's machine" }).getByRole("button", { name: "Open", exact: true }).click();
+    await expect(machines.locator(".machine-list .machine-name")).toHaveText(["Box"]);
+    await machines.getByLabel("Address or invite link").fill(owners.origin);
+    await expect(machines.locator(".machine-already-listed")).toContainText("This machine is already under Rooms as “Ann's machine”.");
+    await machines.getByRole("button", { name: "Open Ann's machine" }).click();
     await expect(machines).toHaveCount(0);
     await expect(garden).toBeVisible();
     await expect(room).toBeVisible();
+  });
+
+  await test.step("in a low window the room's menu opens whole, where there is room for it", async () => {
+    const size = visitor.viewportSize()!;
+    await visitor.setViewportSize({ ...size, height: 320 });
+    const menu = await openRoomMenu(visitor, "Garden");
+    await expect(menu.getByRole("menuitem")).toHaveCount(5);
+    await expectPopoverFits(menu);
+    await visitor.keyboard.press("Escape");
+    await visitor.setViewportSize(size);
+  });
+
+  await test.step("the room's menu gives its machine a colour, which the room's mark takes, and another name", async () => {
+    await (await openRoomMenu(visitor, "Garden")).getByRole("menuitem", { name: "Machine colour…" }).click();
+    const colours = visitor.getByRole("dialog", { name: "Colour of Ann's machine" });
+    const sky = colours.getByRole("radio", { name: "Sky" });
+    const skyStripe = await sky.evaluate((swatch) => getComputedStyle(swatch).borderTopColor);
+    await sky.click();
+    await expect(colours).toHaveCount(0);
+    await expect(roomCard(visitor, "Garden").locator(".room-mark")).toHaveCSS("border-top-color", skyStripe);
+
+    await (await openRoomMenu(visitor, "Garden")).getByRole("menuitem", { name: "Rename machine…" }).click();
+    const renaming = visitor.getByRole("dialog", { name: "Rename Ann's machine" });
+    await renaming.getByLabel("Name").fill("Ann's shed");
+    await renaming.getByRole("button", { name: "Save" }).click();
+    await expect(renaming).toHaveCount(0);
+    await expect(roomCard(visitor, "Garden").locator(".room-card-subline")).toHaveText("Ann · Ann's shed");
+    await expect(visitor.getByRole("region", { name: "Ann's room, on Ann's shed" })).toBeVisible();
   });
   await Promise.all([visitor.close(), boxPage.close()]);
 });
