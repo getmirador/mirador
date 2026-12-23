@@ -1,6 +1,7 @@
 import type { PlanEntry } from "@agentclientprotocol/sdk/unstable";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject } from "react";
-import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoomMessage, canvasShellUrl, canvasTextScaleMessage, canvasThemeMessage, engineScrollsCanvasFrames, isCanvasFrameMessage, pageSpillsOf, type CanvasFrameMessage, type CanvasPagePolicy, type PageSpills } from "../shared/canvas-document.ts";
+import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoomMessage, canvasShellUrl, canvasShortcutsMessage, canvasTextScaleMessage, canvasThemeMessage, engineScrollsCanvasFrames, isCanvasFrameMessage, pageSpillsOf, type CanvasFrameMessage, type CanvasPagePolicy, type PageSpills } from "../shared/canvas-document.ts";
+import type { CanvasShortcutCancelList } from "../shared/shortcuts.ts";
 import { appKey, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import { answerPicking, answersSummary, answerTo, isNoneOfTheOptions, pickedIn, questionsOf, SECRET_ANSWER_SHOWN, type AskPage } from "../shared/ask.ts";
 import type { AskAnswerEntry, AskItem, AskQuestion, CanvasItem, PluginCanvasItem, ShowItem } from "../shared/model.ts";
@@ -45,7 +46,7 @@ import { PluginItemView } from "./PluginItemView.tsx";
 import { ShownFileView } from "./ShownFileView.tsx";
 import { SettledNoteLine, type SettledNote } from "./SettledNote.tsx";
 import { answerShown } from "./shown-answer.ts";
-import { shortcutKeys } from "./shortcuts.ts";
+import { useCanvasShortcutCancelList, useShortcutKeys } from "./shortcuts.ts";
 import { onShownThemeChange, shownTheme } from "./theme.ts";
 import { formatClockTime, formatFullTime } from "./timestamps.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
@@ -202,6 +203,9 @@ export function CanvasFrame({
   const zoom = followsTextSize ? FONT_SCALES[canvasScale] : 1;
   const zoomRef = useRef(zoom);
   zoomRef.current = zoom;
+  const cancelBindings = useCanvasShortcutCancelList();
+  const cancelBindingsRef = useRef(cancelBindings);
+  cancelBindingsRef.current = cancelBindings;
   const [errors, setErrors] = useState<string[]>([]);
   const [contentSize, setContentSize] = useState<ContentSize>();
   const [columnWidthAsked, setColumnWidthAsked] = useState(0);
@@ -242,6 +246,7 @@ export function CanvasFrame({
     if (!shell) return;
     pageSentTo.current = shell;
     shell.postMessage(canvasPageMessage(document), "*");
+    shell.postMessage(canvasShortcutsMessage(cancelBindingsRef.current), "*");
   };
 
   useEffect(() => {
@@ -281,6 +286,9 @@ export function CanvasFrame({
 
   useEffect(() => onShownThemeChange(() => postThemeTo(frame)), []);
   useEffect(() => {
+    postShortcutsTo(frame, cancelBindings);
+  }, [cancelBindings]);
+  useEffect(() => {
     if (!followsTextSize) return;
     setColumnWidthAsked(0);
     postTextScaleTo(frame, zoom);
@@ -313,6 +321,7 @@ export function CanvasFrame({
         onLoad={() => {
           shellLoaded.current = frame.current?.contentWindow ?? null;
           postThemeTo(frame);
+          postShortcutsTo(frame, cancelBindingsRef.current);
           if (followsTextSize) postTextScaleTo(frame, zoomRef.current);
         }}
       />
@@ -334,6 +343,10 @@ function postThemeTo(frame: RefObject<HTMLIFrameElement | null>) {
 
 function postTextScaleTo(frame: RefObject<HTMLIFrameElement | null>, zoom: number) {
   frame.current?.contentWindow?.postMessage(canvasTextScaleMessage(zoom), "*");
+}
+
+function postShortcutsTo(frame: RefObject<HTMLIFrameElement | null>, shortcuts: CanvasShortcutCancelList) {
+  frame.current?.contentWindow?.postMessage(canvasShortcutsMessage(shortcuts), "*");
 }
 
 function reportRender(itemId: string, askPage?: AskPage) {
@@ -1169,6 +1182,7 @@ export function CanvasPanel({
   /** Opens Settings > Media. */
   onOpenMediaSettings?: () => void;
 }) {
+  const shortcuts = useShortcutKeys();
   const pages = useMemo<CanvasItem[]>(() => items.filter((item) => !isTabItem(item)), [items]);
   const tabItem = currentTabItem(items);
   const newestFirst = useMemo(() => [...pages].sort((a, b) => b.createdAt - a.createdAt), [pages]);
@@ -1379,7 +1393,7 @@ export function CanvasPanel({
     : [];
   const pageActions: BarMenuEntry[] = [
     ...(ownTabsFolded && checklistOpen && tabItem && canActOnPlugins ? [{ label: words.bar.dismiss, onChoose: dismissChecklist }] : []),
-    ...(findTarget ? [{ label: words.bar.findOnPage, shortcut: shortcutKeys().find, onChoose: pageFind.openFind }] : []),
+    ...(findTarget ? [{ label: words.bar.findOnPage, shortcut: shortcuts.find || undefined, onChoose: pageFind.openFind }] : []),
     ...(readOnly ? [] : pageExport.entries),
     ...(poppable ? [{ label: words.bar.openInWindow, onChoose: popOut }] : []),
     ...(shownPage && onSharePage ? [{ label: t.shares.sharePage, onChoose: () => onSharePage(shownPage.id) }] : []),
@@ -1619,7 +1633,7 @@ export function CanvasPanel({
           </button>
         )}
         {onHide && (
-          <button type="button" className="icon canvas-hide" aria-label={words.bar.hide} data-hint={hints.canvasHide} data-shortcut={shortcutKeys().toggleCanvas} onClick={onHide}>
+          <button type="button" className="icon canvas-hide" aria-label={words.bar.hide} data-hint={hints.canvasHide} data-shortcut={shortcuts.toggleCanvas || undefined} onClick={onHide}>
             <HideIcon />
           </button>
         )}

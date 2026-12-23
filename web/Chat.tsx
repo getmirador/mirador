@@ -138,7 +138,7 @@ import {
 import { commandNamedIn } from "../shared/slash-commands.ts";
 import { noSuggestions } from "./SuggestionList.tsx";
 import { movedCaretToLineEdge } from "./line-edge-keys.ts";
-import { findsTemplate, keyLabels, shortcutKeys } from "./shortcuts.ts";
+import { findsTemplate, keyLabels, useShortcutKeys } from "./shortcuts.ts";
 import { commandLineOf, isShellCommand, shellCommandOf } from "./shell.ts";
 import { useShellOutputStyle } from "./shell-output.ts";
 import { endSpokenConversation, followSpokenConversation, spokenConversationIn } from "./spoken-conversation.ts";
@@ -270,11 +270,12 @@ function ChatHeader({
   const settings = useConversationSettings();
   const mayAskForComputer = useMayAskForComputer(conversation);
   const fullscreen = usePaneFullscreen("conversation");
+  const shortcuts = useShortcutKeys();
   const paneWords = t.shell.panes;
   const moreEntries: BarMenuEntry[] = [
-    ...(onSideChat ? [{ label: t.sideChat.headerButton, hint: hints.sideChatToggle, shortcut: shortcutKeys().sideChat, checked: sideChatShown, onChoose: onSideChat }] : []),
+    ...(onSideChat ? [{ label: t.sideChat.headerButton, hint: hints.sideChatToggle, shortcut: shortcuts.sideChat || undefined, checked: sideChatShown, onChoose: onSideChat }] : []),
     { label: words.header.fork, hint: hints.fork, disabled: !forkable, onChoose: () => onFork() },
-    { label: t.reminders.headerButton, hint: t.reminders.headerHint, shortcut: shortcutKeys().remind, onChoose: onRemind },
+    { label: t.reminders.headerButton, hint: t.reminders.headerHint, shortcut: shortcuts.remind || undefined, onChoose: onRemind },
     ...(conversation.favourite ? [] : [{ label: favouriteLabel(conversation), hint: hints.addFavourite, onChoose: () => setFavourite(conversation.id, true) }]),
     ...(fullscreen && !fullscreen.isFullscreen
       ? [{ label: paneWords.fullscreen(paneWords.names.conversation), hint: hints.paneFullscreen, separatorBefore: true, onChoose: () => fullscreen.setFullscreen(true) }]
@@ -323,7 +324,7 @@ function ChatHeader({
                 <span className="computer-yolo-words">{t.computer.yolo}</span>
               </span>
             )}
-            <button type="button" className="icon header-icon find-trigger" aria-label={words.header.find} data-hint={hints.find} data-shortcut={shortcutKeys().find} onClick={onFind}>
+            <button type="button" className="icon header-icon find-trigger" aria-label={words.header.find} data-hint={hints.find} data-shortcut={shortcuts.find || undefined} onClick={onFind}>
               <HeaderIcon shape="find" />
             </button>
             {isPending(conversation.reminder) && (
@@ -332,7 +333,7 @@ function ChatHeader({
                 className="icon header-icon remind-conversation set"
                 aria-label={t.reminders.headerButton}
                 data-hint={t.reminders.headerHint}
-                data-shortcut={shortcutKeys().remind}
+                data-shortcut={shortcuts.remind || undefined}
                 onClick={onRemind}
               >
                 <HeaderIcon shape="clock" />
@@ -2285,7 +2286,7 @@ function busyPlaceholder(canSteer: boolean, enterWhileBusy: EnterWhileBusy, escS
 
 /** While the agent works: one button per way of sending, the one Enter does first. */
 function BusySendButtons({ canSteer, enterWhileBusy, onSend }: { canSteer: boolean; enterWhileBusy: EnterWhileBusy; onSend: (afterTurn: boolean) => void }) {
-  const keys = shortcutKeys();
+  const keys = useShortcutKeys();
   if (!canSteer) {
     return (
       <button className="queue-message" data-shortcut={keys.send} onClick={() => onSend(true)}>
@@ -2370,6 +2371,7 @@ function Composer({
   onMessageSent: () => void;
 }) {
   const [text, setText] = useDraft(conversation.id);
+  const shortcuts = useShortcutKeys();
   const [pickingTemplate, setPickingTemplate] = useState(false);
   const [pickingEmoji, setPickingEmoji] = useState(false);
   const [findingTemplate, setFindingTemplate] = useState(false);
@@ -2882,6 +2884,7 @@ function Composer({
     if (!value) stoppedEdit.stopEditing();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.defaultPrevented) return;
     if (findsTemplate(event.nativeEvent)) {
       event.preventDefault();
       setPickingTemplate(false);
@@ -3061,7 +3064,7 @@ function Composer({
               aria-haspopup="dialog"
               aria-expanded={pickingTemplate}
               data-hint={hints.promptTemplates}
-              data-shortcut={shortcutKeys().templates}
+              data-shortcut={shortcuts.templates || undefined}
               onClick={() => {
                 setPickingEmoji(false);
                 setPickingTemplate((open) => !open);
@@ -3071,7 +3074,7 @@ function Composer({
             </button>
           )}
           {command !== null ? (
-            <button className="run-command" data-hint={hints.runCommand} data-shortcut={shortcutKeys().send} onClick={() => send()} disabled={!command}>
+            <button className="run-command" data-hint={hints.runCommand} data-shortcut={shortcuts.send || undefined} onClick={() => send()} disabled={!command}>
               {words.composer.run}
             </button>
           ) : (
@@ -3086,7 +3089,7 @@ function Composer({
               armedHint={hints.stopEndsCommandsArmed(commandsStopEnds)}
               armRequest={stopConfirmRequest}
               onArmedChange={(armed) => armed && setStopConfirmRequest(null)}
-              shortcut={escStops === "never" ? undefined : shortcutKeys().stop}
+              shortcut={escStops === "never" ? undefined : shortcuts.stop || undefined}
               onConfirm={stopFromConfirmation}
             >
               {words.composer.stop}
@@ -3094,7 +3097,7 @@ function Composer({
           ) : busy ? (
             <button
               className={escArmed && stopStage === "idle" ? "stop stop-idle stop-armed" : `stop stop-${stopStage}`}
-              data-shortcut={escStops === "never" ? undefined : escStops === "twice" ? `${shortcutKeys().stop} ${shortcutKeys().stop}` : shortcutKeys().stop}
+              data-shortcut={escStops === "never" ? undefined : escStops === "twice" ? `${shortcuts.stop} ${shortcuts.stop}` : shortcuts.stop || undefined}
               data-hint={hints.stop}
               onClick={stopStage === "idle" ? stop : forceStop}
             >
@@ -3102,7 +3105,7 @@ function Composer({
             </button>
           ) : (
             command === null && (
-              <button className="send" data-shortcut={shortcutKeys().send} data-hint={hints.sendMessage} onClick={() => send()} disabled={!text.trim() || attaching || stoppedEdit.goingBack}>
+              <button className="send" data-shortcut={shortcuts.send || undefined} data-hint={hints.sendMessage} onClick={() => send()} disabled={!text.trim() || attaching || stoppedEdit.goingBack}>
                 {words.composer.send}
               </button>
             )

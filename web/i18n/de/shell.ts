@@ -359,6 +359,7 @@ export const shell: Messages["shell"] = {
     chromeKeeps: "In Chrome bleiben ⌘T, ⌘W, ⌘⇧[ ⌘⇧] und ⌥⌘← ⌥⌘→ bei Chrome.",
     filter: "Tastenkürzel filtern",
     noMatch: (query) => `Kein Tastenkürzel passt zu „${query}“.`,
+    customize: "In den Einstellungen anpassen",
     groups: {
       gettingAround: "Navigation",
       conversation: "In einer Unterhaltung",

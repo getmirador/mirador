@@ -11,6 +11,8 @@ import { t } from "./i18n/index.ts";
 import { offerPlugin, PluginConsent, type Settled } from "./Plugins.tsx";
 import { problemText } from "./problem-text.ts";
 import { SettingsSection } from "./SettingsSection.tsx";
+import { planShortcutsImport, type ShortcutsImportPlan } from "./shortcut-transfer.ts";
+import { currentShortcutOverrides, exportableFileShortcuts, isMac, replaceShortcutOverrides } from "./shortcuts.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 
 const words = t.settings.transfer;
@@ -71,15 +73,18 @@ function answered<Answer>(answer: Answer | null, reply: { problem: string | null
   return answer;
 }
 
-const exportedSettings = (includeSecrets: boolean) =>
-  connection.sendAndAwait(
-    (requestId) => ({ type: "settings.export", requestId, includeSecrets }),
+const exportedSettings = (includeSecrets: boolean) => {
+  const shortcuts = exportableFileShortcuts();
+  return connection.sendAndAwait(
+    (requestId) => ({ type: "settings.export", requestId, includeSecrets, ...(shortcuts && { shortcuts }) }),
     (message, requestId) => (message.type === "settings.exported" && message.requestId === requestId ? answered(message.text, message) : undefined),
   );
+};
 
-const savedExport = (includeSecrets: boolean, path: string, replace: boolean) =>
-  connection.sendAndAwait(
-    (requestId) => ({ type: "settings.save-export", requestId, includeSecrets, path, replace }),
+const savedExport = (includeSecrets: boolean, path: string, replace: boolean) => {
+  const shortcuts = exportableFileShortcuts();
+  return connection.sendAndAwait(
+    (requestId) => ({ type: "settings.save-export", requestId, includeSecrets, path, replace, ...(shortcuts && { shortcuts }) }),
     (message, requestId) => {
       if (message.type !== "settings.export-saved" || message.requestId !== requestId) return undefined;
       if (message.path !== null) return message.path;
@@ -87,6 +92,7 @@ const savedExport = (includeSecrets: boolean, path: string, replace: boolean) =>
       throw message.alreadyThere ? new AlreadyThere(text) : new Error(text);
     },
   );
+};
 
 const plannedImport = (text: string) =>
   connection.sendAndAwait(
@@ -243,7 +249,11 @@ function SaveExportForm({ includeSecrets, onSaved, onCancel }: { includeSecrets:
 interface ChosenFile {
   text: string;
   plan: SettingsPlan;
+  shortcutsPlan: ShortcutsImportPlan | null;
 }
+
+const shortcutDiffLabels = (differs: ShortcutsImportPlan["differs"]) =>
+  differs.map((id) => (id === "numbered-conversation" ? t.settings.shortcuts.numberedLabel : t.settings.shortcuts.actions[id])).join(", ");
 
 function SettingsImport({ defaultBaseImageStartsAfresh }: { defaultBaseImageStartsAfresh: number }) {
   const [reading, setReading] = useState(false);
@@ -256,7 +266,8 @@ function SettingsImport({ defaultBaseImageStartsAfresh }: { defaultBaseImageStar
     setProblem(null);
     try {
       const text = await chosen.text();
-      setFile({ text, plan: await plannedImport(text) });
+      const [plan, shortcutsPlan] = [await plannedImport(text), planShortcutsImport(text, currentShortcutOverrides())];
+      setFile({ text, plan, shortcutsPlan });
     } catch (error) {
       setProblem(messageOf(error));
     }
@@ -281,11 +292,22 @@ function SettingsImport({ defaultBaseImageStartsAfresh }: { defaultBaseImageStar
   );
 }
 
-function PlannedImport({ file: { text, plan }, defaultBaseImageStartsAfresh, onClose }: { file: ChosenFile; defaultBaseImageStartsAfresh: number; onClose: () => void }) {
-  const [report, setReport] = useState<SettingsImportReport | null>(null);
+function PlannedImport({ file: { text, plan, shortcutsPlan }, defaultBaseImageStartsAfresh, onClose }: { file: ChosenFile; defaultBaseImageStartsAfresh: number; onClose: () => void }) {
+  const [report, setReport] = useState<{ report: SettingsImportReport; shortcutsImported: "new" | "different" | null } | null>(null);
   return (
     <>
-      {report ? <ImportReport report={report} /> : <ImportChoices text={text} plan={plan} defaultBaseImageStartsAfresh={defaultBaseImageStartsAfresh} onImported={setReport} onClose={onClose} />}
+      {report ? (
+        <ImportReport report={report.report} shortcutsImported={report.shortcutsImported} />
+      ) : (
+        <ImportChoices
+          text={text}
+          plan={plan}
+          shortcutsPlan={shortcutsPlan}
+          defaultBaseImageStartsAfresh={defaultBaseImageStartsAfresh}
+          onImported={(imported, shortcutsImported) => setReport({ report: imported, shortcutsImported })}
+          onClose={onClose}
+        />
+      )}
       {plan.plugins.length > 0 && (
         <>
           <h4>{words.pluginsTitle}</h4>
@@ -304,52 +326,80 @@ function PlannedImport({ file: { text, plan }, defaultBaseImageStartsAfresh, onC
 function ImportChoices({
   text,
   plan,
+  shortcutsPlan,
   defaultBaseImageStartsAfresh,
   onImported,
   onClose,
 }: {
   text: string;
   plan: SettingsPlan;
+  shortcutsPlan: ShortcutsImportPlan | null;
   defaultBaseImageStartsAfresh: number;
-  onImported: (report: SettingsImportReport) => void;
+  onImported: (report: SettingsImportReport, shortcutsImported: "new" | "different" | null) => void;
   onClose: () => void;
 }) {
   const choices = plan.items.filter(({ state }) => state !== "same");
-  const sameCount = plan.items.length - choices.length;
+  const hasShortcutsChoice = shortcutsPlan !== null && !shortcutsPlan.otherPlatformOnly && shortcutsPlan.state !== "same";
+  const sameShortcuts = shortcutsPlan !== null && !shortcutsPlan.otherPlatformOnly && shortcutsPlan.state === "same" ? 1 : 0;
+  const sameCount = plan.items.length - choices.length + sameShortcuts;
+  const totalChoices = choices.length + (hasShortcutsChoice ? 1 : 0);
   const [chosen, setChosen] = useState(() => choices.filter((item) => !itemNeedsOptIn(item)).map(({ id }) => id));
+  const [includeShortcuts, setIncludeShortcuts] = useState(() => hasShortcutsChoice && shortcutsPlan.state === "new");
   const [importing, setImporting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const toggle = (id: string) => setChosen((current) => (current.includes(id) ? current.filter((other) => other !== id) : [...current, id]));
+  const anythingSelected = chosen.length > 0 || (hasShortcutsChoice && includeShortcuts);
   const bringIn = async () => {
     setImporting(true);
     setProblem(null);
+    const applyShortcuts = hasShortcutsChoice && includeShortcuts && shortcutsPlan !== null;
     try {
-      onImported(await importedSettings(text, chosen));
+      const report: SettingsImportReport = chosen.length > 0 ? await importedSettings(text, chosen) : { added: [], overwritten: [], same: [], problems: [] };
+      if (applyShortcuts) replaceShortcutOverrides(shortcutsPlan.incoming);
+      onImported(report, applyShortcuts ? (shortcutsPlan.state === "different" ? "different" : "new") : null);
     } catch (error) {
       setProblem(messageOf(error));
       setImporting(false);
     }
   };
-  const whyNothingToChoose = plan.items.length > 0 ? words.allHereAlready : plan.plugins.length === 0 ? words.nothingInFile : null;
-  const note = choices.length === 0 ? whyNothingToChoose : sameCount > 0 ? words.sameHere(sameCount) : null;
+  const whyNothingToChoose = plan.items.length + sameShortcuts > 0 ? words.allHereAlready : plan.plugins.length === 0 && !shortcutsPlan?.otherPlatformOnly ? words.nothingInFile : null;
+  const note = totalChoices === 0 ? whyNothingToChoose : sameCount > 0 ? words.sameHere(sameCount) : null;
   const startsAfresh = choices.some(({ id, kind, name }) => kind === "preference" && name === "sandboxBaseImage" && chosen.includes(id)) ? defaultBaseImageStartsAfresh : 0;
+  const otherPlatform = t.settings.shortcuts.platforms[isMac ? "other" : "mac"];
   return (
     <div className="transfer-plan">
       {settingsItemKinds.map((kind) => (
         <ItemChoices key={kind} title={words.kinds[kind]} items={choices.filter((item) => item.kind === kind)} chosen={chosen} disabled={importing} onToggle={toggle} />
       ))}
+      {hasShortcutsChoice && (
+        <fieldset disabled={importing}>
+          <legend>{t.settings.scope.browser}</legend>
+          <label>
+            <input type="checkbox" checked={includeShortcuts} onChange={(event) => setIncludeShortcuts(event.target.checked)} />
+            <span>
+              <span className="transfer-item">{words.shortcutsItem}</span>
+              {shortcutsPlan.state === "different" ? (
+                <span className="transfer-overwrites">{words.overwritesFields(shortcutDiffLabels(shortcutsPlan.differs))}</span>
+              ) : (
+                shortcutsPlan.differs.length > 0 && <span className="transfer-repository">{shortcutDiffLabels(shortcutsPlan.differs)}</span>
+              )}
+            </span>
+          </label>
+        </fieldset>
+      )}
+      {shortcutsPlan?.otherPlatformOnly && <p className="hint">{words.shortcutsOtherPlatform(otherPlatform)}</p>}
       <Problems problems={plan.problems} />
       {startsAfresh > 0 && <p className="hint transfer-starts-afresh">{t.settings.sandboxes.defaultBaseImageStartsAfresh(startsAfresh)}</p>}
       {note && <p className="hint">{note}</p>}
       <Problem text={problem} />
       <div className="form-actions">
-        {choices.length > 0 && (
-          <button type="button" className="primary" disabled={importing || chosen.length === 0} onClick={bringIn}>
+        {totalChoices > 0 && (
+          <button type="button" className="primary" disabled={importing || !anythingSelected} onClick={bringIn}>
             {importing ? words.importing : words.import}
           </button>
         )}
         <button type="button" disabled={importing} onClick={onClose}>
-          {choices.length > 0 ? words.dontImport : t.settings.close}
+          {totalChoices > 0 ? words.dontImport : t.settings.close}
         </button>
       </div>
     </div>
@@ -435,9 +485,11 @@ function CautionLine({ caution }: { caution: SettingsCaution }) {
   }
 }
 
-function ImportReport({ report: { added, overwritten, problems } }: { report: SettingsImportReport }) {
+function ImportReport({ report: { added, overwritten, problems }, shortcutsImported }: { report: SettingsImportReport; shortcutsImported: "new" | "different" | null }) {
   const broughtIn = [...added, ...overwritten];
-  const counts = [...(added.length > 0 ? [words.added(added.length)] : []), ...(overwritten.length > 0 ? [words.overwritten(overwritten.length)] : [])];
+  const addedCount = added.length + (shortcutsImported === "new" ? 1 : 0);
+  const overwrittenCount = overwritten.length + (shortcutsImported === "different" ? 1 : 0);
+  const counts = [...(addedCount > 0 ? [words.added(addedCount)] : []), ...(overwrittenCount > 0 ? [words.overwritten(overwrittenCount)] : [])];
   return (
     <div className="transfer-plan" role="status">
       <p>{counts.length > 0 ? counts.join(", ") : words.nothingImported}</p>

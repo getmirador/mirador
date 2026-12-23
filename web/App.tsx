@@ -79,7 +79,7 @@ import { AskToRevert, RevertDialog } from "./Revert.tsx";
 import { ForkDialog } from "./ForkDialog.tsx";
 import { SessionsDialog } from "./Sessions.tsx";
 import { SettingsDialog } from "./Settings.tsx";
-import { findsInCanvasPage, shortcutKeys, type ShortcutCommand } from "./shortcuts.ts";
+import { findsInCanvasPage, useShortcutKeys, type ShortcutCommand } from "./shortcuts.ts";
 import { resetTextSize, stepTextSize } from "./text-size.ts";
 import { Sidebar, statusDot } from "./Sidebar.tsx";
 import { LayoutToggles, LayoutToggleState } from "./LayoutToggles.tsx";
@@ -140,6 +140,7 @@ export function useConnectionStatus() {
 const restartHost = () => connection.send({ type: "host.restart" });
 
 export function HostBanner({ status, state }: { status: ConnectionStatus; state: AppState }) {
+  const shortcuts = useShortcutKeys();
   if (state.hostRestarting) return <div className="banner connection">{t.shell.app.restartingHost}</div>;
   if (status === "out-of-rooms") return null;
   if (status !== "open") return <div className="banner connection">{status === "connecting" ? t.shell.app.connecting : t.shell.app.reconnecting}</div>;
@@ -148,7 +149,13 @@ export function HostBanner({ status, state }: { status: ConnectionStatus; state:
     <div className="banner host-code-changed">
       <span title={t.shell.app.hostCodeChanged}>{t.shell.app.hostCodeChanged}</span>
       <button type="button" data-hint={hints.restartHost} onClick={restartHost}>
-        {t.shell.app.restartHost} <kbd>{shortcutKeys().restartHost}</kbd>
+        {t.shell.app.restartHost}
+        {shortcuts.restartHost && (
+          <>
+            {" "}
+            <kbd>{shortcuts.restartHost}</kbd>
+          </>
+        )}
       </button>
     </div>
   );
@@ -162,6 +169,7 @@ function revokedPluginLine({ title, reason }: RevokedPlugin, wayOut: PluginUpdat
 
 /** In the main window only, unlike HostBanner: one restart stops the plugins for every window. */
 function RevokedPluginsBanner({ state, onOpenPlugins }: { state: AppState; onOpenPlugins: () => void }) {
+  const shortcuts = useShortcutKeys();
   if (state.revokedPlugins.length === 0) return null;
   const wayOutOf = ({ folder }: RevokedPlugin) => state.pluginUpdates.find((update) => update.folder === folder);
   return (
@@ -177,7 +185,13 @@ function RevokedPluginsBanner({ state, onOpenPlugins }: { state: AppState; onOpe
         </button>
       )}
       <button type="button" data-hint={hints.restartHost} onClick={restartHost}>
-        {t.shell.app.restartHost} <kbd>{shortcutKeys().restartHost}</kbd>
+        {t.shell.app.restartHost}
+        {shortcuts.restartHost && (
+          <>
+            {" "}
+            <kbd>{shortcuts.restartHost}</kbd>
+          </>
+        )}
       </button>
     </div>
   );
@@ -1601,7 +1615,12 @@ export function App() {
           onClose={closeOverlay}
         />
       )}
-      {overlay?.kind === "help" && <ShortcutHelp onClose={closeOverlay} />}
+      {overlay?.kind === "help" && (
+        <ShortcutHelp
+          onClose={closeOverlay}
+          onCustomize={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "shortcuts" } })}
+        />
+      )}
       {overlay?.kind === "reminder" && reminderConversation && (
         <ReminderPicker
           key={overlay.conversationId}

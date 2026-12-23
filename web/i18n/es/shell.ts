@@ -354,6 +354,7 @@ export const shell: Messages["shell"] = {
     chromeKeeps: "En Chrome, ⌘T, ⌘W, ⌘⇧[ ⌘⇧] y ⌥⌘← ⌥⌘→ siguen siendo de Chrome.",
     filter: "Filtrar atajos",
     noMatch: (query) => `Ningún atajo coincide con «${query}».`,
+    customize: "Personalizar en Configuración",
     groups: {
       gettingAround: "Navegación",
       conversation: "En una conversación",

@@ -1,4 +1,5 @@
 import { isConversationOrder, type ConversationOrder } from "../shared/conversation-order.ts";
+import type { FileShortcuts } from "../shared/shortcuts.ts";
 import type { DevicesAndPeople } from "../shared/devices.ts";
 import { isMorningMinutes } from "../shared/reminders.ts";
 import { editorState, launchRemoteEditor } from "./editor.ts";
@@ -2550,9 +2551,9 @@ export function startServer(services: HostServices) {
     }
   }
 
-  const settingsAsText = async (includeSecrets: boolean) => {
+  const settingsAsText = async (includeSecrets: boolean, shortcuts?: FileShortcuts) => {
     const pluginWorkspaceData = await collectPluginWorkspaceData(store, canvasPlugins.workspaceExporters(), { includeSecrets });
-    return settingsFileText(exportedSettings(store, await pluginsOnDisk(plugins.folder), { includeSecrets, pluginWorkspaceData }));
+    return settingsFileText(exportedSettings(store, await pluginsOnDisk(plugins.folder), { includeSecrets, pluginWorkspaceData, shortcuts }));
   };
 
   function deletePromptTemplate(templateId: string) {
@@ -2686,12 +2687,12 @@ export function startServer(services: HostServices) {
       case "settings.set-side-chat-access":
         return setSideChatAccess(message.sideChatAccess);
       case "settings.export": {
-        const { answer: text, ...problem } = await answerAboutSettings(socket, () => settingsAsText(message.includeSecrets));
+        const { answer: text, ...problem } = await answerAboutSettings(socket, () => settingsAsText(message.includeSecrets, message.shortcuts));
         return reply({ type: "settings.exported", requestId: message.requestId, text, ...problem });
       }
       case "settings.save-export": {
         const { answer: path, ...problem } = await answerAboutSettings(socket, async () =>
-          saveExportedSettings(message.path, await settingsAsText(message.includeSecrets), { replace: message.replace }),
+          saveExportedSettings(message.path, await settingsAsText(message.includeSecrets, message.shortcuts), { replace: message.replace }),
         );
         return reply({
           type: "settings.export-saved",

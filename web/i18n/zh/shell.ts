@@ -312,6 +312,7 @@ export const shell: Messages["shell"] = {
     chromeKeeps: "在 Chrome 中，⌘T、⌘W、⌘⇧[ ⌘⇧] 和 ⌥⌘← ⌥⌘→ 仍归 Chrome 使用。",
     filter: "筛选快捷键",
     noMatch: (query) => `没有与“${query}”匹配的快捷键。`,
+    customize: "在设置中自定义",
     groups: {
       gettingAround: "导航",
       conversation: "在对话中",

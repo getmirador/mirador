@@ -52,6 +52,7 @@ export const labels: Messages["labels"] = {
     terminal: "Terminál",
     canvas: "Vászon",
     layout: "Elrendezés",
+    shortcuts: "Billentyűparancsok",
     devices: "Készülékek",
     notifications: "Értesítések",
     transfer: "Exportálás és importálás",

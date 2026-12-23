@@ -319,6 +319,7 @@ export const shell: Messages["shell"] = {
     chromeKeeps: "Chrome-ban a ⌘T, ⌘W, ⌘⇧[ ⌘⇧] és ⌥⌘← ⌥⌘→ a Chrome-é marad.",
     filter: "Billentyűparancsok szűrése",
     noMatch: (query) => `Nincs ilyen billentyűparancs: „${query}”.`,
+    customize: "Testreszabás a Beállításokban",
     groups: {
       gettingAround: "Navigáció",
       conversation: "Beszélgetésben",

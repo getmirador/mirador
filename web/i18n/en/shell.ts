@@ -357,6 +357,7 @@ export const shell = {
     chromeKeeps: "In Chrome, ⌘T, ⌘W, ⌘⇧[ ⌘⇧] and ⌥⌘← ⌥⌘→ stay Chrome's.",
     filter: "Filter shortcuts",
     noMatch: (query: string) => `No shortcut matches “${query}”.`,
+    customize: "Customize in Settings",
     groups: {
       gettingAround: "Getting around",
       conversation: "In a conversation",

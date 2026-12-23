@@ -61,6 +61,7 @@ export const labels: Messages["labels"] = {
     terminal: "终端",
     canvas: "画布",
     layout: "布局",
+    shortcuts: "快捷键",
     devices: "设备",
     notifications: "通知",
     transfer: "导出和导入",

@@ -12,7 +12,7 @@ import { t } from "./i18n/index.ts";
 import { LayoutToggles, LayoutToggleState, SidebarToggle } from "./LayoutToggles.tsx";
 import { LineIcon } from "./LineIcon.tsx";
 import { useFindOnPageRequests, usePageFind } from "./PageFind.tsx";
-import { shortcutKeys } from "./shortcuts.ts";
+import { useShortcutKeys } from "./shortcuts.ts";
 import type { AppAction, OpenConversation, StartedFromOpen } from "./state.ts";
 import { randomId } from "../shared/random-id.ts";
 
@@ -142,6 +142,7 @@ export function SharedPageView({
   assetsOrigin: string;
 }) {
   const sidebar = useContext(LayoutToggleState)?.sidebar ?? null;
+  const shortcuts = useShortcutKeys();
   const panel = useRef<HTMLElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
@@ -170,7 +171,7 @@ export function SharedPageView({
                   className="icon header-icon find-trigger"
                   aria-label={t.canvas.bar.findOnPage}
                   data-hint={t.canvas.bar.findOnPage}
-                  data-shortcut={shortcutKeys().find}
+                  data-shortcut={shortcuts.find || undefined}
                   onClick={pageFind.openFind}
                 >
                   <LineIcon shape="find" />
@@ -222,6 +223,7 @@ function ReadOnlyConversation({
   data: Record<`data-${string}`, string>;
 }) {
   const { ref, onScroll, rememberPlace, awayFromLatest, jumpToLatest } = useScrollAnchor();
+  const shortcuts = useShortcutKeys();
   const find = useRenderedFind({ timelineRef: ref, revision: opened?.events, rememberPlace });
   const messageWriters = useMemo(() => ({ people, ownerId, ownerPicture: null, you }), [people, ownerId, you]);
   return (
@@ -245,7 +247,7 @@ function ReadOnlyConversation({
                 className="icon header-icon find-trigger"
                 aria-label={t.chat.header.find}
                 data-hint={hints.find}
-                data-shortcut={shortcutKeys().find}
+                data-shortcut={shortcuts.find || undefined}
                 onClick={find.open}
               >
                 <LineIcon shape="find" />

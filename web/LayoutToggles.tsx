@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
-import { shortcutKeys } from "./shortcuts.ts";
+import { useShortcutKeys } from "./shortcuts.ts";
 
 export interface PaneToggle {
   visible: boolean;
@@ -38,7 +38,7 @@ function ToggleButton({
   hideLabel: string;
   showLabel: string;
   hint: string;
-  shortcut: string;
+  shortcut?: string;
 }) {
   return (
     <button
@@ -48,7 +48,7 @@ function ToggleButton({
       aria-pressed={pane.visible}
       disabled={pane.disabled}
       data-hint={hint}
-      data-shortcut={shortcut}
+      data-shortcut={shortcut || undefined}
       onClick={pane.toggle}
     >
       {icon}
@@ -67,6 +67,7 @@ interface LayoutToggleState {
 export const LayoutToggleState = createContext<LayoutToggleState | null>(null);
 
 export function SidebarToggle({ sidebar }: { sidebar: PaneToggle }) {
+  const keys = useShortcutKeys();
   return (
     <ToggleButton
       className="toggle-sidebar"
@@ -75,7 +76,7 @@ export function SidebarToggle({ sidebar }: { sidebar: PaneToggle }) {
       hideLabel={t.shell.sidebar.hideSidebar}
       showLabel={t.shell.sidebar.showSidebar}
       hint={sidebar.visible ? hints.hideSidebar : hints.showSidebar}
-      shortcut={shortcutKeys().toggleSidebar}
+      shortcut={keys.toggleSidebar || undefined}
     />
   );
 }
@@ -86,9 +87,9 @@ export function SidebarToggle({ sidebar }: { sidebar: PaneToggle }) {
  */
 export function LayoutToggles() {
   const state = useContext(LayoutToggleState);
+  const keys = useShortcutKeys();
   if (!state) return null;
   const { sidebar, canvas, terminal } = state;
-  const keys = shortcutKeys();
   return (
     <span className="layout-toggles">
       {sidebar && <SidebarToggle sidebar={sidebar} />}
@@ -100,7 +101,7 @@ export function LayoutToggles() {
         hideLabel={t.chat.header.hideCanvas}
         showLabel={t.chat.header.showCanvas}
         hint={hints.canvasToggle}
-        shortcut={keys.toggleCanvas}
+        shortcut={keys.toggleCanvas || undefined}
       />
       <ToggleButton
         className="toggle-terminal"
@@ -110,7 +111,7 @@ export function LayoutToggles() {
         hideLabel={t.chat.header.hideTerminal}
         showLabel={t.chat.header.showTerminal}
         hint={hints.terminalToggle}
-        shortcut={keys.toggleTerminal}
+        shortcut={keys.toggleTerminal || undefined}
       />
     </span>
   );

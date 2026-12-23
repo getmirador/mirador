@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { t } from "./i18n/index.ts";
 import { matchesQuery, paletteSections, type PaletteEntry, type PaletteSectionId } from "./palette-sections.ts";
-import { shortcutHelp, terminalShortcutKeys, type ShortcutGroup } from "./shortcuts.ts";
+import { terminalShortcutKeys, useShortcutHelp, type ShortcutGroup } from "./shortcuts.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 
 const sectionHeadings: Record<PaletteSectionId, string> = {
@@ -111,16 +111,17 @@ export const shortcutsMatching = (query: string, groups: ShortcutGroup[]) =>
     .map(({ title, shortcuts }) => ({ title, shortcuts: shortcuts.filter(({ keys, action }) => matchesQuery(query, { label: action, detail: `${keys} ${title}` })) }))
     .filter(({ shortcuts }) => shortcuts.length > 0);
 
-export function ShortcutHelp({ onClose }: { onClose: () => void }) {
+export function ShortcutHelp({ onClose, onCustomize }: { onClose: () => void; onCustomize?: () => void }) {
   const [query, setQuery] = useState("");
   const typingAidAttributes = useTypingAidAttributes();
   const words = t.shell.shortcuts;
+  const helpGroups = useShortcutHelp();
   useEffect(() => {
     const closeOnEscape = (event: globalThis.KeyboardEvent) => event.key === "Escape" && onClose();
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [onClose]);
-  const groups = shortcutsMatching(query, shortcutHelp());
+  const groups = shortcutsMatching(query, helpGroups);
   return (
     <Modal label={words.title} className="shortcut-help" onClose={onClose}>
       <header>
@@ -150,6 +151,13 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
       {groups.length === 0 && <p className="hint">{words.noMatch(query)}</p>}
       <p className="hint">{words.workInCanvas}</p>
       {terminalShortcutKeys() && <p className="hint">{words.chromeKeeps}</p>}
+      {onCustomize && (
+        <p className="shortcut-help-footer">
+          <button type="button" className="link" onClick={onCustomize}>
+            {words.customize}
+          </button>
+        </p>
+      )}
     </Modal>
   );
 }

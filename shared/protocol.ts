@@ -1,4 +1,5 @@
 import type { EditorSetting, EditorState, MachineEditorSetting } from "./editors.ts";
+import type { FileShortcuts } from "./shortcuts.ts";
 import type { KnownTerminalShellId, TerminalShellSetting, TerminalShellState } from "./terminal-shells.ts";
 import type { Reminder } from "./reminders.ts";
 import type { AgentProgram, RunningAgentUpdate, UpdatableHarness } from "./agent-updates.ts";
@@ -265,9 +266,9 @@ export type ClientMessage =
   /** What new side chats may do, in every workspace that doesn't say otherwise. */
   | { type: "settings.set-side-chat-access"; sideChatAccess: SideChatAccess }
   /** The settings as a file's text; answered with "settings.exported". */
-  | { type: "settings.export"; requestId: string; includeSecrets: boolean }
+  | { type: "settings.export"; requestId: string; includeSecrets: boolean; shortcuts?: FileShortcuts }
   /** Writes the exported settings to a file on this computer; answered with "settings.export-saved". */
-  | { type: "settings.save-export"; requestId: string; includeSecrets: boolean; path: string; replace: boolean }
+  | { type: "settings.save-export"; requestId: string; includeSecrets: boolean; path: string; replace: boolean; shortcuts?: FileShortcuts }
   /** What importing a settings file's text would do; answered with "settings.import-planned". */
   | { type: "settings.plan-import"; requestId: string; text: string }
   /** Brings in the plan's chosen items, by id; answered with "settings.imported". */

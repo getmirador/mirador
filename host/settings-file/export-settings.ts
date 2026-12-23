@@ -21,6 +21,7 @@ import {
   type SettingsFile,
 } from "../../shared/settings-file.ts";
 import { sidebarItems, type SidebarItem } from "../../shared/sidebar-order.ts";
+import { normaliseFileShortcuts, type FileShortcuts } from "../../shared/shortcuts.ts";
 import type { CustomEndpoint, VoiceSettings } from "../../shared/voice.ts";
 import type { MediaGenSettings, MediaProviderEndpoint } from "../../shared/media-gen.ts";
 import { sourceOf, withoutCredentials } from "../apps/installed-plugins.ts";
@@ -139,9 +140,9 @@ const LEFT_OUT: NeedsValue = { needsValue: true };
 export function exportedSettings(
   store: Store,
   plugins: PluginOnDisk[],
-  options: { includeSecrets: boolean; pluginWorkspaceData?: Map<string, Record<string, Record<string, unknown>>> },
+  options: { includeSecrets: boolean; pluginWorkspaceData?: Map<string, Record<string, Record<string, unknown>>>; shortcuts?: FileShortcuts },
 ): SettingsFile {
-  return new SettingsExport(store, plugins, options.includeSecrets, options.pluginWorkspaceData).file();
+  return new SettingsExport(store, plugins, options.includeSecrets, options.pluginWorkspaceData, normaliseFileShortcuts(options.shortcuts)).file();
 }
 
 export const settingsFileText = (file: SettingsFile) => `${JSON.stringify(file, null, 2)}\n`;
@@ -154,6 +155,7 @@ class SettingsExport {
     private readonly plugins: PluginOnDisk[],
     private readonly includeSecrets: boolean,
     private readonly pluginWorkspaceData?: Map<string, Record<string, Record<string, unknown>>>,
+    private readonly shortcuts?: FileShortcuts,
   ) {
     this.profiles = store.listProfiles();
   }
@@ -166,6 +168,7 @@ class SettingsExport {
       workspaces: this.sidebar(sidebarItems(this.ownWorkspaces(), this.store.listWorkspaceGroups())),
       plugins: this.plugins.map((plugin) => this.plugin(plugin)),
       preferences: this.preferences(),
+      ...(this.shortcuts && { shortcuts: this.shortcuts }),
     };
   }
 

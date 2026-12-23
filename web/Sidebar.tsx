@@ -62,7 +62,7 @@ import { pastelVariables } from "./pastels.ts";
 import { UpdatesWaiting } from "./Plugins.tsx";
 import { ProfileDot, ProfileEdge } from "./ProfileDot.tsx";
 import { highlightedCompletion } from "./path-completion.ts";
-import { shortcutKeys } from "./shortcuts.ts";
+import { useShortcutKeys } from "./shortcuts.ts";
 import { shownTitle } from "./shown-title.ts";
 import { statusDetailOf } from "./status-detail.ts";
 import type { AppAction, AppState, DevicesListed, Overlay } from "./state.ts";
@@ -268,7 +268,7 @@ function FooterButton({
   children?: ReactNode;
 }) {
   return (
-    <button type="button" className="icon footer-button" aria-label={name} data-hint={about ? `${name}\n\n${about}` : name} data-shortcut={shortcut} onClick={onClick}>
+    <button type="button" className="icon footer-button" aria-label={name} data-hint={about ? `${name}\n\n${about}` : name} data-shortcut={shortcut || undefined} onClick={onClick}>
       <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
         {footerShapes[shape]}
       </svg>
@@ -736,6 +736,7 @@ function WorkspaceSection({
 }) {
   const mark = useRef<HTMLButtonElement>(null);
   const menuOpener = useRef<HTMLButtonElement>(null);
+  const shortcuts = useShortcutKeys();
   const [menuAnchor, setMenuAnchor] = useState<BoxRect | null>(null);
   const ownIcon = iconInTheme(icon, useShownTheme());
   const [brokenIcon, setBrokenIcon] = useState<string | null>(null);
@@ -875,7 +876,7 @@ function WorkspaceSection({
           className="icon workspace-new"
           aria-label={words.newConversationLabel}
           data-hint={hints.newConversation}
-          data-shortcut={shortcutKeys().newConversation}
+          data-shortcut={shortcuts.newConversation || undefined}
           onClick={() => startConversationIn(workspace, dispatch)}
         >
           +
@@ -1209,6 +1210,7 @@ export function Sidebar({
   onOpenMediaStudio?: () => void;
 }) {
   const adding = state.overlay?.kind === "add-workspace";
+  const shortcuts = useShortcutKeys();
   const setAdding = (open: boolean) => dispatch(open ? { type: "open-overlay", overlay: { kind: "add-workspace" } } : { type: "close-overlay" });
   const openOverlay = (overlay: Overlay) => dispatch({ type: "open-overlay", overlay });
   /** The group a new group is being named in, null for none, or undefined while none is being named. */
@@ -1306,7 +1308,7 @@ export function Sidebar({
     <nav className="sidebar">
       <button className="palette-bar" onClick={() => openOverlay({ kind: "palette" })}>
         <span>{words.paletteBar}</span>
-        <kbd>{shortcutKeys().palette}</kbd>
+        {shortcuts.palette && <kbd>{shortcuts.palette}</kbd>}
       </button>
       <div
         className="sidebar-scroll"
@@ -1364,7 +1366,7 @@ export function Sidebar({
             <button className="icon" aria-label={words.newGroup} data-hint={hints.addWorkspaceGroup} onClick={() => openOverlay({ kind: "add-workspace-group", parentId: null })}>
               ⊞
             </button>
-            <button className="icon" aria-label={words.addWorkspace} data-hint={hints.addWorkspace} data-shortcut={shortcutKeys().newWorkspace} onClick={() => setAdding(true)}>
+            <button className="icon" aria-label={words.addWorkspace} data-hint={hints.addWorkspace} data-shortcut={shortcuts.newWorkspace || undefined} onClick={() => setAdding(true)}>
               +
             </button>
           </span>
@@ -1400,7 +1402,7 @@ export function Sidebar({
           </FooterButton>
           <FooterButton shape="profiles" name={words.profiles} about={hints.profiles} onClick={() => openOverlay({ kind: "profiles" })} />
           <FooterButton shape="machines" name={words.machines} about={hints.machines} onClick={() => openOverlay({ kind: "machines" })} />
-          <FooterButton shape="shortcuts" name={words.shortcuts} shortcut={shortcutKeys().help} onClick={() => openOverlay({ kind: "help" })} />
+          <FooterButton shape="shortcuts" name={words.shortcuts} shortcut={shortcuts.help || undefined} onClick={() => openOverlay({ kind: "help" })} />
         </div>
       </footer>
     </nav>

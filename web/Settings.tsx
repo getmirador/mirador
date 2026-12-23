@@ -54,6 +54,7 @@ import {
   type ShellFontSize,
 } from "./shell-look.ts";
 import { SettingsTransfer } from "./SettingsTransfer.tsx";
+import { ShortcutSettings } from "./ShortcutSettings.tsx";
 import { setShellOutputStyle, useShellOutputStyle } from "./shell-output.ts";
 import { sideChatAccessLabels } from "./SideChat.tsx";
 import { isMac } from "./shortcuts.ts";
@@ -275,6 +276,7 @@ export function SettingsDialog({
       </>
     ),
     layout: () => <LayoutSettings layoutDefault={layoutDefault} onChange={onChange} />,
+    shortcuts: () => <ShortcutSettings />,
     devices: () => (
       <>
         <MachineNameSettings machineName={machineName} computerName={computerName} />

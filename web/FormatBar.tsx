@@ -16,7 +16,7 @@ import { $readBox, $selectOffsets, $writeBox, offsetOf } from "./box-markdown.ts
 import { blockAt, toggleBlock, type LineBlock } from "./box-lines.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
-import { shortcutKeys } from "./shortcuts.ts";
+import { useShortcutKeys, type FormatShortcutAction } from "./shortcuts.ts";
 import { setFormatBar, useFormatBar } from "./message-box.ts";
 
 /**
@@ -67,11 +67,11 @@ function $pressed(): Pressed {
   return { formats, block: offsets ? blockAt(offsets.written.markdown, offsets.start) : null, link: link ? link.getURL() : null };
 }
 
-const INLINE: { format: TextFormatType; label: string; face: ReactNode; hint: string; shortcut: () => string }[] = [
-  { format: "bold", label: t.chat.format.bold, face: <b>B</b>, hint: hints.formatBold, shortcut: () => shortcutKeys().bold },
-  { format: "italic", label: t.chat.format.italic, face: <i>I</i>, hint: hints.formatItalic, shortcut: () => shortcutKeys().italic },
-  { format: "strikethrough", label: t.chat.format.strikethrough, face: <s>S</s>, hint: hints.formatStrike, shortcut: () => shortcutKeys().strikethrough },
-  { format: "code", label: t.chat.format.code, face: <code>{"</>"}</code>, hint: hints.formatCode, shortcut: () => shortcutKeys().code },
+const INLINE: { format: TextFormatType; label: string; face: ReactNode; hint: string; shortcut: FormatShortcutAction }[] = [
+  { format: "bold", label: t.chat.format.bold, face: <b>B</b>, hint: hints.formatBold, shortcut: "bold" },
+  { format: "italic", label: t.chat.format.italic, face: <i>I</i>, hint: hints.formatItalic, shortcut: "italic" },
+  { format: "strikethrough", label: t.chat.format.strikethrough, face: <s>S</s>, hint: hints.formatStrike, shortcut: "strikethrough" },
+  { format: "code", label: t.chat.format.code, face: <code>{"</>"}</code>, hint: hints.formatCode, shortcut: "code" },
 ];
 
 const BLOCKS: { block: LineBlock; label: string; face: string; hint: string }[] = [
@@ -89,6 +89,7 @@ export function FormatBar() {
   const [editor] = useLexicalComposerContext();
   const [pressed, setPressed] = useState<Pressed>({ formats: new Set(), block: null, link: null });
   const [linking, setLinking] = useState<{ start: number; end: number; url: string } | null>(null);
+  const keys = useShortcutKeys();
 
   useEffect(() => {
     setPressed(editor.getEditorState().read($pressed));
@@ -133,7 +134,7 @@ export function FormatBar() {
             aria-pressed={pressed.formats.has(format)}
             disabled={inCode}
             data-hint={hint}
-            data-shortcut={shortcut()}
+            data-shortcut={keys[shortcut] || undefined}
             onMouseDown={keepFocus}
             onClick={() => editor.update(() => $formatSelection(editor, format))}
           >

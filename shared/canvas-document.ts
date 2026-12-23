@@ -1,6 +1,7 @@
 import { APP_MEDIA_PATH, APP_STORAGE_CHARACTERS, type AppDocumentState, type AppGitRefs, type AppStorageItems, type AppWorkspaceFiles } from "./apps.ts";
 import type { PluginItem } from "./canvas-plugins.ts";
 import { MAX_AREA_SIDE, MAX_BATCH_COMMENTS, MAX_MARKED_HTML, MAX_MARKED_TEXT, type WaitingMark } from "./page-marks.ts";
+import type { CanvasShortcutCancelList } from "./shortcuts.ts";
 import { viewportUnitsFromFrame, viewportUnitsInDeclarations } from "./viewport-units.ts";
 
 export const CANVAS_MESSAGE_SOURCE = "mirador-canvas";
@@ -134,6 +135,11 @@ export function canvasThemeMessage(theme: CanvasTheme) {
 /** Tells a canvas page the text size Settings chose changed, as a factor: the page zooms by it, since agents write sizes in px. */
 export function canvasTextScaleMessage(scale: number) {
   return { source: CANVAS_MESSAGE_SOURCE, kind: "text-scale", scale };
+}
+
+/** Tells a canvas page which key combinations belong to find and zoom, so the browser leaves them to the panel. */
+export function canvasShortcutsMessage(shortcuts: CanvasShortcutCancelList) {
+  return { source: CANVAS_MESSAGE_SOURCE, kind: "shortcuts", shortcuts };
 }
 
 /** Turns point mode on or off on a page that takes marks: the page outlines what is under the pointer, and a click picks it instead of doing what the page does. */
@@ -1857,9 +1863,11 @@ ${BLANK_SIDES_SCRIPT}
     }
   };
 ${PAGE_FIND_SCRIPT}
+  let customShortcuts = null;
   addEventListener("message", (event) => {
     const data = event.data;
     if (event.source !== parent || !data || data.source !== ${JSON.stringify(CANVAS_MESSAGE_SOURCE)}) return;
+    if (data.kind === "shortcuts" && data.shortcuts) customShortcuts = data.shortcuts;
     if (data.kind === "theme") {
       showIn(data.theme);
       checkText();
@@ -2118,9 +2126,23 @@ ${HIDDEN_ERROR_SCRIPT}
     const { key, code, metaKey, ctrlKey, altKey, shiftKey, repeat } = event;
     post({ kind: "key", key, code, metaKey, ctrlKey, altKey, shiftKey, repeat, typing });
   };
-  const withModifier = (event) => event.metaKey || event.ctrlKey || event.altKey;
-  const findKeys = (event) => (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === "KeyF";
-  const zoomKeys = (event) => (event.metaKey || event.ctrlKey) && !event.altKey && (["Equal", "NumpadAdd"].includes(event.code) || (!event.shiftKey && ["Minus", "NumpadSubtract", "Digit0", "Numpad0"].includes(event.code)));
+  const withModifier = (event) => event.metaKey || event.ctrlKey || event.altKey || /^F([1-9]|1[0-2])$/.test(event.code);
+  const matchesCancel = (event, list) =>
+    Array.isArray(list) &&
+    list.some(
+      (binding) =>
+        event.code === binding.code &&
+        event.metaKey === Boolean(binding.meta) &&
+        event.ctrlKey === Boolean(binding.ctrl) &&
+        event.altKey === Boolean(binding.alt) &&
+        (binding.allowShift || event.shiftKey === Boolean(binding.shift)),
+    );
+  const findKeys = (event) =>
+    customShortcuts ? matchesCancel(event, customShortcuts.find) : (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === "KeyF";
+  const zoomKeys = (event) =>
+    customShortcuts
+      ? matchesCancel(event, customShortcuts.zoom)
+      : (event.metaKey || event.ctrlKey) && !event.altKey && (["Equal", "NumpadAdd"].includes(event.code) || (!event.shiftKey && ["Minus", "NumpadSubtract", "Digit0", "Numpad0"].includes(event.code)));
   addEventListener("keydown", (event) => {
     if (!event.isTrusted || !withModifier(event)) return;
     ${findsOnPage ? CANCEL_BROWSER_FIND : ""}

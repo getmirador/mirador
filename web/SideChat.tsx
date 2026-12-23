@@ -13,7 +13,7 @@ import { t } from "./i18n/index.ts";
 import { MIN_MAIN_CHAT_WIDTH, MIN_SIDE_CHAT_WIDTH, MIN_STACKED_CHAT_HEIGHT, sideChatHeightIn, sideChatWidthIn } from "./layout.ts";
 import { setSideChatSize, useSideChatSize } from "./paneLayouts.ts";
 import { clippedView, placeSelectionToolbar, visibleBox, type Box, type ClipRect } from "./selection-toolbar.ts";
-import { shortcutKeys } from "./shortcuts.ts";
+import { useShortcutKeys } from "./shortcuts.ts";
 import { shownTitle } from "./shown-title.ts";
 import { addToComposer, askInSideChat, clearSideChatStartError, closeSideChat, dropQuote, firstMessage, setSideChatStartError, startSideChat, useSideChatStartError } from "./side-chats.ts";
 import { questionWaitsOn } from "./side-chat-canvas.ts";
@@ -304,6 +304,7 @@ export function NewSideChat({ parent, quotes, mayChangeFiles }: { parent: Conver
 
 /** What selected text in the conversation can be turned into: a side chat question, a quote in the reply, or a copy. */
 export function SelectionActions({ conversationId, onAsk }: { conversationId: string; onAsk: (text: string) => void }) {
+  const shortcuts = useShortcutKeys();
   const [selection, setSelection] = useTimelineSelection();
   const toolbar = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -322,7 +323,7 @@ export function SelectionActions({ conversationId, onAsk }: { conversationId: st
   };
   return (
     <div ref={toolbar} className="selection-actions" role="toolbar" aria-label={words.selectionActions} onPointerDown={(event) => event.preventDefault()}>
-      <button type="button" className="primary" data-hint={hints.askInSideChat} data-shortcut={shortcutKeys().sideChat} onClick={act(() => onAsk(selection.text))}>
+      <button type="button" className="primary" data-hint={hints.askInSideChat} data-shortcut={shortcuts.sideChat || undefined} onClick={act(() => onAsk(selection.text))}>
         {words.askInSideChat}
       </button>
       <button type="button" data-hint={hints.quoteInReply} onClick={act(() => addToComposer(conversationId, `${quoted(selection.text)}\n\n`))}>

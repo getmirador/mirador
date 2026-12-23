@@ -61,6 +61,7 @@ export const labels: Messages["labels"] = {
     terminal: "Terminal",
     canvas: "Canvas",
     layout: "Layout",
+    shortcuts: "Tastenkürzel",
     devices: "Geräte",
     notifications: "Benachrichtigungen",
     transfer: "Export und Import",

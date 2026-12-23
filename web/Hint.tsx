@@ -75,7 +75,7 @@ export function HintLayer() {
     };
     const reveal = (element: HTMLElement, described: HTMLElement) => {
       const text = element.dataset.hint ?? "";
-      const shortcut = element.dataset.shortcut ?? null;
+      const shortcut = element.dataset.shortcut || null;
       if ((!text && !shortcut) || !element.isConnected || isReordering()) return;
       visible = true;
       shownLong = isLong(element);

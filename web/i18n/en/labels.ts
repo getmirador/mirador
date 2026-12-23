@@ -74,6 +74,7 @@ export const labels = {
     terminal: "Terminal",
     canvas: "Canvas",
     layout: "Layout",
+    shortcuts: "Shortcuts",
     devices: "Devices",
     notifications: "Notifications",
     transfer: "Export and import",

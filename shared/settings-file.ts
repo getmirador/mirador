@@ -8,6 +8,7 @@ import type { RoomInviteConnect } from "./machines.ts";
 import type { SandboxSetting } from "./sandbox.ts";
 import type { CustomEndpoint, ReplyVoiceSource, VoiceModelSource, VoiceSettings, VoiceSource } from "./voice.ts";
 import type { MediaGenSettings, MediaProviderEndpoint } from "./media-gen.ts";
+import type { FileShortcuts } from "./shortcuts.ts";
 
 /** A change that older Miradors would read wrong raises it, and the reader then brings older files up to date. */
 export const SETTINGS_SCHEMA_VERSION = 1;
@@ -161,6 +162,7 @@ export interface SettingsFile {
   workspaces?: FileSidebarEntry[];
   plugins?: FilePlugin[];
   preferences?: FilePreferences;
+  shortcuts?: FileShortcuts;
 }
 
 /** What an entry of the file that can't be read is. */
