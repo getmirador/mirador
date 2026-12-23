@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomMenu, openRoomSettings, openSettings, reachedAtOwnPort, reloadFromRestartedHost, roomCard, signIn } from "./helpers.ts";
+import { addWorkspace, createProfile, createRoom, expectMachineUnknown, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomMenu, openRoomSettings, openSettings, reachedAtOwnPort, reloadFromRestartedHost, roomCard, signIn } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** Ann's machine, with the rooms Dora is invited to. */
@@ -55,8 +55,6 @@ async function leaves(visitor: Page, room: string, menu: Locator) {
   await expect(roomCard(visitor, room)).toHaveCount(0);
 }
 
-const listedMachines = (dialog: ReturnType<Page["getByRole"]>) => dialog.locator(".machine-list .machine-name");
-
 test("a person leaves a room they were invited to from their list, and the last one on its machine while that is off, which then goes from their computer, as one whose owner signed them out does by its own menu", async ({ page, browser }) => {
   await signIn(page, owners);
   await nameOwnProfile(page, "Ann");
@@ -79,7 +77,7 @@ test("a person leaves a room they were invited to from their list, and the last 
   await test.step("the menu on the line above the open room closes on a press in the room", async () => {
     await expect(roomCard(visitor, "Shed")).toHaveClass(/\bselected\b/);
     const menu = await openMenuOfLine(visitor, "Shed");
-    await expect(menu.getByRole("menuitem")).toHaveText(["Bring an agent…", "Leave room"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["Bring an agent…", "Rename machine…", "Machine colour…", "Leave room", "Remove machine"]);
     await shownRoom(visitor, "Shed").click();
     await expect(menu).toHaveCount(0);
   });
@@ -118,6 +116,18 @@ test("a person leaves a room they were invited to from their list, and the last 
     await expect(visitor.getByRole("heading", { name: "Invited" })).toHaveCount(0);
   });
 
+  await test.step("the machine, which has yet to hear they left, opens from its address in Machines…, with a menu to remove it by", async () => {
+    await visitor.locator(".sidebar").getByRole("button", { name: "Machines…" }).click();
+    const machines = visitor.getByRole("dialog", { name: "Machines" });
+    await machines.getByLabel("Address or invite link").fill(owners.origin);
+    await machines.getByRole("button", { name: "Open Ann's machine" }).click();
+    await visitor.locator(".invited-room-bar").getByRole("button", { name: "More for Ann's machine" }).click();
+    const menu = visitor.getByRole("menu", { name: "More for Ann's machine" });
+    await expect(menu.getByRole("menuitem")).toHaveText(["Rename machine…", "Machine colour…", "Remove machine"]);
+    await visitor.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+  });
+
   await test.step("once the machine answers it learns of it, and goes from their computer, where it never says its owner signed them out", async () => {
     await owners.start();
     await reloadFromRestartedHost(page);
@@ -127,10 +137,7 @@ test("a person leaves a room they were invited to from their list, and the last 
     await expect(devices.locator(".device-list li", { hasText: "Dora" })).toHaveCount(0);
     await devices.getByRole("button", { name: "Close" }).click();
 
-    await visitor.locator(".sidebar").getByRole("button", { name: "Machines…" }).click();
-    const machines = visitor.getByRole("dialog", { name: "Machines" });
-    await expect(listedMachines(machines)).toHaveCount(0);
-    await machines.getByRole("button", { name: "Close" }).click();
+    await expectMachineUnknown(visitor, owners.origin);
     await expect(visitor.locator("body")).not.toContainText("signed this computer out");
   });
 
@@ -154,8 +161,7 @@ test("a person leaves a room they were invited to from their list, and the last 
     await asked.click();
     await expect(visitor.getByRole("heading", { name: "Invited" })).toHaveCount(0);
     await expect(visitor.getByRole("region", { name: "Join Ann's machine" })).toHaveCount(0);
-    await visitor.locator(".sidebar").getByRole("button", { name: "Machines…" }).click();
-    await expect(listedMachines(visitor.getByRole("dialog", { name: "Machines" }))).toHaveCount(0);
+    await expectMachineUnknown(visitor, owners.origin);
   });
   await visitor.close();
 });

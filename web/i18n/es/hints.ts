@@ -99,7 +99,7 @@ export const hints: Messages["hints"] = {
     "Un teléfono u otro equipo con Mirador se une de igual a igual donde funciona: desde la mayoría de las redes, sin VPN. Un navegador se une en la dirección de esta máquina. El código QR y el enlace cambian con la elección.",
   removeMachineArmed:
     "Haz clic de nuevo para quitar esta máquina de la lista. Sigue funcionando, y este equipo permanece entre sus dispositivos hasta que lo revoques allí.",
-  removeSomeoneElsesMachineArmed: "Haz clic de nuevo para quitar esta máquina de la lista. Sigues en tus salas de allí hasta que su propietario te saque de ellas.",
+  removeSomeoneElsesMachineArmed: "Haz clic de nuevo para quitar de este equipo esta máquina, con todas tus salas de allí. Sigues en esas salas hasta que su propietario te saque de ellas, pero necesitas una invitación nueva para volver a abrirlas aquí.",
   removeMachineNotJoinedArmed: "Haz clic de nuevo para quitar esta máquina de la lista. Puedes agregarla de nuevo más tarde.",
   thisComputer: "Los espacios de trabajo y conversaciones de este equipo",
   manageMachines: "Agregar o quitar máquinas",

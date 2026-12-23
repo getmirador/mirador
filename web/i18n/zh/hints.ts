@@ -91,7 +91,7 @@ export const hints: Messages["hints"] = {
   inviteJoins:
     "装有 Mirador 应用的手机或运行 Mirador 的另一台电脑在可用时通过点对点加入：大多数网络下都行，无需 VPN。浏览器通过这台机器的地址加入。二维码和链接会随选择而变化。",
   removeMachineArmed: "再次点击，将从列表中移除这台机器。它会继续运行，这台电脑仍留在它的设备中，直到你在那里撤销。",
-  removeSomeoneElsesMachineArmed: "再次点击，将从列表中移除这台机器。你仍在那边的房间里，直到它的所有者将你移出。",
+  removeSomeoneElsesMachineArmed: "再次点击，将从这台电脑中移除这台机器以及你在那边的所有房间。你仍在那些房间里，直到它的所有者将你移出，但要在这里重新打开它们，需要新的邀请。",
   removeMachineNotJoinedArmed: "再次点击，将从列表中移除这台机器。以后可以重新添加。",
   thisComputer: "这台电脑自己的工作区和对话",
   manageMachines: "添加或移除机器",

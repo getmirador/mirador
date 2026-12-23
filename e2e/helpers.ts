@@ -772,6 +772,22 @@ export async function openRoomMenu(scope: Page | FrameLocator, room: string) {
   return scope.getByRole("menu", { name: `More for ${room}` });
 }
 
+/** Removes a machine joined as a person with its entry in a menu under Rooms, once asked again. */
+export async function removeMachineInMenu(menu: Locator, machine: string) {
+  await menu.getByRole("menuitem", { name: `Remove ${machine}`, exact: true }).click();
+  await menu.getByRole("menuitem", { name: `Confirm: Remove ${machine}` }).click();
+}
+
+/** Machines… takes the machine's address as one this computer doesn't know, under Rooms or anywhere else. */
+export async function expectMachineUnknown(page: Page, origin: string) {
+  await page.locator(".sidebar").getByRole("button", { name: "Machines…" }).click();
+  const machines = page.getByRole("dialog", { name: "Machines" });
+  await machines.getByLabel("Address or invite link").fill(origin);
+  await expect(machines.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
+  await expect(machines.locator(".machine-already-listed")).toHaveCount(0);
+  await machines.getByRole("button", { name: "Close" }).click();
+}
+
 /** Opens a room's settings from its card's menu, at a page of them when given. */
 export async function openRoomSettings(scope: Page | FrameLocator, room: string, tab?: "General" | "People" | "Agents" | "Plugins" | "Permissions" | "Sandbox" | "Usage") {
   const menu = await openRoomMenu(scope, room);

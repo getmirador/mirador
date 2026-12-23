@@ -9,7 +9,7 @@ import { MachineFrames, useKeptLoaded, type PlaceToOpen, type RoomJumpToOpen } f
 import type { OpenBroughtWorkRequest } from "./machine-place.ts";
 import type { JoiningPerson } from "./name-to-join.tsx";
 import { setBroughtWorkWidth, useBroughtWorkWidth } from "./paneLayouts.ts";
-import { JoinedRoomMark, JoinedRoomMenu, joinedRoomShown, joinedRoomsOf, MuteHereToggle, type JoinedRoomShown } from "./RoomsSidebar.tsx";
+import { JoinedMachineMenu, JoinedRoomMark, JoinedRoomMenu, joinedRoomShown, joinedRoomsOf, MuteHereToggle, type JoinedRoomShown } from "./RoomsSidebar.tsx";
 import { Splitter } from "./Splitter.tsx";
 import type { AppAction, AppState, OpenConversation } from "./state.ts";
 
@@ -53,12 +53,16 @@ function InvitedRoomBar({
       <JoinedRoomMark machine={machine} shared={joined?.room.shared} />
       <span className="invited-room-whose">{[whoseRoom(machine, joined?.room.shared), away && t.shell.machines.notAnswering].filter(Boolean).join(" · ")}</span>
       <BroughtAgentsBar here={here} workShown={workShown} profiles={profiles} dispatch={dispatch} />
-      {joined && (
-        <span className="invited-room-actions">
-          <MuteHereToggle joined={joined} />
-          <JoinedRoomMenu joined={joined} broughtAgents={broughtAgents} profiles={profiles} dispatch={dispatch} />
-        </span>
-      )}
+      <span className="invited-room-actions">
+        {joined ? (
+          <>
+            <MuteHereToggle joined={joined} />
+            <JoinedRoomMenu joined={joined} broughtAgents={broughtAgents} profiles={profiles} dispatch={dispatch} />
+          </>
+        ) : (
+          <JoinedMachineMenu machine={machine} dispatch={dispatch} />
+        )}
+      </span>
     </header>
   );
 }

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createRoom, inviteIntoRoom, nameMachine, openRoomSettings, openSettings, reachedAtOwnPort, signIn } from "./helpers.ts";
+import { addWorkspace, createRoom, inviteIntoRoom, nameMachine, openRoomMenu, openRoomSettings, openSettings, reachedAtOwnPort, removeMachineInMenu, signIn } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 /** The owner's machine, with a room someone is invited into. */
@@ -86,19 +86,17 @@ test("someone with no name is asked for one wherever they join a room: under Joi
   await test.step("added again under Machines from a room invite's link, the machine asks for a name too, while the profile has none", async () => {
     await clearOwnName(visitor);
     const invite = await inviteIntoRoom(page, "Garden");
+    await removeMachineInMenu(await openRoomMenu(visitor, "Garden"), "Ann's machine");
+    await expect(visitor.getByRole("heading", { name: "Invited" })).toHaveCount(0);
     await visitor.locator(".sidebar").getByRole("button", { name: "Machines…" }).click();
     const machines = visitor.getByRole("dialog", { name: "Machines" });
-    const row = machines.locator(".machine-list li", { hasText: "Ann's machine" });
-    await row.getByRole("button", { name: "Remove Ann's machine" }).click();
-    await row.getByRole("button", { name: "Confirm: Remove Ann's machine" }).click();
-    await expect(row).toHaveCount(0);
     await machines.getByLabel("Address or invite link").fill(invite);
     await expect(machines.getByLabel("Your name")).toBeVisible();
     await expect(machines.getByRole("button", { name: "Add and join" })).toBeDisabled();
     await machines.getByLabel("Your name").fill("Dora [Member]");
     await machines.getByRole("button", { name: "Add and join" }).click();
     await expect(machines.locator(".name-to-join-refused")).toHaveText("A name holds no square brackets, which Mirador writes a person's role in. Choose another.");
-    await expect(machines.locator(".machine-list li", { hasText: "Ann's machine" })).toHaveCount(0);
+    await expect(visitor.getByRole("heading", { name: "Invited" })).toHaveCount(0);
     await machines.getByLabel("Your name").fill("Edie");
     await machines.getByRole("button", { name: "Add and join" }).click();
     await expect(machines).toHaveCount(0);

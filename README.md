@@ -394,7 +394,7 @@ Windows support is new and experimental: expect rough edges, and please report w
 - **Other machines, side by side**: *Machines…* adds another Mirador computer by address or invite link, opening its view in this window from the rail on the left with a waiting badge, its notifications arriving here, and a colour of its own.
   - **Chains of machines**: machines your machines have joined show dashed in the rail; a click adds one and offers *Ask to join*. Each Mirador has an id of its own, so a machine known at two addresses shows once and this computer never offers itself.
   - **Managing the rail**: right-click a machine you added to open, rename or remove it, or a peer machine to hide it. *Machines…* lists hidden machines to show again and renames any listed machine. Drag machines into any order, in the rail or by their grip in *Machines…*; new ones come last.
-  - **Invited rooms**: the rail holds your own machines alone; a room on someone else's opens beside your sidebar from *Rooms → Invited* under a line naming whose room it is (with *⋯* to leave). If its owner signs your computer out, it stays listed there to rejoin with a new invite or remove.
+  - **Invited rooms**: the rail holds your own machines alone; a room on someone else's opens beside your sidebar from *Rooms → Invited* under a line naming whose room it is. Its *⋯* leaves the room, and renames, colours or removes the machine, which *Machines…* leaves out. If its owner signs your computer out, it stays listed there to rejoin with a new invite or remove.
   - **Certificate pinning**: a joining machine pins the certificate authority named in the invite and refuses any other.
 
 ### Rooms (experimental)

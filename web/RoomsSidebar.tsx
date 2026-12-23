@@ -5,7 +5,7 @@ import type { Conversation, JoinedRoom, JoinedRoomShare, Machine, MachineStatus,
 import { personGoesBy } from "../shared/people.ts";
 import type { RoomReading } from "../shared/room-reading.ts";
 import { broughtAgentName, type Room } from "../shared/rooms.ts";
-import { placedBelow, useClosing } from "./BarMenu.tsx";
+import { placedBelow, useClosing, usePlacedNearAnchor } from "./BarMenu.tsx";
 import { joinedRoomKey } from "./brought-waiting.ts";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { connection } from "./connection.ts";
@@ -245,28 +245,31 @@ export function MuteHereToggle({ joined }: { joined: JoinedRoomShown }) {
 
 interface RoomMenuEntry {
   label: string;
+  /** Tells entries apart that may share a label. */
+  key?: string;
   onChoose: () => void;
   /** Asks again in place before it is chosen. */
   asked?: { label: string; armedText: string; armedHint: string };
 }
 
-function OpenRoomMenu({ roomName, entries, opener, placement, onClose }: { roomName: string; entries: RoomMenuEntry[]; opener: RefObject<HTMLElement | null>; placement: CSSProperties; onClose: () => void }) {
+function OpenRoomMenu({ roomName, entries, opener, onClose }: { roomName: string; entries: RoomMenuEntry[]; opener: RefObject<HTMLElement | null>; onClose: () => void }) {
   const menu = useRef<HTMLDivElement>(null);
   useClosing(true, [opener, menu], onClose);
   useClosingWhenFocusLeavesPage(onClose);
+  usePlacedNearAnchor(menu, opener.current);
   const choose = (entry: RoomMenuEntry) => {
     onClose();
     entry.onChoose();
   };
   return (
-    <div ref={menu} className="add-room-menu" role="menu" aria-label={words.moreFor(roomName)} style={placement}>
-      {entries.map((entry, index) =>
+    <div ref={menu} className="add-room-menu" role="menu" aria-label={words.moreFor(roomName)}>
+      {entries.map((entry) =>
         entry.asked ? (
-          <ConfirmButton key={index} role="menuitem" className="danger" {...entry.asked} onConfirm={() => choose(entry)}>
+          <ConfirmButton key={entry.key ?? entry.label} role="menuitem" className="danger" {...entry.asked} onConfirm={() => choose(entry)}>
             {entry.label}
           </ConfirmButton>
         ) : (
-          <button key={index} type="button" role="menuitem" onClick={() => choose(entry)}>
+          <button key={entry.key ?? entry.label} type="button" role="menuitem" onClick={() => choose(entry)}>
             {entry.label}
           </button>
         ),
@@ -278,7 +281,7 @@ function OpenRoomMenu({ roomName, entries, opener, placement, onClose }: { roomN
 /** A room's "⋯", and what it offers. */
 function RoomMenu({ roomName, entries }: { roomName: string; entries: RoomMenuEntry[] }) {
   const opener = useRef<HTMLButtonElement>(null);
-  const [placement, setPlacement] = useState<CSSProperties | null>(null);
+  const [open, setOpen] = useState(false);
   return (
     <span className="room-menu" onClick={(event) => event.stopPropagation()}>
       <button
@@ -287,12 +290,12 @@ function RoomMenu({ roomName, entries }: { roomName: string; entries: RoomMenuEn
         className="icon"
         aria-label={words.moreFor(roomName)}
         aria-haspopup="menu"
-        aria-expanded={placement !== null}
-        onClick={(event) => setPlacement(placement ? null : placedBelow(event.currentTarget))}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
       >
         ⋯
       </button>
-      {placement && <OpenRoomMenu roomName={roomName} entries={entries} opener={opener} placement={placement} onClose={() => setPlacement(null)} />}
+      {open && <OpenRoomMenu roomName={roomName} entries={entries} opener={opener} onClose={() => setOpen(false)} />}
     </span>
   );
 }
@@ -303,26 +306,46 @@ const ownRoomEntries = (room: Room, dispatch: Dispatch<AppAction>): RoomMenuEntr
   { label: words.deleteRoom, asked: { label: words.deleteRoom, armedText: words.deleteArmed, armedHint: words.deleteArmedHint }, onChoose: () => connection.send({ type: "room.delete", roomId: room.id }) },
 ];
 
-/** Of a room of someone else's machine: bringing an agent of your own into it, taking out those you brought, and leaving it. */
-const joinedRoomEntries = ({ machine, room }: JoinedRoomShown, brought: BroughtAgentHere[], profiles: Profile[], dispatch: Dispatch<AppAction>): RoomMenuEntry[] => [
-  ...(room.shared ? [] : [{ label: words.bringAgent, onChoose: () => dispatch({ type: "open-overlay", overlay: { kind: "bring-agent", machineId: machine.id, roomId: room.id } }) }]),
-  ...brought.map(({ id, profileId }) => {
-    const label = words.takeOutAgent(profiles.find((profile) => profile.id === profileId)?.name ?? words.agentGone);
-    return {
-      label,
-      asked: { label, armedText: words.takeOutArmed, armedHint: words.takeOutOwnArmedHint },
-      onChoose: () => connection.send({ type: "machine.take-agent-out", broughtId: id }),
-    };
-  }),
-  {
-    label: words.leaveRoom,
-    asked: { label: words.leaveRoom, armedText: words.leaveArmed, armedHint: words.leaveArmedHint },
-    onChoose: () => {
-      connection.send({ type: "machine.leave-room", machineId: machine.id, roomId: room.id });
-      dispatch({ type: "leave-joined-room", machineId: machine.id, roomId: room.id });
+/** Of someone else's machine, which Machines… leaves out. */
+const machineEntries = (machine: Machine, dispatch: Dispatch<AppAction>) => {
+  const rename: RoomMenuEntry = { label: t.shell.machines.renameMachine, onChoose: () => dispatch({ type: "open-overlay", overlay: { kind: "rename-machine", machineId: machine.id } }) };
+  const color: RoomMenuEntry = { label: t.shell.machines.colourMachine, onChoose: () => dispatch({ type: "open-overlay", overlay: { kind: "machine-color", machineId: machine.id } }) };
+  const remove: RoomMenuEntry = { label: t.shell.machines.removeMachine, asked: machineRemovalAsked(machine), onChoose: () => removeMachine(machine.id) };
+  return { rename, color, remove };
+};
+
+/** For where someone else's machine shows without a room of it. */
+export function JoinedMachineMenu({ machine, dispatch }: { machine: Machine; dispatch: Dispatch<AppAction> }) {
+  return <RoomMenu roomName={machine.name} entries={Object.values(machineEntries(machine, dispatch))} />;
+}
+
+/** Of a room of someone else's machine: bringing an agent of your own into it, taking out those you brought, leaving it, and what its machine offers. */
+const joinedRoomEntries = ({ machine, room }: JoinedRoomShown, brought: BroughtAgentHere[], profiles: Profile[], dispatch: Dispatch<AppAction>): RoomMenuEntry[] => {
+  const ofMachine = machineEntries(machine, dispatch);
+  return [
+    ...(room.shared ? [] : [{ label: words.bringAgent, onChoose: () => dispatch({ type: "open-overlay", overlay: { kind: "bring-agent", machineId: machine.id, roomId: room.id } }) }]),
+    ...brought.map(({ id, profileId }) => {
+      const label = words.takeOutAgent(profiles.find((profile) => profile.id === profileId)?.name ?? words.agentGone);
+      return {
+        label,
+        key: id,
+        asked: { label, armedText: words.takeOutArmed, armedHint: words.takeOutOwnArmedHint },
+        onChoose: () => connection.send({ type: "machine.take-agent-out", broughtId: id }),
+      };
+    }),
+    ofMachine.rename,
+    ofMachine.color,
+    {
+      label: words.leaveRoom,
+      asked: { label: words.leaveRoom, armedText: words.leaveArmed, armedHint: words.leaveArmedHint },
+      onChoose: () => {
+        connection.send({ type: "machine.leave-room", machineId: machine.id, roomId: room.id });
+        dispatch({ type: "leave-joined-room", machineId: machine.id, roomId: room.id });
+      },
     },
-  },
-];
+    ofMachine.remove,
+  ];
+};
 
 const broughtInto = ({ machine, room }: JoinedRoomShown, broughtAgents: BroughtAgentHere[]) => broughtAgents.filter(({ machineId, roomId }) => machineId === machine.id && roomId === room.id);
 
@@ -446,12 +469,13 @@ function KnockCard({ machine, knock, selected, dispatch }: KnockShown & { select
           {words.dismissKnock}
         </button>
       )}
+      <JoinedMachineMenu machine={machine} dispatch={dispatch} />
     </li>
   );
 }
 
 /** Opens where a new invite is pasted to come back to its rooms. */
-function MachineToComeBackToCard({ machine, selected, onOpen }: { machine: Machine; selected: boolean; onOpen: () => void }) {
+function MachineToComeBackToCard({ machine, selected, dispatch, onOpen }: { machine: Machine; selected: boolean; dispatch: Dispatch<AppAction>; onOpen: () => void }) {
   return (
     <li className={["room-card", "machine-to-come-back-to", selected && "selected"].filter(Boolean).join(" ")} data-machine={machine.id} tabIndex={0} onClick={onOpen} onKeyDown={openRowOnKey(onOpen)}>
       <JoinedRoomMark machine={machine} />
@@ -459,7 +483,7 @@ function MachineToComeBackToCard({ machine, selected, onOpen }: { machine: Machi
         <span className="room-card-name">{machine.name}</span>
         <span className="room-card-subline">{machine.outOfRooms ? words.signedOutByOwner : t.shell.machines.notJoinedYet}</span>
       </span>
-      <RoomMenu roomName={machine.name} entries={[{ label: t.shell.machines.remove, asked: machineRemovalAsked(machine), onChoose: () => removeMachine(machine.id) }]} />
+      <JoinedMachineMenu machine={machine} dispatch={dispatch} />
     </li>
   );
 }
@@ -521,7 +545,7 @@ function InvitedRooms({
               />
             ))}
             {machinesToComeBackTo.map((machine) => (
-              <MachineToComeBackToCard key={`machine:${machine.id}`} machine={machine} selected={selectedJoinedRoom?.machineId === machine.id} onOpen={() => onOpenJoinedRoom(machine.id, null)} />
+              <MachineToComeBackToCard key={`machine:${machine.id}`} machine={machine} selected={selectedJoinedRoom?.machineId === machine.id} dispatch={dispatch} onOpen={() => onOpenJoinedRoom(machine.id, null)} />
             ))}
           </ul>
         </>

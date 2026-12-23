@@ -93,7 +93,7 @@ export const hints = {
   inviteJoins:
     "A phone or another computer running Mirador joins peer to peer where that works: from most networks, with no VPN. A browser joins at this machine's address. The QR code and the link change with the choice.",
   removeMachineArmed: "Click again to remove this machine from the list. It keeps running, and this computer stays among its devices until you revoke it there.",
-  removeSomeoneElsesMachineArmed: "Click again to remove this machine from the list. You stay in your rooms there until its owner takes you out of them.",
+  removeSomeoneElsesMachineArmed: "Click again to remove this machine, with every room you have there, from this computer. You stay in those rooms until its owner takes you out, but you need a new invite to open them here again.",
   removeMachineNotJoinedArmed: "Click again to remove this machine from the list. You can add it again later.",
   thisComputer: "This computer's own workspaces and conversations",
   manageMachines: "Add or remove machines",

@@ -636,7 +636,7 @@ describe("a machine reached through a dial's forward", () => {
     const relays = new MachineRelays(store, [], "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey, reach);
     const invite = { ...places, joinKey: places.hostKey, joinAddress: "fd12:3456:789a:1::9" };
     expect(await relays.join("theirs", "ABCD-EFGH-JKLM", null, invite).catch((error) => (error as HostProblemError).problem)).toEqual({ code: "machine-joined-as-person", machine: "Theirs" });
-    await expect(relays.join("theirs", "ABCD-EFGH-JKLM")).rejects.toThrow("remove Theirs under Machines, and add it again with the device invite");
+    await expect(relays.join("theirs", "ABCD-EFGH-JKLM")).rejects.toThrow("remove Theirs under Rooms, and add it again under Machines with the device invite");
     expect(dialed).toBe(0);
     expect(store.machineDeviceToken("theirs")).toBeNull();
 

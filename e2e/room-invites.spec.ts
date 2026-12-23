@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openInviteDialog, openRoomMenu, openRoomSettings, openSettings, primaryModifier, reachedAtOwnPort, reloadFromRestartedHost, roomCard, signIn, untilFramePainted, untilPagePainted } from "./helpers.ts";
+import { addWorkspace, createProfile, createRoom, expectMachineUnknown, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openInviteDialog, openRoomMenu, openRoomSettings, openSettings, primaryModifier, reachedAtOwnPort, reloadFromRestartedHost, removeMachineInMenu, roomCard, signIn, untilFramePainted, untilPagePainted } from "./helpers.ts";
 import { machineAddress, roomInviteLink } from "../shared/machines.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
@@ -165,7 +165,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     await expect(invitedRooms(visitor).locator(".room-card-name")).toHaveText(["Garden"]);
     await expect(joined.locator(".room-card-subline")).toHaveText("Ann · Ann's machine");
     const menu = await openRoomMenu(visitor, "Garden");
-    await expect(menu.getByRole("menuitem")).toHaveText(["Bring an agent…", "Leave room"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["Bring an agent…", "Rename machine…", "Machine colour…", "Leave room", "Remove machine"]);
     await visitor.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await joined.click();
@@ -357,17 +357,15 @@ test("a person joins a room from their own Mirador with an invite, works in it w
   });
 
   await test.step("added again from a room invite's link under Machines, the owner's machine is someone else's from the start: its place takes a room invite alone, which lets the person back in", async () => {
+    const join = visitor.getByRole("region", { name: "Join Ann's machine" });
+    await removeMachineInMenu(await openRoomMenu(visitor, "Ann's machine"), "Ann's machine");
+    await expect(join).toHaveCount(0);
     await visitor.getByRole("button", { name: "Machines…" }).click();
     const machines = visitor.getByRole("dialog", { name: "Machines" });
-    const row = machines.locator(".machine-list li", { hasText: "Ann's machine" });
-    const join = visitor.getByRole("region", { name: "Join Ann's machine" });
-    await row.getByRole("button", { name: "Remove Ann's machine" }).click();
-    await row.getByRole("button", { name: "Confirm: Remove Ann's machine" }).click();
-    await expect(row).toHaveCount(0);
     await machines.getByLabel("Name").fill("Ann's machine");
     await machines.getByLabel("Address or invite link").fill(roomInviteLink(owners.origin, "ABCD-EFGH-JKLM"));
     await machines.getByRole("button", { name: "Add and join" }).click();
-    await row.getByRole("button", { name: "Open", exact: true }).click();
+    await expect(machines).toHaveCount(0);
     await expect(join.locator(".join-room-invite")).toHaveText("You were invited into a room there. Paste the invite here.");
     await expect(join.getByRole("button", { name: "Ask to join" })).toHaveCount(0);
     await expect(join.getByRole("button", { name: "Remove Ann's machine" })).toHaveCount(0);
@@ -397,7 +395,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     await joinPanel.getByLabel("Paste the invite").fill(deviceCode);
     await joinPanel.getByRole("button", { name: "Join", exact: true }).click();
     await expect(joinPanel.locator(".join-problem")).toHaveText(
-      "This computer joins Ann's machine as a person in its rooms, so only a room invite's code lets it in there, and it does not ask to join. To make this computer one of its owner's own devices, remove Ann's machine under Machines, and add it again with the device invite.",
+      "This computer joins Ann's machine as a person in its rooms, so only a room invite's code lets it in there, and it does not ask to join. To make this computer one of its owner's own devices, remove Ann's machine under Rooms, and add it again under Machines with the device invite.",
     );
     await expect(visitor.locator('iframe[title="Ann\'s machine"]')).toHaveCount(0);
     await joinPanel.getByLabel("Paste the invite").fill("");
@@ -470,7 +468,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     await machine.click();
     await expect(joinPanel).toBeVisible();
     const menu = await openRoomMenu(visitor, "Ann's machine");
-    await expect(menu.getByRole("menuitem")).toHaveText(["Remove"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["Rename machine…", "Machine colour…", "Remove machine"]);
     await visitor.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
   });
@@ -489,8 +487,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     await asked.click();
     await expect(joinPanel).toHaveCount(0);
     await expect(visitor.getByRole("heading", { name: "Invited" })).toHaveCount(0);
-    await visitor.locator(".sidebar").getByRole("button", { name: "Machines…" }).click();
-    await expect(visitor.getByRole("dialog", { name: "Machines" }).locator(".machine-none")).toHaveText("No machines yet.");
+    await expectMachineUnknown(visitor, owners.origin);
   });
   await visitor.close();
 });

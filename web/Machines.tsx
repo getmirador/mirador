@@ -24,7 +24,7 @@ const words = t.shell.machines;
 
 /**
  * Adds a machine, and with an invite link joins it at once: one joined with a room invite's link opens in that room at
- * once, while the machines of one's own stay listed here, to open or colour.
+ * once, or where its code fails, at the place to paste another, while the machines of one's own stay listed here, to open or colour.
  * A link that reaches the machine peer to peer names the machine, so its name may stay empty.
  */
 function AddMachine({
@@ -66,7 +66,7 @@ function AddMachine({
         setName("");
         setAddress("");
       }
-      if (added.machineId && !added.problem && parsed.forRoom) onJoined(added.machineId, added.roomId, added.waiting);
+      if (added.machineId && parsed.forRoom) onJoined(added.machineId, added.roomId, added.waiting);
     } catch {
       // Disconnected; the page says so
     } finally {
@@ -125,7 +125,7 @@ function AddMachine({
       {likelyNetworkAddress && <p className="hint">{words.noPortGiven(USUAL_NETWORK_PORT, likelyNetworkAddress)}</p>}
       {known && (
         <p className="hint machine-already-listed">
-          <span>{words.alreadyListedAs(known.name)}</span>
+          <span>{known.asPerson ? words.alreadyUnderRoomsAs(known.name) : words.alreadyListedAs(known.name)}</span>
           <button type="button" onClick={() => onOpen(known)}>
             {words.openMachine(known.name)}
           </button>
@@ -180,11 +180,9 @@ function MachineRow({
       <button type="button" onClick={() => setRenaming(true)}>
         {words.rename}
       </button>
-      {!machine.asPerson && (
-        <button type="button" className={machine.editor ? "machine-editor-set" : undefined} data-hint={hints.machineEditor} onClick={() => setEditingEditor(true)}>
-          {words.editor}
-        </button>
-      )}
+      <button type="button" className={machine.editor ? "machine-editor-set" : undefined} data-hint={hints.machineEditor} onClick={() => setEditingEditor(true)}>
+        {words.editor}
+      </button>
       <ConfirmButton className="danger" {...machineRemovalAsked(machine)} onConfirm={() => removeMachine(machine.id)}>
         {words.remove}
       </ConfirmButton>
@@ -223,6 +221,7 @@ function HiddenMachines({ hidden, machines }: { hidden: MachineToJoin[]; machine
   );
 }
 
+/** Lists the machines of this computer's owner; those joined as a person are under Rooms. */
 export function MachinesDialog({
   machines,
   hidden,
@@ -245,6 +244,7 @@ export function MachinesDialog({
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [onClose]);
+  const ownMachines = machines.filter(({ asPerson }) => !asPerson);
   const list = useRef<HTMLUListElement>(null);
   const drag = useDragToReorder((machineId, beforeMachineId) => connection.send({ type: "machine.move", machineId, beforeMachineId }));
 
@@ -262,16 +262,16 @@ export function MachinesDialog({
           {words.aboutAfterCommand}
         </p>
         <ul ref={list} className="machine-list" aria-label={words.title}>
-          {machines.map((machine, index) => (
+          {ownMachines.map((machine, index) => (
             <MachineRow
               key={machine.id}
               machine={machine}
-              dragClasses={drag.classesOf(machine.id, index === machines.length - 1)}
-              onStartDrag={machines.length > 1 ? (event) => drag.startDrag(machine.id, list.current, event) : null}
+              dragClasses={drag.classesOf(machine.id, index === ownMachines.length - 1)}
+              onStartDrag={ownMachines.length > 1 ? (event) => drag.startDrag(machine.id, list.current, event) : null}
               onOpen={onOpen}
             />
           ))}
-          {machines.length === 0 && <li className="machine-none">{words.noneYet}</li>}
+          {ownMachines.length === 0 && <li className="machine-none">{words.noneYet}</li>}
         </ul>
         <HiddenMachines hidden={hidden} machines={machines} />
         <AddMachine machines={machines} person={person} initialInvite={initialInvite} onOpen={onOpen} onJoined={onJoined} />

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "n
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { machineAddress, roomInviteLink } from "../shared/machines.ts";
-import { addWorkspace, copiedInvite, createProfile, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameOwnProfile, openInviteDialog, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, sendMessage, signIn, startConversation, untilPagePainted, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, copiedInvite, createProfile, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameOwnProfile, openInviteDialog, openRoomMenu, openRoomSettings, openSettings, reloadFromRestartedHost, roomCard, sendMessage, signIn, startConversation, untilPagePainted, waitForTurnToEnd } from "./helpers.ts";
 import { freeUdpPort } from "./free-ports.ts";
 import { sidecarProgram, sidecarReady } from "./p2p-sidecar.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
@@ -135,7 +135,7 @@ test("a room invite's one link, made before the owner's machine restarted and pa
     await machines.getByLabel("Address or invite link").fill(wrongLink);
     await machines.getByRole("button", { name: "Add and join" }).click();
     await expect(visitor.locator(".notice", { hasText: "This invite code is wrong, used or expired. Ask for a new one." })).toBeVisible({ timeout: 60_000 });
-    await expect(machines.locator(".machine-list li", { hasText: "Ann's Mac" })).toHaveCount(0);
+    await expect(roomCard(visitor, "Ann's Mac")).toHaveCount(0);
     await expect(machines.getByLabel("Address or invite link")).toHaveValue(wrongLink);
     await expect(machines.locator(".machine-already-listed")).toHaveCount(0);
     await machines.getByRole("button", { name: "Close" }).click();
@@ -247,17 +247,14 @@ test("a room invite's one link, made before the owner's machine restarted and pa
   });
 
   await test.step("removed from the person's Mirador, the machine's dial and key go with it", async () => {
-    await visitor.getByRole("button", { name: "Machines…" }).click();
-    const machines = visitor.getByRole("dialog", { name: "Machines" });
-    const row = machines.locator(".machine-list li", { hasText: "Ann's Mac" });
-    await expect(row.locator(".machine-origin")).toHaveText("peer to peer");
     await untilPagePainted(visitor);
     const [dial] = visitorsDials();
-    await row.getByRole("button", { name: "Remove Ann's Mac" }).click();
-    const asked = row.getByRole("button", { name: "Confirm: Remove Ann's Mac" });
-    await expect(asked).toHaveAttribute("data-hint", "Click again to remove this machine from the list. You stay in your rooms there until its owner takes you out of them.");
+    const menu = await openRoomMenu(visitor, "Garden");
+    await menu.getByRole("menuitem", { name: "Remove Ann's Mac", exact: true }).click();
+    const asked = menu.getByRole("menuitem", { name: "Confirm: Remove Ann's Mac" });
+    await expect(asked).toHaveAttribute("data-hint", "Click again to remove this machine, with every room you have there, from this computer. You stay in those rooms until its owner takes you out, but you need a new invite to open them here again.");
     await asked.click();
-    await expect(row).toHaveCount(0);
+    await expect(roomCard(visitor, "Garden")).toHaveCount(0);
     await expect.poll(() => isRunning(dial!)).toBe(false);
     expect(readdirSync(join(visitors.dataDir, "machine-tunnels"))).toEqual([]);
   });
@@ -279,7 +276,9 @@ test("a used link says the invite is over, and a person taken out of the room or
     await machines.getByLabel("Address or invite link").fill(usedLink);
     await machines.getByRole("button", { name: "Add and join" }).click();
     await expect(visitor.locator(".notice", { hasText: "This invite code is wrong, used or expired. Ask for a new one." })).toBeVisible({ timeout: 60_000 });
-    await expect(machines.locator(".machine-list li", { hasText: "Ann's Mac" })).toHaveCount(0);
+    await expect(roomCard(visitor, "Ann's Mac")).toHaveCount(0);
+    await expect(machines.getByLabel("Address or invite link")).toHaveValue(usedLink);
+    await expect(machines.locator(".machine-already-listed")).toHaveCount(0);
     await machines.getByRole("button", { name: "Close" }).click();
   });
 

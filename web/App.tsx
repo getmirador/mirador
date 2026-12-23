@@ -47,7 +47,9 @@ import { onParentFind, shownInAnotherMirador, tellTheRailThePlace } from "./mach
 import { LinkFromMachinePrompt } from "./LinkFromMachinePrompt.tsx";
 import { MachineFrames, MachineRail, reachedAt, showsMachinesHere, useShownMachine } from "./MachineRail.tsx";
 import { useEffectiveOpensIn, useRemoteOpenInEditor } from "./remote-open-in-editor.ts";
+import { MachineColorDialog } from "./MachineColorDialog.tsx";
 import { MachinesDialog, openMachine } from "./Machines.tsx";
+import { RenameMachineDialog } from "./RenameMachineDialog.tsx";
 import { PluginsDialog } from "./Plugins.tsx";
 import { KeptToolPanes } from "./PluginWindow.tsx";
 import { readHiddenTools, setToolHidden, showAllTools } from "./tools-sidebar.ts";
@@ -1268,6 +1270,8 @@ export function App() {
   const sharingPage = overlay?.kind === "share-page" ? pageShown(withSideChats(state), overlay.conversationId, overlay.itemId) : undefined;
   const turningIntoRoom = overlay?.kind === "share-to-room" ? state.rooms.find(({ id, shares }) => id === overlay.roomId && shares) : undefined;
   const bringingInto = overlay?.kind === "bring-agent" ? joinedRoomsOf(state.machines, state.machineStatuses).find(({ machine, room }) => machine.id === overlay.machineId && room.id === overlay.roomId) : undefined;
+  const renamingMachine = overlay?.kind === "rename-machine" ? state.machines.find(({ id }) => id === overlay.machineId) : undefined;
+  const coloringMachine = overlay?.kind === "machine-color" ? state.machines.find(({ id }) => id === overlay.machineId) : undefined;
   const worktreesWorkspace = overlay?.kind === "worktrees" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
   const pluginsWorkspace = overlay?.kind === "workspace-plugins" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
   const sandboxWorkspace = overlay?.kind === "workspace-sandbox" ? state.workspaces.find(({ id }) => id === overlay.workspaceId) : undefined;
@@ -1856,6 +1860,8 @@ export function App() {
         />
       )}
       {bringingInto && <BringAgentDialog machine={bringingInto.machine} room={bringingInto.room} profiles={state.profiles} workspaces={state.workspaces} onClose={closeOverlay} />}
+      {renamingMachine && <RenameMachineDialog key={renamingMachine.id} machine={renamingMachine} onClose={closeOverlay} />}
+      {coloringMachine && <MachineColorDialog key={coloringMachine.id} machine={coloringMachine} onClose={closeOverlay} />}
       {overlay?.kind === "join-room" && (
         <JoinRoomDialog key={overlay.invite ?? ""} machines={state.machines} person={owner} initialInvite={overlay.invite} onJoined={joinedRoom} onClose={closeOverlay} />
       )}
