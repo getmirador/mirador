@@ -350,7 +350,8 @@ export const settings: Messages["settings"] = {
     nothingImported: "Semmi sem került be.",
     pluginsTitle: "Itt nem telepített bővítmények",
     otherCommit: (commit) => `Az exportált bővítmény commitja: ${commit}, tehát ez nem ugyanaz a kód.`,
-    pluginInstalled: "Telepítve, a következő indulástól használatban",
+    pluginInstalled: "Telepítve",
+    pluginInstalledForNextStart: "Telepítve, a következő indulástól használatban",
     configTitle: "Konfigurációs fájl",
     configHint:
       "A Mirador induláskor olvassa ezt a fájlt, és hozzáadja vagy felülírja a benne megnevezett profilokat, promptsablonokat és munkaterületeket. Olyan, mint egy exportált fájl; a benne lévő bővítményeket és egyéb beállításokat nem veszi figyelembe.",

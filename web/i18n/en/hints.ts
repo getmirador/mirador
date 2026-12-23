@@ -108,7 +108,7 @@ export const hints = {
   officialPlugin: "One of the official Mirador plugins, listed in the getmirador/mirador-plugins catalog.",
   installOfficialPlugin: "Clones the plugin's repo and shows what of it runs. Nothing of it runs until you agree.",
   addPlugin: "Clones the repo and shows what of it runs: its build command and host code. Nothing of it runs until you agree.",
-  agreeToPlugin: "Runs the build command, then puts the plugin in Mirador's plugins folder. Mirador loads it, host code included, from its next start.",
+  agreeToPlugin: "Runs the build command, then puts the plugin in Mirador's plugins folder. Mirador loads it, host code included: a new plugin that is only an app right away, any other from its next start.",
   checkForUpdates: "Looks for a newer Mirador now, rather than at the next look by itself, which comes every 6 hours.",
   checkPluginUpdates:
     "Looks for a newer release of the plugin, or for a plugin that follows a branch, the branch's new commits. Nothing changes until you update.",

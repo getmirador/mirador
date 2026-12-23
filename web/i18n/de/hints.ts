@@ -115,7 +115,7 @@ export const hints: Messages["hints"] = {
   installOfficialPlugin: "Klont das Repo des Plugins und zeigt, was davon ausgeführt wird. Nichts davon läuft, bevor du zustimmst.",
   addPlugin: "Klont das Repo und zeigt, was davon ausgeführt wird: seinen Build-Befehl und Host-Code. Nichts davon läuft, bevor du zustimmst.",
   agreeToPlugin:
-    "Führt den Build-Befehl aus und legt das Plugin dann in den Plugin-Ordner von Mirador. Mirador lädt es samt Host-Code ab seinem nächsten Start.",
+    "Führt den Build-Befehl aus und legt das Plugin dann in den Plugin-Ordner von Mirador. Mirador lädt es samt Host-Code: ein neues Plugin, das nur eine App ist, sofort, jedes andere ab seinem nächsten Start.",
   checkForUpdates: "Sucht jetzt nach einem neueren Mirador, statt bis zur nächsten automatischen Suche zu warten, die alle 6 Stunden kommt.",
   checkPluginUpdates:
     "Sucht nach einem neueren Release des Plugins oder, bei einem Plugin, das einem Branch folgt, nach neuen Commits des Branches. Nichts ändert sich, bis du aktualisierst.",

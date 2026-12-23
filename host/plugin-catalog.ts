@@ -187,8 +187,9 @@ export const officialPluginInstaller = (catalog: PluginCatalog, plugins: Install
       return "Nothing was installed.";
     }
     try {
-      const { title } = await plugins.install(offerId);
+      const { name, title } = await plugins.install(offerId);
       listed(await pluginsListed(plugins, catalog));
+      if (!plugins.waitsForRestart(name)) return `Mirador installed the ${title} plugin, which works now, without a restart. Open it on a file with app_open and app: ${name}; search your tools for app_open if it isn't among them.`;
       return `Mirador installed the ${title} plugin and uses it from its next restart. Tell the user to restart Mirador to use it: ⌘⇧R, or Restart host in Plugins.`;
     } catch (error) {
       return `Installing the plugin failed: ${withoutCredentials(messageOf(error))}`;

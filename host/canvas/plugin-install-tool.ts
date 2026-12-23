@@ -1,6 +1,6 @@
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { offerRuns, offerSource, type PluginOffer } from "../../shared/apps.ts";
+import { offerRuns, offerSource, startsOnceInstalled, type PluginOffer } from "../../shared/apps.ts";
 import type { PluginCatalog } from "../plugin-catalog.ts";
 import { PLUGIN_INSTALL_TOOL } from "./guidance.ts";
 import { INSTALL_ANSWER, withSomethingElse, withTakenBackAsks, type CanvasService } from "./service.ts";
@@ -12,7 +12,7 @@ const offerHtml = (offer: PluginOffer) => `<p>${escaped(offerSource(offer))}</p>
 
 /** The install question: what the plugin does, where its code comes from and what of it runs, for the user to decide on. */
 const aboutPlugin = (offer: PluginOffer, description: string, reason: string) =>
-  `<h3>${escaped(offer.title)} ${escaped(offer.version)}</h3><p>${escaped(description)}</p><p><b>Why:</b> ${escaped(reason)}</p>${offerHtml(offer)}<p>An official Mirador plugin. Mirador builds it only if you answer Install, and uses it from its next restart.</p>`;
+  `<h3>${escaped(offer.title)} ${escaped(offer.version)}</h3><p>${escaped(description)}</p><p><b>Why:</b> ${escaped(reason)}</p>${offerHtml(offer)}<p>An official Mirador plugin. Mirador builds it only if you answer Install, and ${startsOnceInstalled(offer) ? "you can use it at once" : "uses it from its next restart"}.</p>`;
 
 /** The agent asks to install an official plugin; Mirador installs it only once the user answers Install. */
 export function registerPluginInstallTool(server: McpServer, catalog: PluginCatalog, canvas: CanvasService, callingConversation: (ctx: ServerContext) => Promise<string>) {
@@ -39,7 +39,7 @@ export function registerPluginInstallTool(server: McpServer, catalog: PluginCata
             question: `Install the ${plugin.title} plugin?`,
             html: aboutPlugin(offer, plugin.description, reason),
             options: [
-              { label: INSTALL_ANSWER, description: "Build it now; Mirador uses it from its next restart.", recommended: true },
+              { label: INSTALL_ANSWER, description: startsOnceInstalled(offer) ? "Build it now; it works at once." : "Build it now; Mirador uses it from its next restart.", recommended: true },
               { label: "Not now", description: "Nothing is installed." },
             ],
           }),

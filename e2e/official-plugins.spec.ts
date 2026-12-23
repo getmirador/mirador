@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, openPlugins, pluginTile, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, canvasToolNames, openPlugins, pluginTile, signIn, startConversation } from "./helpers.ts";
 import { APP_PLUGIN_API } from "../shared/apps.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -112,22 +112,26 @@ test("the agent recommends an official plugin, and Mirador installs it, at the c
     await expect(page.locator(".message.user:visible").last()).toContainText("Nothing was installed.");
   });
 
-  await test.step("Install clones the plugin into Mirador's plugins folder, and the agent hears to have the user restart", async () => {
+  await test.step("Install clones the plugin into Mirador's plugins folder, and the agent can use it at once", async () => {
     await callCanvasTool(host, conversationId, "plugin_install", { name: "counter", reason: "You keep counting by hand." });
     await expect(ask.frameLocator("iframe").first().getByText("You keep counting by hand.")).toBeVisible();
-    await expect(ask.frameLocator("iframe").first().getByText("host.ts, the host code of its app, runs inside Mirador with your permissions from its next start.")).toBeVisible();
+    await expect(ask.frameLocator("iframe").first().getByText("host.ts, the host code of its app, runs inside Mirador with your permissions once it is installed.")).toBeVisible();
+    expect(await canvasToolNames(host, conversationId)).not.toContain("app_open");
     await ask.getByRole("radio", { name: /^Install/ }).check();
     await ask.getByRole("button", { name: "Submit" }).click();
-    await expect(page.locator(".message.user:visible").last()).toContainText("Mirador installed the Counter plugin and uses it from its next restart.", { timeout: 30_000 });
+    await expect(page.locator(".message.user:visible").last()).toContainText("Mirador installed the Counter plugin, which works now, without a restart.", { timeout: 30_000 });
+    expect(await canvasToolNames(host, conversationId)).toContain("app_open");
+    expect(await callCanvasTool(host, conversationId, "app_open", { app: "counter", file: "counter.json" })).toContain("Counter is open on counter.json");
+    await expect(page.frameLocator(".canvas-panel:visible .canvas-frame.app iframe").getByRole("button", { name: "Add one" })).toBeVisible();
   });
 
   await test.step("Plugins lists each plugin once: an official one installed with its tag and description, and those to install under Discover", async () => {
     await openPlugins(page);
-    await expect(pluginTile(plugins(page), "Installed", "Counter")).toHaveText("CCounterCounts by one.AppOfficialused from the next start");
+    await expect(pluginTile(plugins(page), "Installed", "Counter")).toHaveText("CCounterCounts by one.AppOfficial");
     await expect(plugins(page).getByRole("list", { name: "Discover" }).getByRole("listitem")).toHaveText(["TallyTallies votes as they come.AppOfficialInstall"]);
     await expect(pluginTile(plugins(page), "Discover", "Tally").locator("img.plugin-icon")).toHaveAttribute("src", `data:image/svg+xml;charset=utf-8,${encodeURIComponent(TALLY_ICON)}`);
     await expect(pluginTile(plugins(page), "Installed", "Counter").locator(".plugin-monogram")).toHaveText("C");
-    await expect(plugins(page).locator(".restart-needed")).toBeVisible();
+    await expect(plugins(page).locator(".restart-needed")).toHaveCount(0);
   });
 
   await page.route(`**/plugin-screenshot?url=${encodeURIComponent(TALLY_TOTALS.url)}`, (route) =>
@@ -168,7 +172,8 @@ test("the agent recommends an official plugin, and Mirador installs it, at the c
 
     await tally.getByRole("button", { name: "Install", exact: true }).click();
     await tally.getByRole("group", { name: "Install Tally?" }).getByRole("button", { name: "Install", exact: true }).click();
-    await expect(tally.getByText("used from the next start")).toBeVisible({ timeout: 30_000 });
+    await expect(tally.getByRole("button", { name: "Check for updates" })).toBeVisible({ timeout: 30_000 });
+    await expect(tally.getByText("used from the next start")).toHaveCount(0);
     await tally.getByRole("button", { name: "← All plugins" }).click();
     await expect(pluginTile(plugins(page), "Installed", "Tally")).toContainText("Official");
     await expect(plugins(page).getByRole("list", { name: "Discover" })).toHaveCount(0);

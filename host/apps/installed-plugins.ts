@@ -460,6 +460,9 @@ const NO_REVOCATIONS: Revocations = { revocationOf: () => null };
 /** Lets go of what the running host holds open in a plugin's folder; the function it returns takes it back up. */
 export type LetsGoOfFolder = (folder: string) => () => void;
 
+/** Puts a plugin installed while Mirador runs to use, or resolves to false for one that has to wait for the next start. */
+export type StartsNewPlugin = (folder: string) => Promise<boolean>;
+
 const headOf = (folder: string) => gitOutput(folder, ["rev-parse", "HEAD"]);
 
 /** The commit each folder's checkout is at, for the ones in a git repo. */
@@ -482,7 +485,7 @@ export interface ClonedRelease {
 export const previousFolderOf = (pluginsFolder: string) => `${pluginsFolder}-previous`;
 
 /**
- * The plugins folder: what the Plugins settings list, and the plugins they add from a git repo, update and remove. A change takes effect at Mirador's next start, which is when plugins load.
+ * The plugins folder: what the Plugins settings list, and the plugins they add from a git repo, update and remove. A change takes effect at Mirador's next start, which is when plugins load, but for a new plugin `startsNewWith` puts to use right away.
  */
 export class InstalledPlugins {
   /**
@@ -501,6 +504,7 @@ export class InstalledPlugins {
   private pins: PluginPins = NO_PINS;
   private revocations: Revocations = NO_REVOCATIONS;
   private letGoOf: LetsGoOfFolder = () => () => {};
+  private startNew: StartsNewPlugin = async () => false;
 
   constructor(
     readonly folder: string,
@@ -530,6 +534,15 @@ export class InstalledPlugins {
 
   letsGoOfFoldersWith(letGoOf: LetsGoOfFolder) {
     this.letGoOf = letGoOf;
+  }
+
+  startsNewWith(startNew: StartsNewPlugin) {
+    this.startNew = startNew;
+  }
+
+  /** Whether the plugin in the folder is used, as it is now, only from Mirador's next start. */
+  waitsForRestart(folderName: string) {
+    return this.changed.has(folderName);
   }
 
   /** Moves a plugin's folder once the running host has let go of it; a move that fails takes the folder back up. */
@@ -684,14 +697,25 @@ export class InstalledPlugins {
         } else {
           await this.refuseTakenName(manifest.name);
           mkdirSync(this.folder, { recursive: true });
-          await renameWhenFree(staged, join(this.folder, manifest.name));
-          this.changed.add(manifest.name);
+          const folder = join(this.folder, manifest.name);
+          await renameWhenFree(staged, folder);
+          if (!(await this.startedNew(folder))) this.changed.add(manifest.name);
         }
         return offer;
       } finally {
         rmSync(staged, { recursive: true, force: true });
       }
     });
+  }
+
+  /** One that fails to start is installed all the same: the next start tries again, and says what is wrong with it. */
+  private async startedNew(folder: string) {
+    try {
+      return await this.startNew(folder);
+    } catch (error) {
+      console.warn(`The new plugin in ${folder} didn't start: ${messageOf(error)}`);
+      return false;
+    }
   }
 
   /** The user didn't agree: the clone goes, and nothing of it ran. */

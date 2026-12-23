@@ -311,6 +311,30 @@ describe("adding, updating and removing plugins", () => {
   };
   const leftInStaging = (plugins: string) => (existsSync(`${plugins}-staging`) ? readdirSync(`${plugins}-staging`) : []);
 
+  test("a new plugin that starts right away needs no restart, until it is updated; one that can't start waits for the next start", async () => {
+    const repo = builtCounterRepo("start-now-repo");
+    const plugins = pluginsIn("start-now");
+    const installed = new InstalledPlugins(plugins, []);
+    const started: string[] = [];
+    installed.startsNewWith(async (folder) => started.push(folder) > 0);
+    await installed.add(repo, "main");
+    expect(started).toEqual([join(plugins, "counter")]);
+    expect(installed.restartNeeded).toBe(false);
+    expect(await installed.list()).toMatchObject([{ folder: "counter", waitsForRestart: false }]);
+
+    commit(repo, join("src", "view.js"), "// counts by two\n", "Count by two");
+    await installed.update("counter");
+    expect(started, "an update doesn't start: the version before it is still loaded").toHaveLength(1);
+    expect(installed.waitsForRestart("counter")).toBe(true);
+
+    const failing = new InstalledPlugins(pluginsIn("start-fails"), []);
+    failing.startsNewWith(async () => {
+      throw new Error("no host module");
+    });
+    await failing.add(repo, "main");
+    expect(await failing.list()).toMatchObject([{ folder: "counter", waitsForRestart: true }]);
+  });
+
   test("clones the repo, runs its build, and puts it in a folder named as the plugin, which loads at the next start", async () => {
     const repo = builtCounterRepo("add-repo");
     const plugins = pluginsIn("add");

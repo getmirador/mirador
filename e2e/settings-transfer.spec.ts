@@ -211,7 +211,7 @@ test.describe("a running Mirador", () => {
     await expect(consent).toBeVisible({ timeout: 30_000 });
     await expect(settings.getByText("The exported one was at commit 0000000, so this is not the same code.")).toBeVisible();
     await consent.getByRole("button", { name: "Install", exact: true }).click();
-    await expect(settings.getByText("Installed, used from the next start")).toBeVisible({ timeout: 30_000 });
+    await expect(settings.getByText("Installed", { exact: true })).toBeVisible({ timeout: 30_000 });
 
     const file = await exported(page, settings);
     expect(file.plugins).toMatchObject([{ name: "counter", branch: "main" }]);

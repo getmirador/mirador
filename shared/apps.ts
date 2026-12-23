@@ -660,10 +660,13 @@ export interface PluginOffer {
 export const offerSource = ({ remote, release, branch, commit, subject }: PluginOffer) =>
   [remote, release ? `release ${release}` : (branch ?? "default branch"), `${commit.slice(0, 12)} ${subject}`].join(" · ");
 
+/** A new plugin that is only an app is used as soon as it is installed; an update, or a plugin with canvas tools, from Mirador's next start. */
+export const startsOnceInstalled = ({ replaces, hostCode }: Pick<PluginOffer, "replaces" | "hostCode">) => replaces === null && hostCode.every(({ part }) => part === "app");
+
 /** What of the offer's code runs, and when, a sentence each. */
-export const offerRuns = ({ build, hostCode }: PluginOffer) => [
+export const offerRuns = ({ build, hostCode, replaces }: PluginOffer) => [
   build ? `Its build command, ${build}, runs as soon as you agree, with your permissions.` : "It has no build command.",
-  ...hostCode.map(({ part, file }) => `${file}, the host code of its ${part === "app" ? "app" : "canvas tools"}, runs inside Mirador with your permissions from its next start.`),
+  ...hostCode.map(({ part, file }) => `${file}, the host code of its ${part === "app" ? "app" : "canvas tools"}, runs inside Mirador with your permissions ${startsOnceInstalled({ replaces, hostCode }) ? "once it is installed" : "from its next start"}.`),
 ];
 
 /** A plugin from a git repo with news, as Mirador found by itself. */

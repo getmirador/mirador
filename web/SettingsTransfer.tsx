@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import type { PluginOffer } from "../shared/apps.ts";
+import { startsOnceInstalled, type PluginOffer } from "../shared/apps.ts";
 import type { HostProblem } from "../shared/host-problems.ts";
 import { itemNeedsOptIn, settingsItemKinds, type ConfigFileStatus, type PluginToInstall, type SettingsCaution, type SettingsImportReport, type SettingsItem, type SettingsPlan } from "../shared/settings-file.ts";
 import { AlreadyThere } from "./canvas-export.ts";
@@ -506,7 +506,7 @@ function ImportReport({ report: { added, overwritten, problems }, shortcutsImpor
 }
 
 function MissingPlugin({ plugin: { name, repository, branch, commit } }: { plugin: PluginToInstall }) {
-  const [step, setStep] = useState<"idle" | "cloning" | "installed" | PluginOffer>("idle");
+  const [step, setStep] = useState<"idle" | "cloning" | "installed" | "waits-for-restart" | PluginOffer>("idle");
   const [problem, setProblem] = useState<string | null>(null);
   const offer = async () => {
     setStep("cloning");
@@ -516,15 +516,16 @@ function MissingPlugin({ plugin: { name, repository, branch, commit } }: { plugi
     setProblem(offered.problem);
   };
   const settled = (outcome: Settled) => {
-    setStep(outcome.agreed && !outcome.problem ? "installed" : "idle");
+    const installed = typeof step === "object" && startsOnceInstalled(step) ? "installed" : "waits-for-restart";
+    setStep(outcome.agreed && !outcome.problem ? installed : "idle");
     setProblem(outcome.problem);
   };
   return (
     <li>
       <span className="transfer-item">{name}</span>
       <span className="transfer-repository">{repository}</span>
-      {step === "installed" ? (
-        <span className="plugin-status">{words.pluginInstalled}</span>
+      {step === "installed" || step === "waits-for-restart" ? (
+        <span className="plugin-status">{step === "installed" ? words.pluginInstalled : words.pluginInstalledForNextStart}</span>
       ) : (
         typeof step !== "object" && (
           <button type="button" aria-label={`${t.plugins.install}: ${name}`} disabled={step === "cloning"} onClick={offer}>

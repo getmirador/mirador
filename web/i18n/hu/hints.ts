@@ -110,7 +110,7 @@ export const hints: Messages["hints"] = {
   officialPlugin: "Az egyik hivatalos Mirador-bővítmény, amely a getmirador/mirador-plugins katalógusban szerepel.",
   installOfficialPlugin: "Klónozza a bővítmény repóját, és megmutatja, mi fut belőle. Semmi sem fut belőle, amíg bele nem egyezel.",
   addPlugin: "Klónozza a repót, és megmutatja, mi fut belőle: a build parancsát és a host-kódját. Semmi sem fut belőle, amíg bele nem egyezel.",
-  agreeToPlugin: "Lefuttatja a build parancsot, majd a bővítményt a Mirador bővítménymappájába teszi. A Mirador a következő indulásától tölti be, a host-kódjával együtt.",
+  agreeToPlugin: "Lefuttatja a build parancsot, majd a bővítményt a Mirador bővítménymappájába teszi. A Mirador a host-kódjával együtt tölti be: az új, csak alkalmazást tartalmazó bővítményt azonnal, minden mást a következő indulásától.",
   checkForUpdates: "Most keres újabb Miradort, nem csak a következő automatikus ellenőrzéskor, amely 6 óránként történik.",
   checkPluginUpdates:
     "A bővítmény újabb kiadását keresi, illetve egy ágat követő bővítménynél az ág új commitjait. Semmi sem változik, amíg nem frissítesz.",

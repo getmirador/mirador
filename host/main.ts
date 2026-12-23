@@ -10,7 +10,7 @@ import { broughtAppCatalogFor, runBroughtAppTool } from "./apps/tools.ts";
 import { defaultPluginsIn, installDefaultPlugins } from "./apps/default-plugins.ts";
 import { commitsOf, InstalledPlugins, pluginLooksOf } from "./apps/installed-plugins.ts";
 import { applyReadyUpdatesAtStart, ReadyPluginUpdates } from "./apps/ready-plugin-updates.ts";
-import { loadPlugins, pluginFolders, watchViews } from "./apps/plugins.ts";
+import { loadNewApp, loadPlugins, pluginFolders, watchViews } from "./apps/plugins.ts";
 import { NO_CANVAS_PLUGINS } from "./canvas/guidance.ts";
 import { CanvasPlugins } from "./canvas/plugins.ts";
 import { APP_TOOLS, PLUGIN_LOAD_TOOL, USE_TOOL_TOOL } from "./canvas/tool-names.ts";
@@ -156,9 +156,10 @@ catalog.tellsRevocationsTo(() => hub.broadcast({ type: "plugins.revoked-running"
 void catalog.refresh();
 canvasPlugins.offersFrom(catalog);
 const pluginLooks = await pluginLooksOf([...loadedPlugins.canvases, ...loadedPlugins.apps]);
+const pluginManifests = [...loadedPlugins.canvases, ...loadedPlugins.apps].map(({ manifest }) => manifest);
 const pluginSettings = new PluginSettingsStore(
   store,
-  [...loadedPlugins.canvases, ...loadedPlugins.apps].map(({ manifest }) => manifest),
+  pluginManifests,
   canvasPlugins.checkingProfiles(),
   canvasPlugins.describingSettings(),
 );
@@ -238,10 +239,23 @@ canvasPlugins.enableableAppsFrom(
 );
 conversations.hearWorktreeRemovalsWith((folderId) => apps.forgetFolder(folderId));
 await apps.reopenAll();
-const viewWatching = watchViews(loadedPlugins, () =>
-  hub.broadcast({ type: "plugins.views", installedApps: apps.installed(), canvasViews: canvasPlugins.viewPaths() }),
-);
+const announceViews = () => hub.broadcast({ type: "plugins.views", installedApps: apps.installed(), canvasViews: canvasPlugins.viewPaths(), pluginLooks });
+const viewWatching = watchViews(loadedPlugins, announceViews);
 plugins.letsGoOfFoldersWith(viewWatching.letGoOf);
+plugins.startsNewWith(async (folder) => {
+  const app = await loadNewApp(folder, loadedPluginNames);
+  if (!app) return false;
+  loadedPluginNames.add(app.manifest.name);
+  (await commitsOf([folder])).forEach((commit, installedIn) => pluginCommitsAtStart.set(installedIn, commit));
+  Object.assign(pluginLooks, await pluginLooksOf([app]));
+  pluginManifests.push(app.manifest);
+  loadedPlugins.apps.push(app);
+  viewWatching.follow(app);
+  announceViews();
+  hub.broadcast({ type: "plugins.settings", pluginSettings: pluginSettings.all() });
+  mcp.toolsChangedForAllWorkspaces();
+  return true;
+});
 const rooms = new RoomService(
   store,
   hub,

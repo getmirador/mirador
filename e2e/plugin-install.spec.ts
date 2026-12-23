@@ -124,7 +124,7 @@ test("a plugin added from a git repo is built only once the user agrees, works a
     const asked = consent(plugins, "Install Counter?");
     await expect(asked.getByRole("list", { name: "What runs of Counter" }).getByRole("listitem")).toHaveText([
       "Its build command, bun build.ts, runs as soon as you agree, with your permissions.",
-      "host.ts, the host code of its app, runs inside Mirador with your permissions from its next start.",
+      "host.ts, the host code of its app, runs inside Mirador with your permissions once it is installed.",
     ]);
     await expect(asked.locator(".plugin-source")).toHaveText(`${repo()} · main · ${git(repo(), "rev-parse", "HEAD").slice(0, 12)} Count by one`);
     const [clone] = staged();
@@ -138,16 +138,16 @@ test("a plugin added from a git repo is built only once the user agrees, works a
     await expect(plugins.getByLabel("Git URL or path")).toHaveValue(repo());
   });
 
-  await test.step("Install builds the repo, and the app works from the next start", async () => {
+  await test.step("Install builds the repo, and the app works at once, without a restart", async () => {
     const plugins = page.getByRole("dialog", { name: "Plugins" });
     await plugins.getByRole("button", { name: "Add" }).click();
     await consent(plugins, "Install Counter?").getByRole("button", { name: "Install", exact: true }).click();
-    await expect(counterTile(plugins)).toHaveText("CCounterAppused from the next start");
-    await expect(plugins.getByText("Mirador uses the changed plugins from its next start.")).toBeVisible();
+    await expect(counterTile(plugins)).toHaveText("CCounterApp", { timeout: 30_000 });
+    await expect(plugins.getByText("Mirador uses the changed plugins from its next start.")).toHaveCount(0);
     await expect(plugins.getByLabel("Git URL or path")).toHaveValue("");
     const counter = await counterDetails(plugins);
     await expect(counter.locator(".plugin-source")).toHaveText(`${repo()} · main · ${git(repo(), "rev-parse", "--short", "HEAD")} Count by one`);
-    await restartFromPlugins(page);
+    await page.keyboard.press("Escape");
 
     expect(await callCanvasTool(host, conversation, "app_open", { app: "counter", file: "counter.json" })).toContain("Counter is open on counter.json");
     await expect(view(page).getByRole("button", { name: "Add one" })).toBeVisible();

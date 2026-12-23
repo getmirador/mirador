@@ -115,7 +115,7 @@ export const hints: Messages["hints"] = {
   installOfficialPlugin: "Clona el repositorio del plugin y muestra qué parte de él se ejecuta. Nada se ejecuta hasta que aceptes.",
   addPlugin: "Clona el repositorio y muestra qué parte de él se ejecuta: su comando de build y el código del host. Nada se ejecuta hasta que aceptes.",
   agreeToPlugin:
-    "Ejecuta el comando de build y luego coloca el plugin en la carpeta de plugins de Mirador. Mirador lo carga, con su código del host, desde su próximo inicio.",
+    "Ejecuta el comando de build y luego coloca el plugin en la carpeta de plugins de Mirador. Mirador lo carga, con su código del host: un plugin nuevo que solo es una app, enseguida; cualquier otro, desde su próximo inicio.",
   checkForUpdates: "Busca ahora una versión más nueva de Mirador, en lugar de esperar a la próxima búsqueda automática, que llega cada 6 horas.",
   checkPluginUpdates:
     "Busca una versión más nueva del plugin o, si sigue una rama, los commits nuevos de la rama. Nada cambia hasta que actualices.",

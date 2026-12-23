@@ -141,8 +141,8 @@ export class SettingsImportCommand {
         await this.post(`/settings-import/plugins/${offer.id}`, "", "DELETE");
         return console.log(`Plugin ${name} was left out.`);
       }
-      await this.post(`/settings-import/plugins/${offer.id}`, "");
-      console.log(`Plugin ${name} is installed. It starts with Mirador's next start.`);
+      const { waitsForRestart } = await this.post<{ waitsForRestart: boolean }>(`/settings-import/plugins/${offer.id}`, "");
+      console.log(`Plugin ${name} is installed. ${waitsForRestart ? "It starts with Mirador's next start." : "It works now."}`);
     } catch (error) {
       if (!(error instanceof SettingsCommandFailed)) throw error;
       console.log(`Plugin ${name} could not be installed: ${error.message}`);

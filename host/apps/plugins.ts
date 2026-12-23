@@ -204,6 +204,17 @@ export async function loadCanvasHost(folder: string, manifest: PluginManifest): 
   return canvasHostFrom(await import(files.canvas.hostFile), manifest);
 }
 
+/**
+ * An app plugin installed while Mirador runs, loaded for use right away; null for one that has to wait for a restart: one
+ * that brings canvas tools or profile settings, which conversations and profiles read as they start, or one whose name was
+ * loaded before, since a module once imported stays as it was.
+ */
+export async function loadNewApp(folder: string, loadedNames: ReadonlySet<string>): Promise<AppPlugin | null> {
+  const { name, app, canvas, profileSettings = [] } = await readManifest(folder);
+  if (!app || canvas || profileSettings.length > 0 || loadedNames.has(name)) return null;
+  return (await loadPlugin(folder)).app;
+}
+
 async function loadPlugin(folder: string): Promise<{ app: AppPlugin | null; canvas: CanvasPlugin | null }> {
   const manifest = await readManifest(folder);
   refuseUnversioned(manifest);
@@ -225,6 +236,8 @@ export interface ViewWatching {
    * the function it returns follows them again, for when the folder stayed where it was.
    */
   letGoOf(folder: string): () => void;
+  /** Follows the view of an app loaded since. */
+  follow(app: AppPlugin): void;
 }
 
 /**
@@ -232,10 +245,9 @@ export interface ViewWatching {
  * pages to load it. Each view's folder is watched rather than the file, which a build may replace.
  */
 export function watchViews({ apps, canvases }: Pick<LoadedPlugins, "apps" | "canvases">, onChange: () => void): ViewWatching {
-  const views = [
-    ...apps.map((plugin) => ({ plugin, viewFile: pluginFiles(plugin.folder, plugin.manifest).app!.viewFile })),
-    ...canvases.map((plugin) => ({ plugin, viewFile: pluginFiles(plugin.folder, plugin.manifest).canvas!.viewFile })),
-  ].map(({ plugin, viewFile }) => ({ folder: resolve(plugin.folder), ...followedView(plugin, viewFile, onChange) }));
+  const followed = (plugin: AppPlugin | CanvasPlugin, viewFile: string) => ({ folder: resolve(plugin.folder), ...followedView(plugin, viewFile, onChange) });
+  const followedApp = (plugin: AppPlugin) => followed(plugin, pluginFiles(plugin.folder, plugin.manifest).app!.viewFile);
+  const views = [...apps.map(followedApp), ...canvases.map((plugin) => followed(plugin, pluginFiles(plugin.folder, plugin.manifest).canvas!.viewFile))];
   return {
     stop: () => views.forEach((view) => view.stop()),
     letGoOf: (folder) => {
@@ -243,6 +255,7 @@ export function watchViews({ apps, canvases }: Pick<LoadedPlugins, "apps" | "can
       letGo.forEach((view) => view.stop());
       return () => letGo.forEach((view) => view.start());
     },
+    follow: (app) => void views.push(followedApp(app)),
   };
 }
 

@@ -356,7 +356,8 @@ export const settings: Messages["settings"] = {
     nothingImported: "No se trajo nada.",
     pluginsTitle: "Plugins que no están instalados aquí",
     otherCommit: (commit) => `El exportado estaba en el commit ${commit}, así que este código no es el mismo.`,
-    pluginInstalled: "Instalado, se usa desde el próximo inicio",
+    pluginInstalled: "Instalado",
+    pluginInstalledForNextStart: "Instalado, se usa desde el próximo inicio",
     configTitle: "Archivo de configuración",
     configHint:
       "Mirador lee este archivo al iniciar, y agrega o sobrescribe los perfiles, plantillas de prompt y espacios de trabajo que nombra. Se escribe como un archivo exportado; los plugins y preferencias que tenga se ignoran.",

@@ -1224,8 +1224,8 @@ export type ServerMessage =
   | { type: "plugins.listed"; folder: string; plugins: PluginInfo[]; official?: CatalogPlugin[]; restartNeeded: boolean }
   /** The answer to plugins.list when the plugins couldn't be listed. */
   | { type: "plugins.list-failed"; problem: string; problemAbout?: HostProblem }
-  /** Where the views are served now, after an installed plugin's view was built again. */
-  | { type: "plugins.views"; installedApps: InstalledApp[]; canvasViews: Record<string, string>; roomTabs?: Record<string, string> }
+  /** Where the views are served now, after an installed plugin's view was built again or a new app plugin started; `pluginLooks` goes to the owner's pages alone. */
+  | { type: "plugins.views"; installedApps: InstalledApp[]; canvasViews: Record<string, string>; roomTabs?: Record<string, string>; pluginLooks?: Record<string, PluginLook> }
   /** Every plugin's settings, whenever the user chooses one. */
   | { type: "plugins.settings"; pluginSettings: PluginSettings[] }
   /** Plugins whose workspace default is chosen-workspaces-only, whenever a plugin's default changes. */

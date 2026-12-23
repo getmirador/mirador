@@ -106,7 +106,7 @@ export const hints: Messages["hints"] = {
   officialPlugin: "官方 Mirador 插件之一，列在 getmirador/mirador-plugins 目录中。",
   installOfficialPlugin: "克隆插件的仓库，并显示其中会运行的内容。在你同意之前，它的任何内容都不会运行。",
   addPlugin: "克隆仓库，并显示其中会运行的内容：构建命令和 host 代码。在你同意之前，它的任何内容都不会运行。",
-  agreeToPlugin: "运行构建命令，然后把插件放进 Mirador 的插件文件夹。Mirador 从下次启动起加载它，包括 host 代码。",
+  agreeToPlugin: "运行构建命令，然后把插件放进 Mirador 的插件文件夹。Mirador 会加载它，包括 host 代码：只含应用的新插件立即加载，其他插件从下次启动起加载。",
   checkForUpdates: "现在就检查是否有更新的 Mirador，而不是等下一次自动检查（每 6 小时一次）。",
   checkPluginUpdates:
     "检查插件是否有更新的发布版本；对于跟随某个分支的插件，则检查该分支的新提交。在你更新之前不会有任何改变。",

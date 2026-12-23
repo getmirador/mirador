@@ -356,7 +356,8 @@ export const settings: Messages["settings"] = {
     nothingImported: "Es wurde nichts übernommen.",
     pluginsTitle: "Plugins, die hier nicht installiert sind",
     otherCommit: (commit) => `Das exportierte war bei Commit ${commit}, dies ist also nicht derselbe Code.`,
-    pluginInstalled: "Installiert, ab dem nächsten Start verwendet",
+    pluginInstalled: "Installiert",
+    pluginInstalledForNextStart: "Installiert, ab dem nächsten Start verwendet",
     configTitle: "Konfigurationsdatei",
     configHint:
       "Mirador liest diese Datei beim Start und fügt die darin genannten Profile, Prompt-Vorlagen und Arbeitsbereiche hinzu oder überschreibt sie. Sie ist wie eine exportierte Datei geschrieben; Plugins und Präferenzen darin werden ignoriert.",

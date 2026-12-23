@@ -51,6 +51,7 @@ connection.onMessage((message) => {
     receiveChosenOnly(message.pluginsChosenOnly ?? []);
     receive(message.pluginSettings ?? []);
   }
+  if (message.type === "plugins.views" && message.pluginLooks) pluginLooks = message.pluginLooks;
   if (message.type === "plugins.settings") receive(message.pluginSettings);
   if (message.type === "plugins.workspace-defaults") receiveChosenOnly(message.pluginsChosenOnly);
 });

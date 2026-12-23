@@ -3894,8 +3894,9 @@ export function startServer(services: HostServices) {
 
   const installPluginForCommandLine = (request: Bun.BunRequest<"/settings-import/plugins/:offerId">) =>
     answerCommandLine(request, async () => {
-      await plugins.install(request.params.offerId);
+      const { name } = await plugins.install(request.params.offerId);
       await showChangedPlugins();
+      return { waitsForRestart: plugins.waitsForRestart(name) };
     });
 
   const discardPluginForCommandLine = (request: Bun.BunRequest<"/settings-import/plugins/:offerId">) => answerCommandLine(request, async () => plugins.discard(request.params.offerId));
