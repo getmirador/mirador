@@ -55,6 +55,8 @@ export const canvas: Messages["canvas"] = {
     questionsWaiting: (count) => `${count} 个问题待回答`,
     more: "更多",
     moreMenu: "画布栏的更多选项",
+    otherTabs: (count: number) => `另外 ${count} 个标签页`,
+    otherTabsMenu: "其他标签页",
     hide: "隐藏",
     dock: "移回主窗口",
     moveToWindow: "将画布移到单独窗口",

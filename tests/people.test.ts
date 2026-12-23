@@ -96,14 +96,15 @@ test("each person has a four-digit number of their own, which people from before
   const path = databasePath();
   const before = new Database(path);
   before.run("CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT)");
-  before.run("INSERT INTO people (id, name, color) VALUES ('owner', '', NULL), ('mia', '', NULL)");
+  const fromBefore = ["owner", ...Array.from({ length: 50 }, (_, index) => `person-${index}`)];
+  before.run(`INSERT INTO people (id, name, color) VALUES ${fromBefore.map((id) => `('${id}', '', NULL)`).join(", ")}`);
   before.close();
 
   const store = new Store(path);
-  Array.from({ length: 50 }, (_, index) => store.insertPerson({ id: `person-${index}`, name: "", color: null }));
+  ["mia", "ada"].forEach((id) => store.insertPerson({ id, name: "", color: null }));
   const numbers = store.listPeople().map(({ number }) => number);
-  expect(numbers).toHaveLength(52);
-  expect(new Set(numbers).size).toBe(52);
+  expect(numbers).toHaveLength(53);
+  expect(new Set(numbers).size).toBe(53);
   expect(numbers.every((number) => number >= 1000 && number <= 9999)).toBe(true);
   const kept = store.listPeople();
   store.close();

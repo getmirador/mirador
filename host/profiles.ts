@@ -1,4 +1,4 @@
-import { askModeLabels, harnessIds, harnessLabels, isPastel, type HarnessId, type Launch, type Profile, type ShownProfile, type Workspace } from "../shared/model.ts";
+import { askModeLabels, harnessIds, harnessLabels, isPastel, type Conversation, type HarnessId, type Launch, type Profile, type ShownProfile, type Workspace } from "../shared/model.ts";
 import { keyValuesOf } from "./sandbox/pi-setup.ts";
 import { parseEnvironment } from "../shared/profile-environment.ts";
 import type { ProfileDraft } from "../shared/protocol.ts";
@@ -6,7 +6,7 @@ import type { ConversationService } from "./conversations.ts";
 import type { BrowserSocket, Hub } from "./hub.ts";
 import type { Store } from "./store.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
-import { withoutSecrets, withPluginTurned, type PluginToggleProfileSetting, type ShownProfileSettings } from "../shared/apps.ts";
+import { withConversationChoices, withoutSecrets, withPluginTurned, type PluginProfileSetting, type PluginToggleProfileSetting, type ShownProfileSettings } from "../shared/apps.ts";
 
 /** Every conversation runs on a profile, and a profile only on the agent it was made for; the picker sends both, and the host checks they agree. */
 export function profileToLaunch(store: Store, launch: Launch): Profile {
@@ -194,6 +194,14 @@ export class ProfileService {
     const turning = this.turningOf(plugin);
     if (!turning) throw new HostProblemError({ code: "plugin-not-turnable", plugin });
     return this.save(withPluginTurned(profile, plugin, turning.pluginSwitch, on));
+  }
+
+  /** Makes the conversation's own choices for the plugin its profile's, saved as any edit is, so the profile's other conversations get them too. */
+  takeConversationChoices(conversation: Conversation, plugin: string, settingsOfPlugin: readonly PluginProfileSetting[]): Profile {
+    const profile = conversation.profileId ? this.store.findProfile(conversation.profileId) : undefined;
+    if (!profile) throw new HostProblemError({ code: "profile-gone" });
+    const withChoices = withConversationChoices(profile, conversation, plugin, settingsOfPlugin);
+    return withChoices === profile ? profile : this.save(withChoices);
   }
 
   /** The last profile stays: without one, no conversation could start. Workspaces that used a deleted one move to another. */

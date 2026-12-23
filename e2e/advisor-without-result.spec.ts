@@ -12,6 +12,11 @@ const PROFILE = "advisor";
 const GIVES_UP_ON_STALLED_REPLY = "CLAUDE_ENABLE_BYTE_WATCHDOG=1\nCLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS=10000";
 /** How claude-agent-acp ends a server tool call that a later reply showed will get no result. */
 const ADVISOR_CALL_GIVEN_UP = "Claude Code replaced the response that made this tool call, and stopped the call.";
+/**
+ * Claude Code asks before it runs a command that uses `$`, or refuses it, even where Bash is allowed: in auto mode since
+ * 2.1.348, when its safety check can't run through the API's address, as here.
+ */
+const PRINTS_RAN_42_WITHOUT_ASKING = "printf ran-%s 42";
 /** A tool call's card draws what it holds once it opens. */
 const openAdvisorCard = (page: Page) =>
   page.locator(".timeline:visible details.tool").filter({ has: page.locator(".tool-title", { hasText: /^advisor$/ }) }).locator(":scope > summary").click();
@@ -55,7 +60,7 @@ test("an advisor call Claude makes after another tool call in the same reply, le
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${PROFILE} · Claude Code` });
   await startConversation(page);
 
-  await sendMessage(page, "ADVISOR AFTER BASH echo ran-$((40+2))");
+  await sendMessage(page, `ADVISOR AFTER BASH ${PRINTS_RAN_42_WITHOUT_ASKING}`);
 
   await waitForTurnToEnd(page);
   const timeline = page.locator(".timeline:visible");
@@ -69,7 +74,7 @@ test("an advisor call Claude makes after another tool call in the same reply, le
 test("a message sent while the advisor runs joins the turn once Claude Code gives up on the advisor's stalled reply and the agent's next tool finishes", async ({ page }) => {
   const eventsInOrder = eventsInOrderOn(page);
   const advisorEndAndAgentTool = advisorEndAndAgentToolOn(page);
-  const stalling = "ADVISOR CUT OFF echo ran-$((40+2))";
+  const stalling = `ADVISOR CUT OFF ${PRINTS_RAN_42_WITHOUT_ASKING}`;
   const joining = "Reply with the word JOINED.";
   await signIn(page, host);
   const profiles = await createProfile(page, `${PROFILE} cut off`, `${subscriptionEnvironment(api)}\n${GIVES_UP_ON_STALLED_REPLY}`);
@@ -86,6 +91,8 @@ test("a message sent while the advisor runs joins the turn once Claude Code give
   await expect(page.locator(".queued-delivery")).toHaveText(["joins the turn"]);
   await expect.poll(keptOutLines, { message: "the advisor call it waits on is still running" }).toEqual([expect.stringMatching(/the agent's own tool call srvtoolu_\S+ \(other\) is still open$/)]);
   api.stallAdvisorReply();
+  await expect.poll(() => eventsInOrder, { message: "the message is handed over before the agent answers the command's output, which would end the turn", timeout: 60_000 }).toContain(joining);
+  api.answerHeld();
 
   await waitForTurnToEnd(page);
   await expect(timeline).toContainText("ran-42");

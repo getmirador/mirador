@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { frameAtDrop, frameCenteredAt, frameToOpenWith, parseWindowFrame, readWindowFrame, WindowFrameKeeper, writeWindowFrame } from "../desktop/src/core/window-frame.ts";
+import { until } from "./until.ts";
 
 const defaultSize = { width: 1280, height: 800 };
 const builtIn = { x: 0, y: 25, width: 1512, height: 920 };
@@ -77,7 +78,7 @@ describe("window frame keeper", () => {
     keeper.remember({ x: 10, y: 10, width: 800, height: 600 });
     keeper.remember({ x: 20, y: 20, width: 800, height: 600 });
     expect(readWindowFrame(file)).toBeNull();
-    await Bun.sleep(60);
+    await until(() => readWindowFrame(file) !== null);
     expect(readWindowFrame(file)).toEqual({ x: 20, y: 20, width: 800, height: 600 });
   });
 

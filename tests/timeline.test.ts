@@ -42,6 +42,18 @@ const agentText = (text: string, meta?: Record<string, unknown>) =>
 const bashCall = (toolCallId: string) => acp({ sessionUpdate: "tool_call", toolCallId, title: "Bash", status: "pending" });
 
 describe("buildTimeline", () => {
+  test("says a screenshot of the computer is deleted once the turn that took it ends, and leaves another picture be", () => {
+    const pictured = (toolCallId: string, uri?: string) =>
+      acp({ sessionUpdate: "tool_call", toolCallId, title: toolCallId, status: "completed", content: [{ type: "content", content: { type: "image", mimeType: "image/png", data: "", uri } }] });
+    const deletedIn = (events: ConversationEvent[]) => buildTimeline(stored(events)).flatMap((block) => (block.kind === "tool" && block.screenshotsDeleted ? [block.toolCallId] : []));
+    const turn = [pictured("looks", "/computer-shots/c1/s1"), pictured("reads", "/conversations/c1/events/2/images/0")];
+    const nextTurn = [pictured("looks again", "/computer-shots/c1/s2")];
+
+    expect(deletedIn(turn)).toEqual([]);
+    expect(deletedIn([...turn, { type: "turn-end", stopReason: "end_turn" }, ...nextTurn])).toEqual(["looks"]);
+    expect(deletedIn([...turn, { type: "error", message: "the agent's process ended" }])).toEqual(["looks"]);
+  });
+
   test("merges consecutive agent chunks into one message", () => {
     const timeline = buildTimeline(stored([{ type: "user-message", text: "hi" }, agentText("Hel"), agentText("lo")]));
     expect(timeline.map((block) => [block.kind, "text" in block ? block.text : ""])).toEqual([

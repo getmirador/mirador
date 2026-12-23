@@ -1073,6 +1073,40 @@ describe("CanvasPlugins", () => {
     expect(prompts).toEqual([]);
   });
 
+  test("replied calls onPrompted right before sendPrompt runs and before its promise settles, and skips it when prompt isn't called", async () => {
+    const order: string[] = [];
+    let releaseSend!: () => void;
+    const sendPromise = new Promise<void>((resolve) => (releaseSend = resolve));
+    const { plugins } = await setUp();
+    plugins.sendsPromptsWith(async () => {
+      order.push("send-started");
+      await sendPromise;
+      order.push("send-resolved");
+    });
+
+    const replying = plugins.replied(
+      { id: "c2", profile: "Local" },
+      { conversationId: "c1", plugin: "board", reply: null, dismissed: false },
+      { text: "Found", ended: "finished" },
+      () => order.push("onPrompted"),
+    );
+    await Promise.resolve();
+    expect(order).toEqual(["onPrompted", "send-started"]);
+    releaseSend();
+    await replying;
+    expect(order).toEqual(["onPrompted", "send-started", "send-resolved"]);
+
+    let silentPrompted = false;
+    const { plugins: silent } = await canvasPluginHost(FIXTURES, storeWithConversation(), { board: { ...board, async replied() {} } });
+    await silent.replied(
+      { id: "c2", profile: "Local" },
+      { conversationId: "c1", plugin: "board", reply: null, dismissed: false },
+      { text: "Found", ended: "finished" },
+      () => (silentPrompted = true),
+    );
+    expect(silentPrompted).toBe(false);
+  });
+
   test("a conversation that can't be started reaches the agent as a tool error", async () => {
     const { plugins, callTool } = await setUp();
     plugins.startsConversationsWith(() => {

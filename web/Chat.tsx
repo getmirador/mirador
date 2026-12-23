@@ -14,6 +14,7 @@ import {
   type DelegatedReply,
   type HarnessId,
   type JobWait,
+  type ComputerRequest,
   type PendingPermissionRequest,
   type Person,
   type PlanUsageAlert,
@@ -40,7 +41,10 @@ import type { ClientMessage } from "../shared/protocol.ts";
 import { parseAnsi, plainTextOf } from "./ansi.ts";
 import { ESC_AGAIN_MS, escapeAction, useEscStops, type EscStops } from "./esc-stop.ts";
 import { harnessSteers, useEnterWhileBusy, type EnterWhileBusy } from "./busy-sending.ts";
-import { connection } from "./connection.ts";
+import { besideThePage, connection } from "./connection.ts";
+import { useMayAskForComputer } from "./computer-control.ts";
+import { computerRequestTitle } from "./computer-request.ts";
+import { isComputerShotPath } from "../shared/computer.ts";
 import { setAgentUpdateNotices, useAgentsWithoutUpdateNotices } from "./agent-update-notices.ts";
 import { isUpdatableHarness } from "../shared/agent-updates.ts";
 import type { BroughtTaskWaiting } from "../shared/brought-agents.ts";
@@ -52,7 +56,7 @@ import { ConfirmButton } from "./ConfirmButton.tsx";
 import { useComposerHeightIn } from "./composer-height.ts";
 import { ConversationTitle } from "./ConversationTitle.tsx";
 import { linesCutShort, useCutShort } from "./cut-short.tsx";
-import { FavouriteStar } from "./FavouriteStar.tsx";
+import { favouriteLabel, FavouriteStar, setFavourite } from "./FavouriteStar.tsx";
 import { lineDiff } from "./diff.ts";
 import { CodeText } from "./CodeText.tsx";
 import { rowWordChanges } from "./word-diff.ts";
@@ -72,6 +76,7 @@ import { isLoginCommand, requestLogin, requestSandboxSignIn } from "./login-requ
 import { requestProgram } from "./program-request.ts";
 import { usePluginCommands } from "./plugin-commands.tsx";
 import { AskToRevert, UndoButton } from "./Revert.tsx";
+import { RunningTurnProgress } from "./RunningTurn.tsx";
 import { HighlightedText, MarkdownText, SlackMessageText } from "./Markdown.tsx";
 import { enterSends, FormattedBox } from "./FormattedBox.tsx";
 import { useMessageBox } from "./message-box.ts";
@@ -81,13 +86,15 @@ import { CopyReply, TimelineNow } from "./CopyReply.tsx";
 import { replyEnds, type ReplyEnd } from "../shared/replies.ts";
 import { workspaceSandbox } from "../shared/sandbox.ts";
 import { turnEnds, turnStarts } from "../shared/timeline-turns.ts";
+import { drawnEntries, useFoldsHeldOpen, useTurnFolds, type TurnFold } from "./turn-folds.ts";
 import { askedInBroughtTask, BROUGHT_AGENT_ROLE, parseRoomCatchUp, roomMessageSeqInBroughtTask } from "../shared/rooms.ts";
 import { awaitSpokenReply, forgetSpokenReply, readWhenSpokenTurnEnds, stopReading, stopReadingIn } from "./reply-player.ts";
 import { canFork } from "./actions.ts";
+import { delegatedGroups, drawnAsGroup, isFinishedDelegation, needsClearFinishedForAll } from "./delegated-groups.ts";
 import { hints, statusHints } from "./hints.ts";
 import { formatNumber, locale, t } from "./i18n/index.ts";
 import { useMentionMenu } from "./MentionMenu.tsx";
-import { useClosing } from "./BarMenu.tsx";
+import { BarMenu, useClosing, type BarMenuEntry } from "./BarMenu.tsx";
 import { EmojiPicker } from "./EmojiPicker.tsx";
 import { useEmojiShortcodeMenu } from "./EmojiShortcodeMenu.tsx";
 import { LineIcon } from "./LineIcon.tsx";
@@ -131,7 +138,7 @@ import {
 import { commandNamedIn } from "../shared/slash-commands.ts";
 import { noSuggestions } from "./SuggestionList.tsx";
 import { movedCaretToLineEdge } from "./line-edge-keys.ts";
-import { findsTemplate, keyLabels, shortcutKeys } from "./shortcuts.ts";
+import { findsTemplate, keyLabels, useShortcutKeys } from "./shortcuts.ts";
 import { commandLineOf, isShellCommand, shellCommandOf } from "./shell.ts";
 import { useShellOutputStyle } from "./shell-output.ts";
 import { endSpokenConversation, followSpokenConversation, spokenConversationIn } from "./spoken-conversation.ts";
@@ -177,7 +184,7 @@ import { statusDetailOf } from "./status-detail.ts";
 import { formatClockTime, formatDuration, formatFullTime } from "./timestamps.ts";
 import { useSpellCheck } from "./spell-check.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
-import { FullscreenToggle, PaneGrip } from "./Workspace.tsx";
+import { FullscreenToggle, PaneGrip, usePaneFullscreen } from "./Workspace.tsx";
 import { LayoutToggles } from "./LayoutToggles.tsx";
 import { ConversationSettingsPopover, ConversationSettingsToggle, useConversationSettings } from "./ConversationSettings.tsx";
 import { HeldChangeCard } from "./Sandbox.tsx";
@@ -207,19 +214,11 @@ const mediaKindOfCommand = (name: string): MediaKind =>
 
 const STUDIO_MODE_OF_KIND: Record<MediaKind, MediaGenerationMode> = { image: "generate", video: "t2v", audio: "music", shape: "shape" };
 
-function HeaderIcon({ shape }: { shape: "find" | "fork" | "clock" | "chat" }) {
+function HeaderIcon({ shape }: { shape: "find" | "clock" | "computer" }) {
   const paths = {
+    computer: <path d="M2.75 3h10.5v7.5H2.75ZM8 10.5V13M5.5 13h5" />,
     find: <path d="M7 2.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 0 1 0-9ZM10.3 10.3L13.5 13.5" />,
-    fork: (
-      <>
-        <circle cx="5" cy="3.5" r="1.5" />
-        <circle cx="11" cy="3.5" r="1.5" />
-        <circle cx="5" cy="12.5" r="1.5" />
-        <path d="M5 5v6M11 5v1.5a2.5 2.5 0 0 1-2.5 2.5H7a2 2 0 0 0-2 2" />
-      </>
-    ),
     clock: <path d="M8 2.25a5.75 5.75 0 1 1 0 11.5a5.75 5.75 0 0 1 0-11.5ZM8 5v3.25l2.25 1.5" />,
-    chat: <path d="M3.25 3h9.5c.7 0 1.25.55 1.25 1.25v5.5c0 .7-.55 1.25-1.25 1.25H7.5L4.5 13.5V11H3.25C2.55 11 2 10.45 2 9.75v-5.5C2 3.55 2.55 3 3.25 3Z" />,
   };
   return (
     <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -269,6 +268,19 @@ function ChatHeader({
 }) {
   const statusDetail = statusDetailOf(conversation, sandbox.setup);
   const settings = useConversationSettings();
+  const mayAskForComputer = useMayAskForComputer(conversation);
+  const fullscreen = usePaneFullscreen("conversation");
+  const shortcuts = useShortcutKeys();
+  const paneWords = t.shell.panes;
+  const moreEntries: BarMenuEntry[] = [
+    ...(onSideChat ? [{ label: t.sideChat.headerButton, hint: hints.sideChatToggle, shortcut: shortcuts.sideChat || undefined, checked: sideChatShown, onChoose: onSideChat }] : []),
+    { label: words.header.fork, hint: hints.fork, disabled: !forkable, onChoose: () => onFork() },
+    { label: t.reminders.headerButton, hint: t.reminders.headerHint, shortcut: shortcuts.remind || undefined, onChoose: onRemind },
+    ...(conversation.favourite ? [] : [{ label: favouriteLabel(conversation), hint: hints.addFavourite, onChoose: () => setFavourite(conversation.id, true) }]),
+    ...(fullscreen && !fullscreen.isFullscreen
+      ? [{ label: paneWords.fullscreen(paneWords.names.conversation), hint: hints.paneFullscreen, separatorBefore: true, onChoose: () => fullscreen.setFullscreen(true) }]
+      : []),
+  ];
   return (
     <header className="chat-header" data-pane-bar>
       <div className="title-row">
@@ -278,7 +290,7 @@ function ChatHeader({
           <h2>
             <ConversationTitle conversation={conversation} startEditingOn="click" className="conversation-name" />
           </h2>
-          <FavouriteStar conversation={conversation} />
+          {conversation.favourite && <FavouriteStar conversation={conversation} />}
           <span className={`badge status-${conversation.status}`} data-hint={statusHints[conversation.status]}>
             {words.status[conversation.status]}
           </span>
@@ -306,36 +318,36 @@ function ChatHeader({
                 YOLO
               </span>
             )}
-            <button type="button" className="icon header-icon find-trigger" aria-label={words.header.find} data-hint={hints.find} data-shortcut={shortcutKeys().find} onClick={onFind}>
+            {conversation.computerYolo && mayAskForComputer && (
+              <span className="yolo-on computer-yolo-on" data-hint={hints.computerYoloOn}>
+                <HeaderIcon shape="computer" />
+                <span className="computer-yolo-words">{t.computer.yolo}</span>
+              </span>
+            )}
+            <button type="button" className="icon header-icon find-trigger" aria-label={words.header.find} data-hint={hints.find} data-shortcut={shortcuts.find || undefined} onClick={onFind}>
               <HeaderIcon shape="find" />
             </button>
-            {onSideChat && (
+            {isPending(conversation.reminder) && (
               <button
                 type="button"
-                className={`icon header-icon side-chat-toggle ${sideChatShown ? "set" : ""}`}
-                aria-label={t.sideChat.headerButton}
-                aria-pressed={sideChatShown}
-                data-hint={hints.sideChatToggle}
-                data-shortcut={shortcutKeys().sideChat}
-                onClick={onSideChat}
+                className="icon header-icon remind-conversation set"
+                aria-label={t.reminders.headerButton}
+                data-hint={t.reminders.headerHint}
+                data-shortcut={shortcuts.remind || undefined}
+                onClick={onRemind}
               >
-                <HeaderIcon shape="chat" />
+                <HeaderIcon shape="clock" />
               </button>
             )}
-            <button type="button" className="icon header-icon fork-conversation" aria-label={words.header.fork} data-hint={hints.fork} disabled={!forkable} onClick={() => onFork()}>
-              <HeaderIcon shape="fork" />
-            </button>
-            <button
-              type="button"
-              className={`icon header-icon remind-conversation ${isPending(conversation.reminder) ? "set" : ""}`}
-              aria-label={t.reminders.headerButton}
-              data-hint={t.reminders.headerHint}
-              data-shortcut={shortcutKeys().remind}
-              onClick={onRemind}
-            >
-              <HeaderIcon shape="clock" />
-            </button>
-            <FullscreenToggle pane="conversation" />
+            {fullscreen?.isFullscreen && <FullscreenToggle pane="conversation" />}
+            <BarMenu
+              className="conversation-more"
+              label="⋯"
+              buttonName={words.header.more}
+              menuName={words.header.moreMenu}
+              hint={hints.conversationMore}
+              entries={moreEntries}
+            />
           </span>
         </div>
       </div>
@@ -379,9 +391,18 @@ export function DiffView({ path, oldText, newText }: { path: string; oldText?: s
   );
 }
 
-function ToolContent({ content }: { content: ToolCallContent }) {
+/** A screenshot of the computer tools, which the host serves only until the turn that took it ends. */
+function ComputerShot({ uri, deleted }: { uri: string; deleted: boolean }) {
+  const [gone, setGone] = useState(false);
+  if (deleted || gone) return <p className="computer-shot-deleted">{words.tool.screenshotDeleted}</p>;
+  return <img className="computer-shot" src={besideThePage(uri).toString()} alt={words.tool.screenshot} onError={() => setGone(true)} />;
+}
+
+function ToolContent({ content, screenshotsDeleted = false }: { content: ToolCallContent; screenshotsDeleted?: boolean }) {
   switch (content.type) {
     case "content": {
+      const { content: block } = content;
+      if (block.type === "image" && !block.data && block.uri && isComputerShotPath(block.uri)) return <ComputerShot key={block.uri} uri={block.uri} deleted={screenshotsDeleted} />;
       const text = contentText(content.content);
       const unwrapped = text.match(/^<subagent[^>]*>\n?([\s\S]*?)\n?<\/subagent>$/)?.[1] ?? text;
       return <pre className="tool-output">{unwrapped}</pre>;
@@ -604,7 +625,7 @@ function ToolCard({ block, conversationId }: { block: ToolBlock; conversationId:
       {drawsWork && (
         <>
           {block.content.map((content, index) => (
-            <ToolContent key={index} content={content} />
+            <ToolContent key={index} content={content} screenshotsDeleted={block.screenshotsDeleted} />
           ))}
           <RawJson label={words.tool.input} value={block.rawInput} />
           <RawOutput block={block} conversationId={conversationId} />
@@ -808,7 +829,7 @@ function ApprovalsWaiting({ approvals, timeline, onShow }: { approvals: Permissi
         const facts = [asker && words.permission.askedBy(subagentTask(asker)), words.permission.waiting(formatDuration(now - approval.at))];
         return (
           <button key={approval.permissionId} type="button" className="approval-waiting" data-hint={hints.approvalWaiting} onClick={() => onShow(approval)}>
-            <span className="approval-subject">{words.permission.needed(permissionSubject(approval.toolCall))}</span>
+            <span className="approval-subject">{words.permission.needed(permissionSubject(approval))}</span>
             <span className="approval-facts">{facts.filter(Boolean).join(" · ")}</span>
           </button>
         );
@@ -817,7 +838,8 @@ function ApprovalsWaiting({ approvals, timeline, onShow }: { approvals: Permissi
   );
 }
 
-function permissionSubject(toolCall: PermissionBlock["toolCall"]) {
+function permissionSubject({ toolCall, computer }: Pick<PermissionBlock, "toolCall" | "computer">) {
+  if (computer) return computerRequestTitle(computer, t.computer.card);
   if (toolCall.kind !== "execute") return toolCall.title ?? words.permission.toolCall;
   const input = toolCall.rawInput as { description?: unknown; toolSummary?: unknown } | null | undefined;
   const description = input?.description ?? input?.toolSummary;
@@ -883,16 +905,34 @@ function AgentNoticeLine({ block }: { block: AgentNoticeBlock }) {
   );
 }
 
+const computerOptionNames: Record<string, string> = t.computer.card.options;
+
+/** The host's own request, so the page words its options by their ids; an agent's options come with their names. */
+const wordedOptions = ({ computer, options }: PermissionBlock) => (computer ? options.map((option) => ({ ...option, name: computerOptionNames[option.optionId] ?? option.name })) : options);
+
+function ComputerRequestDetails({ request: { wants, reach } }: { request: ComputerRequest }) {
+  const card = t.computer.card;
+  return (
+    <>
+      <p className="hint">{wants === "control" ? card.controlHint : card.foregroundHint}</p>
+      {reach && <p className="computer-reach">{card.reach[reach]}</p>}
+    </>
+  );
+}
+
 function PermissionCard({ block, conversationId }: { block: PermissionBlock; conversationId: string }) {
   const onlyReads = useContext(OnlyReadsTimeline);
   const editsInCanvas = useContext(CanvasShowsEdits) && block.edits?.length ? block.edits : null;
-  const chosen = block.options.find(({ optionId }) => optionId === block.chosenOptionId);
+  const options = wordedOptions(block);
+  const chosen = options.find(({ optionId }) => optionId === block.chosenOptionId);
   return (
-    <div className={`permission ${block.resolved ? "resolved" : "pending"}`} data-permission-id={block.permissionId}>
+    <div className={`permission ${block.resolved ? "resolved" : "pending"} ${block.computer ? "computer-request" : ""}`} data-permission-id={block.permissionId}>
       <div className="permission-title">
-        {(block.resolved ? words.permission.resolved : words.permission.needed)(permissionSubject(block.toolCall))}
+        {(block.resolved ? words.permission.resolved : words.permission.needed)(permissionSubject(block))}
       </div>
-      {block.toolCall.kind === "execute" ? (
+      {block.computer ? (
+        <ComputerRequestDetails request={block.computer} />
+      ) : block.toolCall.kind === "execute" ? (
         <div className="shell-body">
           <CommandLine command={commandLineOf(block.toolCall.rawInput, block.toolCall.title ?? "")} />
         </div>
@@ -910,7 +950,7 @@ function PermissionCard({ block, conversationId }: { block: PermissionBlock; con
       {block.resolved ? (
         <div className="permission-outcome">{chosen ? chosen.name : words.permission.cancelled}</div>
       ) : onlyReads ? null : (
-        <PermissionOptions options={block.options} onChoose={(optionId) => answerPermission(conversationId, block.permissionId, optionId)} />
+        <PermissionOptions options={options} onChoose={(optionId) => answerPermission(conversationId, block.permissionId, optionId)} />
       )}
     </div>
   );
@@ -1209,6 +1249,30 @@ const TimestampedEntry = memo(function TimestampedEntry({
     </div>
   );
 });
+
+/** Holds a folded entry's place among the timeline's, which are matched with their blocks by their order. */
+function FoldedEntry({ endsTurnBegunAt }: { endsTurnBegunAt: number | undefined }) {
+  return (
+    <div className="timeline-entry folded">
+      <div className="entry-body">{endsTurnBegunAt !== undefined && <TurnNetworkLine turnStart={endsTurnBegunAt} />}</div>
+    </div>
+  );
+}
+
+function TurnFoldLine({ fold, open, heldOpen, onToggle }: { fold: TurnFold; open: boolean; heldOpen: boolean; onToggle: (line: Element) => void }) {
+  return (
+    <button
+      type="button"
+      className="turn-fold"
+      aria-expanded={open || heldOpen}
+      disabled={heldOpen}
+      data-hint={heldOpen ? hints.turnHeldOpen : open ? hints.foldTurn : hints.unfoldTurn}
+      onClick={(event) => onToggle(event.currentTarget)}
+    >
+      {words.timeline.foldedTurn(fold.steps, formatDuration(fold.tookMs), fold.filesEdited)}
+    </button>
+  );
+}
 
 const tellsOfMode = (block: TimelineBlock) => block.kind === "notice" && block.about.kind === "mode";
 
@@ -1512,6 +1576,8 @@ export function useScrollAnchor() {
   const ignoringScrollUntil = useRef(0);
   const size = useRef({ width: 0, height: 0 });
   const held = useRef<ScrollAnchor | "bottom" | null>(null);
+  const heightSeen = useRef(0);
+  const changesSeen = useRef<MutationObserver | null>(null);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
 
   const resizedSinceLastLook = (timeline: HTMLElement) => timeline.clientWidth !== size.current.width || timeline.clientHeight !== size.current.height;
@@ -1522,11 +1588,10 @@ export function useScrollAnchor() {
 
   useLayoutEffect(() => {
     const timeline = ref.current!;
-    let heightSeen = 0;
     /** Only growth moves the view, so a clock ticking in an entry doesn't pull back a reader a few pixels up. */
     const followGrowth = () => {
-      if (pinned.current && timeline.scrollHeight > heightSeen) timeline.scrollTop = timeline.scrollHeight;
-      heightSeen = timeline.scrollHeight;
+      if (pinned.current && timeline.scrollHeight > heightSeen.current) timeline.scrollTop = timeline.scrollHeight;
+      heightSeen.current = timeline.scrollHeight;
     };
     followGrowth();
     size.current = { width: timeline.clientWidth, height: timeline.clientHeight };
@@ -1542,7 +1607,7 @@ export function useScrollAnchor() {
         else if (anchor.current) scrollBackTo(timeline, anchor.current);
       }
       size.current = { width: timeline.clientWidth, height: timeline.clientHeight };
-      heightSeen = timeline.scrollHeight;
+      heightSeen.current = timeline.scrollHeight;
     });
     resizes.observe(timeline);
     /**
@@ -1555,8 +1620,9 @@ export function useScrollAnchor() {
     const changes = new MutationObserver((records) => {
       if (!records.every(fromOpen)) return followGrowth();
       if (timeline.clientHeight) rememberPlaceIn(timeline);
-      heightSeen = timeline.scrollHeight;
+      heightSeen.current = timeline.scrollHeight;
     });
+    changesSeen.current = changes;
     changes.observe(timeline, { childList: true, subtree: true, characterData: true, attributeFilter: ["open"] });
     const stopFollowOnUserScroll = () => clearFollow();
     const finishProgrammaticScroll = () => {
@@ -1628,13 +1694,35 @@ export function useScrollAnchor() {
   const holdPlace = () => {
     if (ref.current) held.current = pinned.current ? "bottom" : entryAtTop(ref.current);
   };
+  /**
+   * Makes a change to what the reader folds or unfolds, with what they look at staying where it is: the element given,
+   * or where that is out of view, the first one in view that the change leaves in the page.
+   */
+  const keepPlaceThrough = (change: () => void, lookedAt: Element | null) => {
+    const timeline = ref.current;
+    if (!timeline) return change();
+    const view = timeline.getBoundingClientRect();
+    const isInView = (element: Element) => {
+      const { top, bottom } = element.getBoundingClientRect();
+      return bottom > view.top && top < view.bottom;
+    };
+    const candidates = lookedAt ? [lookedAt, ...timeline.children] : [...timeline.children];
+    const places = candidates.filter(isInView).map((element) => ({ element, top: element.getBoundingClientRect().top }));
+    flushSync(change);
+    const kept = places.find(({ element }) => element.isConnected);
+    if (kept) timeline.scrollTop += kept.element.getBoundingClientRect().top - kept.top;
+    else lookedAt?.scrollIntoView({ block: "center" });
+    changesSeen.current?.takeRecords();
+    heightSeen.current = timeline.scrollHeight;
+    rememberPlace();
+  };
   const unpin = () => {
     clearFollow();
     pinned.current = false;
     anchor.current = null;
   };
   const isPinned = () => pinned.current;
-  return { ref, onScroll, holdPlace, isPinned, rememberPlace, unpin, awayFromLatest, jumpToLatest, followTarget };
+  return { ref, onScroll, holdPlace, keepPlaceThrough, isPinned, rememberPlace, unpin, awayFromLatest, jumpToLatest, followTarget };
 }
 
 export function JumpToLatest({ onJump }: { onJump: () => void }) {
@@ -2002,8 +2090,6 @@ function AsyncTaskRow({ conversationId, task }: { conversationId: string; task: 
 
 const delegatedEndLabels: Record<DelegatedReply["ended"], string> = words.delegated.ended;
 
-const isFinishedDelegation = (task: Conversation) => Boolean(task.startedBy?.reply);
-
 const pluginDisplayName = (plugin: string) => {
   const titles = titlesOfPlugins();
   if (titles[plugin]) return titles[plugin];
@@ -2017,24 +2103,11 @@ const profileNameOf = (task: Conversation, profiles: Profile[]) =>
 
 /** The conversations this one's plugin tools started, such as delegated tasks, until the user dismisses them. */
 function DelegatedTasks({ conversationId, tasks, profiles }: { conversationId: string; tasks: Conversation[]; profiles: Profile[] }) {
-  const finishedTasks = tasks.filter(isFinishedDelegation);
-  const groups = useMemo(() => {
-    const map = new Map<string, Conversation[]>();
-    for (const task of tasks) {
-      const plugin = task.startedBy?.plugin ?? "";
-      const list = map.get(plugin);
-      if (list) list.push(task);
-      else map.set(plugin, [task]);
-    }
-    return Array.from(map.entries()).map(([plugin, groupTasks]) => ({
-      plugin,
-      tasks: groupTasks,
-    }));
-  }, [tasks]);
+  const groups = useMemo(() => delegatedGroups(tasks), [tasks]);
 
   return (
     <section className="delegated-tasks" aria-label={words.delegated.label}>
-      {finishedTasks.length >= 2 && (
+      {needsClearFinishedForAll(groups) && (
         <header className="delegated-tasks-header">
           <button
             type="button"
@@ -2048,7 +2121,7 @@ function DelegatedTasks({ conversationId, tasks, profiles }: { conversationId: s
       )}
       <ul>
         {groups.map((group) => {
-          if (group.tasks.length === 1 || !group.plugin) {
+          if (!drawnAsGroup(group)) {
             return group.tasks.map((task) => (
               <li key={task.id}>
                 <DelegatedTaskRow task={task} profile={profileNameOf(task, profiles)} />
@@ -2084,7 +2157,7 @@ function DelegatedGroupRow({
   const [open, setOpen] = useState(false);
   const name = pluginDisplayName(plugin);
   const workingCount = tasks.filter((task) => !task.startedBy?.reply).length;
-  const finishedCount = tasks.filter((task) => Boolean(task.startedBy?.reply)).length;
+  const finishedCount = tasks.filter(isFinishedDelegation).length;
 
   return (
     <li className="delegated-group">
@@ -2213,7 +2286,7 @@ function busyPlaceholder(canSteer: boolean, enterWhileBusy: EnterWhileBusy, escS
 
 /** While the agent works: one button per way of sending, the one Enter does first. */
 function BusySendButtons({ canSteer, enterWhileBusy, onSend }: { canSteer: boolean; enterWhileBusy: EnterWhileBusy; onSend: (afterTurn: boolean) => void }) {
-  const keys = shortcutKeys();
+  const keys = useShortcutKeys();
   if (!canSteer) {
     return (
       <button className="queue-message" data-shortcut={keys.send} onClick={() => onSend(true)}>
@@ -2298,6 +2371,7 @@ function Composer({
   onMessageSent: () => void;
 }) {
   const [text, setText] = useDraft(conversation.id);
+  const shortcuts = useShortcutKeys();
   const [pickingTemplate, setPickingTemplate] = useState(false);
   const [pickingEmoji, setPickingEmoji] = useState(false);
   const [findingTemplate, setFindingTemplate] = useState(false);
@@ -2810,6 +2884,7 @@ function Composer({
     if (!value) stoppedEdit.stopEditing();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.defaultPrevented) return;
     if (findsTemplate(event.nativeEvent)) {
       event.preventDefault();
       setPickingTemplate(false);
@@ -2989,7 +3064,7 @@ function Composer({
               aria-haspopup="dialog"
               aria-expanded={pickingTemplate}
               data-hint={hints.promptTemplates}
-              data-shortcut={shortcutKeys().templates}
+              data-shortcut={shortcuts.templates || undefined}
               onClick={() => {
                 setPickingEmoji(false);
                 setPickingTemplate((open) => !open);
@@ -2999,7 +3074,7 @@ function Composer({
             </button>
           )}
           {command !== null ? (
-            <button className="run-command" data-hint={hints.runCommand} data-shortcut={shortcutKeys().send} onClick={() => send()} disabled={!command}>
+            <button className="run-command" data-hint={hints.runCommand} data-shortcut={shortcuts.send || undefined} onClick={() => send()} disabled={!command}>
               {words.composer.run}
             </button>
           ) : (
@@ -3014,7 +3089,7 @@ function Composer({
               armedHint={hints.stopEndsCommandsArmed(commandsStopEnds)}
               armRequest={stopConfirmRequest}
               onArmedChange={(armed) => armed && setStopConfirmRequest(null)}
-              shortcut={escStops === "never" ? undefined : shortcutKeys().stop}
+              shortcut={escStops === "never" ? undefined : shortcuts.stop || undefined}
               onConfirm={stopFromConfirmation}
             >
               {words.composer.stop}
@@ -3022,7 +3097,7 @@ function Composer({
           ) : busy ? (
             <button
               className={escArmed && stopStage === "idle" ? "stop stop-idle stop-armed" : `stop stop-${stopStage}`}
-              data-shortcut={escStops === "never" ? undefined : escStops === "twice" ? `${shortcutKeys().stop} ${shortcutKeys().stop}` : shortcutKeys().stop}
+              data-shortcut={escStops === "never" ? undefined : escStops === "twice" ? `${shortcuts.stop} ${shortcuts.stop}` : shortcuts.stop || undefined}
               data-hint={hints.stop}
               onClick={stopStage === "idle" ? stop : forceStop}
             >
@@ -3030,7 +3105,7 @@ function Composer({
             </button>
           ) : (
             command === null && (
-              <button className="send" data-shortcut={shortcutKeys().send} data-hint={hints.sendMessage} onClick={() => send()} disabled={!text.trim() || attaching || stoppedEdit.goingBack}>
+              <button className="send" data-shortcut={shortcuts.send || undefined} data-hint={hints.sendMessage} onClick={() => send()} disabled={!text.trim() || attaching || stoppedEdit.goingBack}>
                 {words.composer.send}
               </button>
             )
@@ -3182,7 +3257,7 @@ export function ChatPanel({
   useLayoutEffect(() => {
     timelineNow.current = timeline;
   }, [timeline]);
-  const { ref, onScroll, holdPlace, isPinned, rememberPlace, awayFromLatest, jumpToLatest, followTarget } = useScrollAnchor();
+  const { ref, onScroll, holdPlace, keepPlaceThrough, isPinned, rememberPlace, awayFromLatest, jumpToLatest, followTarget } = useScrollAnchor();
   const earlier = useEarlierHistory(open);
   const { firstLoaded, loadFrom, loadEarlier } = useLoadedEntries(timeline, open.loaded, { holdPlace, isPinned }, earlier);
   const [subagentToShow, setSubagentToShow] = useState<readonly string[] | null>(null);
@@ -3205,12 +3280,15 @@ export function ChatPanel({
     if (scroller && scroller.scrollTop < scroller.clientHeight) loadEarlier();
   };
   const busy = isBusy(conversation);
+  const turnFolds = useTurnFolds(timeline, conversation.turnBegunAt ?? null, { isPinned, holdPlace, keepPlaceThrough });
   const subagents = useMemo(() => subagentsIn(timeline), [timeline]);
   const subagentStates = useMemo(() => new Map(subagents.map((block) => [block.toolCallId, subagentState(block, busy)])), [subagents, busy]);
   const runningSteps = useMemo(() => (busy ? stepsRunning(timeline) : new Set<string>()), [timeline, busy]);
   const runningSubagents = subagents.filter((block) => subagentStates.get(block.toolCallId) === "running");
   const showSubagent = (subagent: SubagentBlock) => {
-    loadFrom(timeline.findIndex((block) => subagentsIn([block]).includes(subagent)));
+    const holder = timeline.findIndex((block) => subagentsIn([block]).includes(subagent));
+    loadFrom(holder);
+    if (timeline[holder]) turnFolds.openHolding(timeline[holder].key);
     setSubagentToShow([...subagentsAround(timeline, subagent), subagent].map(({ toolCallId }) => toolCallId));
   };
   const showRunningSubagent = () => {
@@ -3229,7 +3307,9 @@ export function ChatPanel({
     setApprovalToShow(approval.permissionId);
   };
   useOwnMessageSteps({ timeline, timelineRef: ref, firstLoaded, loadFrom, earlier, rememberPlace, jumpToLatest, takesSteps: !side });
-  const find = useFind({ conversationId: conversation.id, historyLoaded: open.loaded, timeline, timelineRef: ref, firstLoaded, loadFrom, earlier, firstHeldSeq: open.events[0]?.seq, rememberPlace });
+  const find = useFind({ conversationId: conversation.id, historyLoaded: open.loaded, timeline, timelineRef: ref, firstLoaded, loadFrom, earlier, firstHeldSeq: open.events[0]?.seq, rememberPlace, keepPlaceThrough, onShown: turnFolds.openHolding });
+  const heldOpen = useFoldsHeldOpen(turnFolds.folds, find.matches);
+  const openFolds = useMemo(() => new Set([...turnFolds.opened, ...heldOpen]), [turnFolds.opened, heldOpen]);
   const editsInCanvas = useEditsInCanvas();
   const canvasShowsEdits = canvasVisible && editsInCanvas;
   return (
@@ -3278,19 +3358,37 @@ export function ChatPanel({
                                 {earlierEntriesLabel(firstLoaded, earlier)}
                               </button>
                             )}
-                            {timeline.slice(firstLoaded).map((block, offset) => (
-                              <TimestampedEntry
-                                key={block.key}
-                                block={block}
-                                startsGroup={offset === 0 || startsAuthorGroup(timeline, firstLoaded + offset)}
-                                harness={conversation.harness}
-                                agentName={agentNames[conversation.harness]}
-                                conversationId={conversation.id}
-                                endsReply={endsOfReplies.get(block.key)}
-                                endsTurnBegunAt={endsOfTurns.get(block.key)}
-                              />
-                            ))}
-                            {conversation.status === "running" && <div className="working">{words.timeline.working}</div>}
+                            {drawnEntries(timeline, firstLoaded, turnFolds.folds, openFolds).flatMap(({ block, startsGroup, hidden, lineAbove }) => [
+                              lineAbove && (
+                                <TurnFoldLine
+                                  key={`fold-${lineAbove.key}`}
+                                  fold={lineAbove}
+                                  open={turnFolds.opened.has(lineAbove.key)}
+                                  heldOpen={heldOpen.has(lineAbove.key)}
+                                  onToggle={(line) => turnFolds.toggle(lineAbove.key, line)}
+                                />
+                              ),
+                              hidden ? (
+                                <FoldedEntry key={block.key} endsTurnBegunAt={endsOfTurns.get(block.key)} />
+                              ) : (
+                                <TimestampedEntry
+                                  key={block.key}
+                                  block={block}
+                                  startsGroup={startsGroup}
+                                  harness={conversation.harness}
+                                  agentName={agentNames[conversation.harness]}
+                                  conversationId={conversation.id}
+                                  endsReply={endsOfReplies.get(block.key)}
+                                  endsTurnBegunAt={endsOfTurns.get(block.key)}
+                                />
+                              ),
+                            ])}
+                            {conversation.status === "running" && (
+                              <div className="working">
+                                {words.timeline.working}
+                                <RunningTurnProgress begunAt={conversation.turnBegunAt ?? turnStarts(timeline).at(-1)} activity={conversation.activity} />
+                              </div>
+                            )}
                             {side && <SendToMainChat parent={side.parent} timeline={timeline} busy={busy} />}
                           </div>
                           </TurnsReachedOfTimeline.Provider>

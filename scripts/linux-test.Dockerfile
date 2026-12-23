@@ -7,7 +7,9 @@ FROM ubuntu:24.04
 # .bun-version names the Bun, which build_image passes in.
 ARG BUN_VERSION
 ARG NODE_VERSION=22.23.3
-ARG OPENCODE_VERSION=2.0.27
+# A current opencode, on PATH, and an old one beside it: the specs that run opencode run on both, as in windows-e2e.yml.
+ARG OPENCODE_VERSION=2.6.7
+ARG OLD_OPENCODE_VERSION=2.0.27
 ARG CLAUDE_CODE_VERSION=2.1.335
 ARG PI_VERSION=1.3.0
 # The Codex codex-acp carries.
@@ -24,11 +26,13 @@ RUN echo "precedence ::ffff:0:0/96 100" >> /etc/gai.conf
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl fish git openssl unzip xz-utils && rm -rf /var/lib/apt/lists/*
 RUN arch=$(dpkg --print-architecture | sed 's/amd64/x64/') \
  && curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${arch}.tar.xz" | tar -xJ -C /usr/local --strip-components=1 \
- && NODE_OPTIONS=--dns-result-order=ipv4first npm install --global "@earendil-works/pi-coding-agent@${PI_VERSION}" "@openai/codex@${CODEX_VERSION}" "@github/copilot@${COPILOT_VERSION}" && npm cache clean --force
+ && NODE_OPTIONS=--dns-result-order=ipv4first npm install --global "@earendil-works/pi-coding-agent@${PI_VERSION}" "@openai/codex@${CODEX_VERSION}" "@github/copilot@${COPILOT_VERSION}" \
+ && NODE_OPTIONS=--dns-result-order=ipv4first npm install --prefix /opt/old-opencode "@opencode/cli@${OLD_OPENCODE_VERSION}" && npm cache clean --force
 
 USER ubuntu
 WORKDIR /home/ubuntu
 ENV MIRADOR_E2E_CODEX=1
+ENV MIRADOR_E2E_OLD_OPENCODE=/opt/old-opencode/node_modules/.bin
 ENV PATH=/home/ubuntu/.bun/bin:/home/ubuntu/.opencode/bin:/home/ubuntu/.local/bin:$PATH
 RUN curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}" \
  && curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "${OPENCODE_VERSION}" --no-modify-path \

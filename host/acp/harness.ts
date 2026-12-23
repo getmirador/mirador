@@ -6,6 +6,7 @@ import * as acp from "@agentclientprotocol/sdk/unstable";
 import { HostProblemError, type AgentGone, type PrelaunchFailure } from "../../shared/host-problems.ts";
 import { quoteForWindowsBatch } from "./deepseek-program.ts";
 import type { HarnessId } from "../../shared/model.ts";
+import { isNewerVersion } from "../../shared/newer-version.ts";
 import { switchedOn } from "../../shared/room-agent-setup.ts";
 import { MIRADOR_VERSION } from "../../shared/version.ts";
 import { asyncTaskUpdateOf } from "../async-tasks.ts";
@@ -230,6 +231,23 @@ export interface HarnessListener {
 export const stopsSubagentsWhenSteered = (harness: HarnessId, environment: Record<string, string>) =>
   harness === "claude" && switchedOn(environment.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS);
 
+const LAST_OPENCODE_WITH_LATE_TOOLS = "2.2.5";
+const LATE_TOOLS_ARRIVE_WITHIN_MS = 1_000;
+
+/**
+ * On a busy computer opencode 2.4 and later can answer that a session is open before it has loaded the user's own
+ * providers, so with its own models alone, and sends the session's options again once it has: 3 s later at the most with
+ * 28 of them starting at once.
+ */
+const OWN_MODELS_ARRIVE_WITHIN_MS = 10_000;
+
+/**
+ * Up to 2.2.5, opencode answers that a session is open a moment before it offers the MCP servers' tools to the model, and
+ * sends nothing once it does: a prompt sent at once goes to the model without the canvas.
+ */
+const offersToolsLate = (harness: HarnessId, version: string | undefined) =>
+  harness === "opencode" && version !== undefined && !isNewerVersion(version, LAST_OPENCODE_WITH_LATE_TOOLS);
+
 export class HarnessProcess {
   private child?: ChildProcess;
   private endInside?: () => Promise<void>;
@@ -243,6 +261,13 @@ export class HarnessProcess {
   private prelaunchProcess?: ChildProcess;
   private readingEnvironment?: AbortController;
   private environment: Record<string, string> = {};
+  /** The sessions whose MCP tools the agent has yet to offer, each with the wait for them. */
+  private readonly lateTools = new Map<string, Promise<void>>();
+  /** When each open session opened, so asking again for a model that never came doesn't wait the whole window anew. */
+  private readonly sessionOpenedAt = new Map<string, number>();
+  /** The options the agent sent for a session after it answered that the session is open. */
+  private readonly optionsSentSince = new Map<string, acp.SessionConfigOption[]>();
+  private readonly optionsWaits = new Set<() => void>();
 
   constructor(
     readonly spec: HarnessSpec,
@@ -264,23 +289,79 @@ export class HarnessProcess {
   }
 
   async newSession(request: acp.NewSessionRequest) {
-    return this.failingWithExitReason((agent) => agent.request(acp.methods.agent.session.new, request));
+    const opening = this.failingWithExitReason((agent) => agent.request(acp.methods.agent.session.new, request));
+    return this.notingOpenedSession(opening, ({ sessionId }) => sessionId);
   }
 
   async resumeSession(request: acp.ResumeSessionRequest) {
-    return this.failingWithExitReason((agent) => agent.request(acp.methods.agent.session.resume, request));
+    this.optionsSentSince.delete(request.sessionId);
+    const opening = this.failingWithExitReason((agent) => agent.request(acp.methods.agent.session.resume, request));
+    return this.notingOpenedSession(opening, () => request.sessionId);
   }
 
   async loadSession(request: acp.LoadSessionRequest) {
-    return this.failingWithExitReason((agent) => agent.request(acp.methods.agent.session.load, request));
+    this.optionsSentSince.delete(request.sessionId);
+    const opening = this.failingWithExitReason((agent) => agent.request(acp.methods.agent.session.load, request));
+    return this.notingOpenedSession(opening, () => request.sessionId);
   }
 
   async forkSession(request: acp.ForkSessionRequest) {
-    return this.failingWithExitReason((agent) => agent.request(acp.methods.agent.session.fork, request));
+    const opening = this.failingWithExitReason((agent) => agent.request(acp.methods.agent.session.fork, request));
+    return this.notingOpenedSession(opening, ({ sessionId }) => sessionId);
+  }
+
+  private async notingOpenedSession<Session>(opening: Promise<Session>, sessionIdOf: (session: Session) => string) {
+    const session = await opening;
+    const sessionId = sessionIdOf(session);
+    if (this.spec.id === "opencode") this.sessionOpenedAt.set(sessionId, Date.now());
+    const version = (await this.initialized)?.agentInfo?.version;
+    if (offersToolsLate(this.spec.id, version)) this.awaitLateTools(sessionId);
+    return session;
+  }
+
+  private awaitLateTools(sessionId: string) {
+    const offered = Bun.sleep(LATE_TOOLS_ARRIVE_WITHIN_MS).then(() => {
+      if (this.lateTools.get(sessionId) === offered) this.lateTools.delete(sessionId);
+    });
+    this.lateTools.set(sessionId, offered);
+  }
+
+  /** A session's options once they offer what `offersIt` looks for; as they stand when the agent doesn't come to offer it in time, or is gone. */
+  async optionsOnceOffering(
+    sessionId: string,
+    answered: acp.SessionConfigOption[],
+    offersIt: (options: acp.SessionConfigOption[]) => boolean,
+    waitMs = OWN_MODELS_ARRIVE_WITHIN_MS,
+  ): Promise<acp.SessionConfigOption[]> {
+    const byNow = () => this.optionsSentSince.get(sessionId) ?? answered;
+    if (this.spec.id !== "opencode" || offersIt(byNow())) return byNow();
+    const openedAt = this.sessionOpenedAt.get(sessionId);
+    if (openedAt === undefined) return byNow();
+    const leftMs = Math.max(0, openedAt + waitMs - Date.now());
+    if (leftMs === 0) return byNow();
+    const { promise: offered, resolve } = Promise.withResolvers<void>();
+    const check = () => (!this.sessionOpenedAt.has(sessionId) || offersIt(byNow())) && resolve();
+    const givingUp = setTimeout(resolve, leftMs);
+    this.optionsWaits.add(check);
+    await Promise.race([offered, this.exited]);
+    clearTimeout(givingUp);
+    this.optionsWaits.delete(check);
+    return byNow();
+  }
+
+  private heardUpdate(notification: acp.SessionNotification) {
+    this.listener.onSessionUpdate(notification);
+    const { sessionId, update } = notification;
+    if (this.spec.id !== "opencode" || update.sessionUpdate !== "config_option_update") return;
+    this.optionsSentSince.set(sessionId, update.configOptions);
+    this.optionsWaits.forEach((check) => check());
   }
 
   /** Lets go of a session so another agent process can take it over; a process that is not running holds none. */
   async closeSession(sessionId: string) {
+    this.sessionOpenedAt.delete(sessionId);
+    this.optionsSentSince.delete(sessionId);
+    this.optionsWaits.forEach((check) => check());
     const capabilities = await this.initialized;
     if (!capabilities?.agentCapabilities?.sessionCapabilities?.close) return;
     await this.failingWithExitReason((agent) => agent.request(acp.methods.agent.session.close, { sessionId }));
@@ -305,7 +386,11 @@ export class HarnessProcess {
   }
 
   async prompt(sessionId: string, prompt: acp.ContentBlock[]) {
-    return this.failingWithExitReason((agent) => agent.request(acp.methods.agent.session.prompt, { sessionId, prompt }));
+    return this.failingWithExitReason(async (agent) => {
+      const toolsOffered = this.lateTools.get(sessionId);
+      if (toolsOffered) await toolsOffered;
+      return agent.request(acp.methods.agent.session.prompt, { sessionId, prompt });
+    });
   }
 
   /**
@@ -346,7 +431,10 @@ export class HarnessProcess {
   }
 
   async cancel(sessionId: string) {
-    await this.agent().notify(acp.methods.agent.session.cancel, { sessionId });
+    const agent = this.agent();
+    const toolsOffered = this.lateTools.get(sessionId);
+    if (toolsOffered) await toolsOffered; // as the prompt does, which a cancel mustn't overtake
+    await agent.notify(acp.methods.agent.session.cancel, { sessionId });
   }
 
   async setConfigOption(sessionId: string, configId: string, value: ConfigValue) {
@@ -420,12 +508,16 @@ export class HarnessProcess {
     await this.spec.checkProgram?.(this.environment);
     if (!this.spec.startsOneAtATime) return this.launch(ownStart);
     const previous = latestStartByHarness.get(this.spec.id) ?? Promise.resolve();
-    const launched = previous.catch(() => {}).then(() => this.launch(ownStart));
+    const launched = previous.catch(() => {}).then(() => this.launch(ownStart, { startsAgainIfItExits: true }));
     latestStartByHarness.set(this.spec.id, launched);
     return launched;
   }
 
-  private async launch(ownStart: number) {
+  /**
+   * An agent that shares a database with others of its kind can exit as it opens it, while one that is just ending
+   * closes it: opencode does on Windows, with "disk I/O error". It is started once more, and only that start counts.
+   */
+  private async launch(ownStart: number, { startsAgainIfItExits = false } = {}): Promise<acp.InitializeResponse> {
     this.endIfStoppedBeforeSpawning(ownStart);
     const launched: AgentLaunch = this.spec.launching
       ? await this.spec.launching(this.environment)
@@ -443,17 +535,24 @@ export class HarnessProcess {
     let exitedBecause = (_reason: AgentGone) => {};
     this.exited = new Promise((resolve) => (exitedBecause = resolve));
     let gone = false;
+    let answered = false;
+    let startsAgain = false;
     const goneBecause = (reason: AgentGone) => {
       if (gone) return;
       gone = true;
       launched.gone?.();
       if (this.startsSoFar === ownStart) {
         this.connection = undefined;
-        this.initialized = undefined;
         this.child = undefined;
         this.endInside = undefined;
-        this.stopReason = undefined;
-        this.listener.onExit(this, reason);
+        this.sessionOpenedAt.clear();
+        this.optionsSentSince.clear();
+        startsAgain = startsAgainIfItExits && !answered && reason.kind === "exited";
+        if (!startsAgain) {
+          this.initialized = undefined;
+          this.stopReason = undefined;
+          this.listener.onExit(this, reason);
+        }
       }
       exitedBecause(reason);
     };
@@ -474,7 +573,7 @@ export class HarnessProcess {
     );
     const connection = acp
       .client({ name: "mirador" })
-      .onNotification(acp.methods.client.session.update, (ctx) => this.listener.onSessionUpdate(ctx.params))
+      .onNotification(acp.methods.client.session.update, (ctx) => this.heardUpdate(ctx.params))
       .onNotification(ASYNC_TASK_UPDATE_METHOD, (params) => params as { sessionId: string; update: object }, (ctx) =>
         this.listener.onSessionUpdate({ sessionId: ctx.params.sessionId, update: ctx.params.update as acp.SessionUpdate }),
       )
@@ -492,7 +591,15 @@ export class HarnessProcess {
       goneBecause(this.stopReason ?? launched.goneAs?.() ?? { kind: "exited", how: String(code ?? signal) });
       setTimeout(() => connection.close(), LAST_OUTPUT_AFTER_EXIT_MS).unref();
     });
-    return this.initialize();
+    const answer = await this.initialize().catch((error) => {
+      if (!startsAgain) throw error;
+    });
+    if (answer && !startsAgain) {
+      answered = true;
+      return answer;
+    }
+    console.warn(`the ${this.spec.label} agent process (${this.spec.logName}) exited as it started, so it starts once more`);
+    return this.launch(ownStart);
   }
 
   private spawnedOrGone(launched: AgentLaunch, spawn: () => ChildProcess) {
@@ -548,7 +655,7 @@ export class HarnessProcess {
         }),
       );
     } catch (error) {
-      if (this.stopReason === undefined) void this.stop({ kind: "could-not-start", cause: error instanceof Error ? error.message : String(error) });
+      if (this.stopReason === undefined && this.child) void this.stop({ kind: "could-not-start", cause: error instanceof Error ? error.message : String(error) });
       throw error;
     } finally {
       clearTimeout(givingUp);

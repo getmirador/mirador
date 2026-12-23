@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, answerCanvasQuestion, callCanvasTool, chooseFromCanvasMore, chooseInSettings, createProfile, sendMessage, signIn } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, callCanvasTool, chooseFromCanvasMore, chooseInSettings, createProfile, sendMessage, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -154,15 +154,20 @@ test("pages the agent shows or asks with follow the text size chosen in Settings
     await field.evaluate((node) => node.scrollIntoView({ block: "end" }));
     await pointToggle(page).click();
     const fieldBox = await onScreen(shownFrame(page), field);
-    await page.mouse.move(fieldBox.x + fieldBox.width / 2, fieldBox.y + fieldBox.height / 2);
     const outline = shownPage(page).locator(".outline");
-    await expect(outline).toBeVisible();
+    // The page hears of point mode a moment after the button does, and outlines nothing for a pointer that moved before.
+    await expect(async () => {
+      await page.mouse.move(fieldBox.x, fieldBox.y);
+      await page.mouse.move(fieldBox.x + fieldBox.width / 2, fieldBox.y + fieldBox.height / 2);
+      await expect(outline).toBeVisible({ timeout: 1_000 });
+    }).toPass();
     const outlineBox = await onScreen(shownFrame(page), outline);
     for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(outlineBox[side] - fieldBox[side])).toBeLessThanOrEqual(2);
   });
 
   await test.step("a box drawn on the zoomed page pictures the part of it the box covers", async () => {
     const fieldBox = await onScreen(shownFrame(page), field);
+    await untilFramePainted(page, shownFrame(page));
     await page.mouse.move(fieldBox.x + 30, fieldBox.y + 30);
     await page.mouse.down();
     await page.mouse.move(fieldBox.x + fieldBox.width - 30, fieldBox.y + fieldBox.height - 30, { steps: 8 });
@@ -266,6 +271,7 @@ test("pages the agent shows or asks with follow the text size chosen in Settings
     await field.evaluate((node) => node.scrollIntoView({ block: "end" }));
     await pointToggle(page).click();
     const fieldBox = await onScreen(shownFrame(page), field);
+    await untilFramePainted(page, shownFrame(page));
     await page.mouse.move(fieldBox.x + 30, fieldBox.y + 30);
     await page.mouse.down();
     await page.mouse.move(fieldBox.x + fieldBox.width - 30, fieldBox.y + fieldBox.height - 30, { steps: 8 });

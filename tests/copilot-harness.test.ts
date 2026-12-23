@@ -6,7 +6,7 @@ import { harnessSpec, installedHarnesses, launchEnvironment, loginCommand, sessi
 import { findCopilot } from "../host/acp/copilot-program.ts";
 import { canvasServerInstructions } from "../host/canvas/mcp.ts";
 import { canvasInstructions, canvasUseGuidance, NO_CANVAS_PLUGINS, titleGuidance } from "../host/canvas/guidance.ts";
-import { PRE_ALLOWED_CANVAS_TOOLS } from "../host/canvas/tool-names.ts";
+import { UNPROMPTED_CANVAS_TOOLS } from "../host/canvas/tool-names.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 import type { Profile } from "../shared/model.ts";
 import { fakeProgram } from "./fake-program.ts";
@@ -35,7 +35,7 @@ const folderWithCopilot = () => {
 test("Copilot runs as copilot --acp, with the canvas tools that only show things in Mirador allowed up front", () => {
   const { folder, program } = folderWithCopilot();
   const spec = withPath(folder, () => harnessSpec(copilotProfile, ""));
-  expect(spec.command).toEqual([program, "--acp", "--allow-all-mcp-server-instructions", ...PRE_ALLOWED_CANVAS_TOOLS.flatMap((tool) => ["--allow-tool", `canvas(${tool})`])]);
+  expect(spec.command).toEqual([program, "--acp", "--allow-all-mcp-server-instructions", ...UNPROMPTED_CANVAS_TOOLS.flatMap((tool) => ["--allow-tool", `canvas(${tool})`])]);
   expect(spec.command).toContain("canvas(show)");
   expect(spec.label).toBe("Copilot (Work)");
   expect(spec.startsOneAtATime).toBe(false);

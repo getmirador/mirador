@@ -52,9 +52,21 @@ import { quoted } from "./quoted.ts";
  * line the agent hears with each message the user sends (`reminder`); API 38 lets a profile setting's `shownWhen` name a
  * choice and the value it must hold (`{ setting, is }`), a choice of two or three values ask to be drawn as a switch
  * (`display: "segmented"`), and the host module say what the settings will do (`describeSettings`); API 39 lets a
- * canvas host module export and import per-workspace plugin data through Mirador's settings transfer (`workspaceTransfer`).
+ * canvas host module export and import per-workspace plugin data through Mirador's settings transfer (`workspaceTransfer`);
+ * API 40 tells a plugin's `replied` why a conversation it started failed (`problem`); API 41 lets a workspace tab keep a
+ * state of its own for each conversation it is open in (`perConversation`), and tells a plugin's `activity` which
+ * workspace the conversation is in; API 42 lets a workspace tab and background work stop a conversation they started and
+ * read its tokens and cost; API 43 tells an app's `describe` which part of its document the agent asked app_state for;
+ * API 44 lets a plugin's workspace tab or own window start a native OS file drag in Mirador's desktop app with
+ * `mirador.startFileDrag`.
  */
-export const APP_PLUGIN_API = 39;
+export const APP_PLUGIN_API = 44;
+
+/** The first plugin API whose workspace tab or own window may start a native OS file drag in Mirador's desktop app. */
+export const START_FILE_DRAG_PLUGIN_API = 44;
+
+/** The first plugin API whose workspace tab may keep a state of its own for each conversation it is open in. */
+export const TAB_PER_CONVERSATION_API = 41;
 
 /** The first plugin API whose canvas host module may export and import per-workspace plugin data through settings transfer. */
 export const PLUGIN_TRANSFER_API = 39;
@@ -160,8 +172,11 @@ export interface PluginManifest {
   profileSettingGroups?: PluginProfileSettingGroup[];
   /**
    * The plugin tells the conversation whose tool started a conversation how that conversation's first turn ended, with
-   * `replied`'s `prompt`, so Mirador doesn't notify the user of that turn's end. Any api may name it: an older Mirador
-   * ignores it and notifies as usual.
+   * `replied`'s `prompt`, so Mirador doesn't notify the user of that turn's end, and waits to notify of the caller's
+   * turn end while such delegated conversations are still running. A multi-stage plugin that starts further
+   * conversations after `replied` should keep its `replied` promise pending until the next conversation starts or the
+   * work concludes, so Mirador doesn't settle the caller's turn end during the gap. Any api may name it: an older
+   * Mirador ignores it and notifies as usual.
    */
   tellsCaller?: boolean;
   /**
@@ -221,8 +236,12 @@ export interface AppHost<Document = unknown> {
    * operation that undoes it; touched names what it changed, for the view to show.
    */
   apply(document: Document, operation: unknown, author: AppAuthor): { document: Document; inverse: unknown; summary: string; touched?: string[] };
-  /** The document in words, for the agent. */
-  describe(document: Document): string;
+  /**
+   * The document in words, for the agent. `asked.part` is what the agent wrote in app_state's `part`, in the terms the
+   * plugin's own words taught it, such as a range of a big sheet; none asks for the document as a whole. Mirador passes
+   * `asked` from plugin API 43 on, so without it app_state takes no part.
+   */
+  describe(document: Document, asked?: { part?: string }): string;
   /**
    * The document for a file the app edits rather than one of its own, both relative to the workspace, as a video editor keeps
    * clip.media.json for clip.mp4; null for the app's own document. With it, app_open takes the edited file itself.
@@ -353,7 +372,7 @@ export interface OpenApp {
 }
 
 /** What a view shows: sent to the pages that have the document open, on every change. */
-export interface AppDocumentState {
+export interface AppDocumentState<Document = unknown> {
   /** The open document's id, which its views name it by. */
   documentId: string;
   workspaceId: string;
@@ -367,7 +386,7 @@ export interface AppDocumentState {
   filesChange?: number;
   /** Counts, per workspace, the times HEAD or its tags may have moved, once a view asked for its refs. A view's onGitChange fires when it moves. Missing from hosts before plugin API 21. */
   gitChange?: number;
-  document: unknown;
+  document: Document;
   /**
    * The latest change that wasn't taken back. When an agent made it, a view highlights what its `touched` names, and Mirador says over the view
    * for a while what the agent did.
@@ -1191,6 +1210,31 @@ export const conversationSettingValue = (
 ) =>
   (isChoiceSetting(setting) ? storedSettingValue(conversation?.pluginSettings?.[plugin], setting) : undefined) ??
   settingValueFollowingProfile(conversation, profile, plugin, setting, settingsOfPlugin);
+
+/**
+ * The profile with the conversation's own choices for one plugin made its own, so the conversation keeps what it has
+ * once it follows the profile again. A model or effort under a profile the conversation chose takes the value it has
+ * there, its default unless the conversation chose it too, as choosing that profile on the profile would leave it.
+ */
+export function withConversationChoices<Settings extends { pluginSettings?: Record<string, Record<string, string>> }>(
+  profile: Settings,
+  conversation: WithPluginSettings,
+  plugin: string,
+  settingsOfPlugin: readonly PluginProfileSetting[],
+): Settings {
+  const chosenHere = (setting: PluginProfileSetting) => isChoiceSetting(setting) && storedSettingValue(conversation?.pluginSettings?.[plugin], setting) !== undefined;
+  const underAChosenProfile = (setting: PluginProfileSetting) => {
+    const parentId = parentProfileSettingOf(setting);
+    const parent = parentId !== null ? settingsOfPlugin.find(({ id }) => id === parentId) : undefined;
+    return parent !== undefined && chosenHere(parent);
+  };
+  const taken = settingsOfPlugin.filter((setting) => isChoiceSetting(setting) && (chosenHere(setting) || underAChosenProfile(setting)));
+  if (taken.length === 0) return profile;
+  const replacedIds = new Set(taken.flatMap(({ id, legacyId }) => (legacyId ? [id, legacyId] : [id])));
+  const kept = Object.entries(profile.pluginSettings?.[plugin] ?? {}).filter(([id]) => !replacedIds.has(id));
+  const takenValues = taken.map((setting) => [setting.id, conversationSettingValue(conversation, profile, plugin, setting, settingsOfPlugin)] as const);
+  return { ...profile, pluginSettings: { ...profile.pluginSettings, [plugin]: Object.fromEntries([...kept, ...takenValues]) } };
+}
 
 export const settingValue = (settings: PluginSettings | undefined, id: string): string | undefined =>
   settings?.chosen[id] ?? settings?.settings.find((setting) => setting.id === id)?.default;

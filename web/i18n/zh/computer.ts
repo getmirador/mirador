@@ -1,0 +1,67 @@
+import { MAC_DRIVER_APP } from "../../../shared/computer-setup.ts";
+import type { Messages } from "../en/index.ts";
+
+export const computer: Messages["computer"] = {
+  title: "控制电脑",
+  intro: "实验性功能——仍在演进中，可能会有不完善之处。Agent 可以看到这台电脑上打开的应用，并在后台点击和输入。在每个对话中，每个应用会征求你一次许可。在沙箱或房间中工作的 Agent 没有这项功能。",
+  unsupported: "cua-driver 没有适用于此系统的版本，因此 Agent 无法控制这台电脑。",
+  setUp: (megabytes) => `设置（下载 ${megabytes} MB）`,
+  tryAgain: "重试",
+  about: "下载开源程序 cua-driver。它不会发送使用数据，也不会自行更新。",
+  settingUp: "正在设置电脑控制",
+  downloading: (done, total) => `正在下载：${done} / ${total} MB`,
+  cancel: "取消",
+  grantsTitle: "macOS 中的权限",
+  grants: { accessibility: "辅助功能", screenRecording: "屏幕录制" },
+  grantsNewMac: {
+    accessibility: "系统与App保护覆盖",
+    screenRecording: "录屏与系统录音",
+  },
+  grantsFor: { accessibility: "用于点击和输入", screenRecording: "用于查看窗口" },
+  given: "已允许",
+  missing: "缺少",
+  openSystemSettings: "在系统设置中打开",
+  openSystemSettingsFor: (grant) => `在系统设置中打开${grant}`,
+  addByHand: `macOS 不会主动询问，需要你把 ${MAC_DRIVER_APP} 添加到下面两个列表中。`,
+  copyPath: "复制路径",
+  showDriver: "在访达中显示",
+  pickDriverHint: `在 macOS 文件选择器中按 ⌘⇧G 并粘贴路径，或者直接从访达拖入 ${MAC_DRIVER_APP}。`,
+  grantSteps: {
+    accessibility: [
+      `点击上方按钮打开，点击 +（如果弹出菜单，选“选取App…”），然后选择 ${MAC_DRIVER_APP}。`,
+      "选择“选取App”让 macOS 仅限特定 App（“先请求许可”或“始终”），或者选择“覆盖系统保护”（按提示确认至“允许系统与App保护覆盖”），即可控制你在 Mirador 中允许的任何 App。",
+    ],
+    screenRecording: [
+      "点击上方按钮打开，点击上方列表（“录屏与系统录音”）下面的 +——不是下面“仅系统录音”列表的 +。",
+      `选择 ${MAC_DRIVER_APP}，并确认开关已打开。`,
+    ],
+  },
+  firstLookPrompt: `当 Agent 第一次查看窗口时，macOS 会询问一次是否允许 ${MAC_DRIVER_APP} 绕过系统无痕浏览窗口选择器并直接访问屏幕——点击“允许”。`,
+  turnOnDriver: `用上面的按钮打开列表，然后开启 ${MAC_DRIVER_APP}。如果列表中没有，请用 + 添加。`,
+  movesOn: "两项都允许后，此页面会自动继续。",
+  allow: "Agent 可以控制这台电脑",
+  states: { ready: "就绪", checking: "正在检查…", off: "已关闭", problem: "无法使用" },
+  caution: "征求许可是为了防止失误，并不是安全边界：设置完成后，在沙箱外运行的 Agent 也可以从 shell 使用它，而 Mirador 不会询问你。",
+  remove: "移除",
+  confirmRemove: "确定移除？",
+  confirmRemoveHint: "再次点击即可移除",
+  removeHint: "删除已下载的程序。",
+  removeHintMac: "删除已下载的程序。你在 macOS 中授予的权限可以在系统设置中撤销。",
+  card: {
+    control: (app) => `控制 ${app}`,
+    controlHint: "Agent 可以看到该应用的窗口，并在后台点击和输入。你可以同时使用其他应用。",
+    reach: {
+      terminal: "这是一个终端，因此 Agent 可以在其中运行任何命令。",
+      browser: "这是一个浏览器，因此 Agent 可以使用你已登录的网站。",
+    },
+    foreground: (app) => `将 ${app} 置于前台`,
+    foregroundHint: "这无法在后台完成。Agent 会使用你的鼠标和键盘，该应用会显示在最前面。",
+    options: {
+      conversation: "在此对话中允许",
+      turn: "允许到本轮结束",
+      once: "允许一次",
+      deny: "拒绝",
+    },
+  },
+  yolo: "电脑 YOLO",
+};

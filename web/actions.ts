@@ -2,6 +2,7 @@ import type { Dispatch } from "react";
 import { sessionHasRecord } from "../shared/conversation-begun.ts";
 import type { ForkChoices } from "../shared/forks.ts";
 import { harnessForks, type Conversation, type ConversationPlace, type Launch, type StoredEvent, type Workspace } from "../shared/model.ts";
+import { randomId } from "../shared/random-id.ts";
 import { connection } from "./connection.ts";
 import { tellTheMachineToFind } from "./machine-place.ts";
 import { askToFindOnPage } from "./PageFind.tsx";
@@ -14,10 +15,12 @@ export function createConversationIn(
   dispatch: Dispatch<AppAction>,
   { launch, prompt, startsIn }: { launch?: Launch; prompt?: string; startsIn?: ConversationPlace } = {},
 ) {
-  dispatch({ type: "awaiting-conversation", workspaceId });
+  const requestId = randomId();
+  dispatch({ type: "awaiting-conversation", workspaceId, requestId });
   connection.send({
     type: "conversation.create",
     workspaceId,
+    requestId,
     ...(launch && { launch }),
     ...(prompt && { prompt }),
     ...(startsIn && { startsIn }),
@@ -66,8 +69,9 @@ export const askHowToFork = (conversation: Conversation, dispatch: Dispatch<AppA
 
 /** Into a new conversation, as the user chose: the whole of this one, or its history through the turn begun with the message at `throughTurnSeq`. */
 export function forkConversation(conversation: Conversation, dispatch: Dispatch<AppAction>, throughTurnSeq: number | undefined, choices: ForkChoices) {
-  dispatch({ type: "awaiting-conversation", workspaceId: conversation.workspaceId });
-  connection.send({ type: "conversation.fork", conversationId: conversation.id, ...(throughTurnSeq !== undefined && { throughTurnSeq }), ...choices });
+  const requestId = randomId();
+  dispatch({ type: "awaiting-conversation", workspaceId: conversation.workspaceId, requestId });
+  connection.send({ type: "conversation.fork", conversationId: conversation.id, requestId, ...(throughTurnSeq !== undefined && { throughTurnSeq }), ...choices });
 }
 
 /** Who reads the conversation and how much they see, or sharing it with people the owner invites. */
@@ -133,12 +137,13 @@ export function focusQuestionAnswer(form: HTMLFormElement) {
 
 /**
  * The canvas takes focus on the control the user most likely wants: a waiting question's answer, else the page itself,
- * else the bar's tab for what is in front, else the bar's ⋯ button, as when the bar has folded its tabs into it.
+ * else the bar's tab for what is in front, else the +N menu where that tab didn't fit on the bar, else the bar's ⋯ button.
  */
 const CANVAS_FOCUS_ORDER = [
   ...QUESTION_FOCUS_ORDER.map((selector) => `.canvas-body .ask ${selector}`),
   ".canvas-body iframe",
   '.canvas-header :is(.page-tab, .changes-toggle, .checklist-toggle, .app-toggle)[aria-pressed="true"]:not(:disabled)',
+  ".canvas-header .other-tabs .bar-menu-toggle.current",
   ".canvas-header .canvas-more .bar-menu-toggle",
 ];
 

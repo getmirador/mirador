@@ -1,4 +1,4 @@
-import { isChoiceSetting, type PluginManifest, type PluginSettings, type ShownProfileSettings } from "../shared/apps.ts";
+import { isChoiceSetting, type PluginManifest, type PluginProfileSetting, type PluginSettings, type ShownProfileSettings } from "../shared/apps.ts";
 import type { Store } from "./store.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 
@@ -34,6 +34,11 @@ export class PluginSettingsStore {
         profileSettings.filter(({ kind }) => kind !== "secret").flatMap(({ id, legacyId }) => (legacyId ? [id, legacyId] : [id])),
       ]),
     );
+  }
+
+  /** The profile settings a loaded plugin declares; none for a plugin that isn't loaded. */
+  profileSettingsOf(plugin: string): PluginProfileSetting[] {
+    return this.withSettings().find(({ name }) => name === plugin)?.profileSettings ?? [];
   }
 
   /** Only a profile setting with choices can be chosen for one conversation; throws for any other. */

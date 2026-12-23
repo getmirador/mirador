@@ -24,6 +24,8 @@ export const chat: Messages["chat"] = {
     inTerminal: (activity) => `in einem Terminal · ${activity}`,
     find: "Suchen",
     fork: "Forken",
+    more: "Mehr",
+    moreMenu: "Mehr aus der Unterhaltungsleiste",
     forkedFrom: "Geforkt von",
     showCanvas: "Canvas zeigen",
     hideCanvas: "Canvas ausblenden",
@@ -37,6 +39,7 @@ export const chat: Messages["chat"] = {
     plugins: "Plugins",
     backToSettings: "Zurück zu den Einstellungen",
     resetToProfile: "Auf Profil zurücksetzen",
+    saveAsDefault: "Als Standard speichern",
     overriddenCount: (count) => plural(count, "1 überschrieben", `${count} überschrieben`),
     closePluginSettings: "Plugin-Einstellungen schließen",
     pluginSettingsOf: (plugin) => `Einstellungen: ${plugin}`,
@@ -57,6 +60,8 @@ export const chat: Messages["chat"] = {
     stopped: "gestoppt",
     stop: "Stoppen",
     terminal: (id) => `(Terminal ${id})`,
+    screenshot: "Screenshot",
+    screenshotDeleted: "Der Screenshot wurde am Ende der Runde gelöscht.",
   },
   commandDelivery: {
     sent: "Mit deiner Nachricht an den Agenten gesendet",
@@ -171,6 +176,9 @@ export const chat: Messages["chat"] = {
     showEarlier: "Frühere Einträge zeigen",
     loadingEarlier: "Frühere Einträge werden geladen…",
     working: "Arbeitet…",
+    step: (number, title) => `Schritt ${number}: ${title}`,
+    foldedTurn: (steps, duration, filesEdited) =>
+      [plural(steps, "1 Schritt", `${steps} Schritte`), duration, filesEdited > 0 && plural(filesEdited, "1 Datei bearbeitet", `${filesEdited} Dateien bearbeitet`)].filter(Boolean).join(" · "),
     jumpToLatest: "Zum Neuesten springen",
     openInTerminal: (activity) =>
       `Diese Sitzung ist auch in Claude Code in einem Terminal offen (dort: ${activity}). Was dort passiert, erscheint hier nicht, und eine Nachricht von hier spaltet den Verlauf der Sitzung: Mach im Terminal weiter oder beende es dort zuerst.`,

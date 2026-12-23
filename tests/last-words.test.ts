@@ -118,4 +118,18 @@ describe("the reply of a turn", () => {
     expect(replyOf(stored([{ type: "user-message", text: "Find" }, toolCall("t1"), { type: "turn-end", stopReason: "cancelled" }]))).toEqual({ text: null, ended: "stopped" });
     expect(replyOf(stored([{ type: "user-message", text: "Find" }, agentText("Half")]))).toEqual({ text: "Half", ended: "failed" });
   });
+
+  const failed: ConversationEvent = { type: "error", message: "503 GPU maintenance window", endsTurn: true };
+  const problem = "503 GPU maintenance window";
+
+  test("says why the turn failed, by the error that ended it", () => {
+    expect(replyOf(stored([{ type: "user-message", text: "Find" }, failed, { type: "error", message: "Couldn't keep the files" }]))).toEqual({ text: null, ended: "failed", problem });
+    expect(replyOf(stored([{ type: "user-message", text: "Find" }, { type: "error", message: "Couldn't keep the files" }]))).toEqual({ text: null, ended: "failed" });
+  });
+
+  test("tells a turn carried on after a restart by how its last part ended", () => {
+    const stoppedForRestart: ConversationEvent[] = [{ type: "user-message", text: "Find" }, { type: "turn-end", stopReason: "cancelled" }];
+    expect(replyOf(stored([...stoppedForRestart, failed]))).toEqual({ text: null, ended: "failed", problem });
+    expect(replyOf(stored([...stoppedForRestart, agentText("Found"), { type: "turn-end", stopReason: "end_turn" }]))).toEqual({ text: "Found", ended: "finished" });
+  });
 });

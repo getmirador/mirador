@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
+import type { HarnessProcess } from "./harness.ts";
 import { ROOMS_WORKSPACE_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { CANVAS_SERVER_NAME, findOpencode, opencodeCanvasPlugin } from "./harnesses.ts";
 
@@ -307,19 +308,44 @@ function modelValuesFromConfigOptions(configOptions: acp.SessionConfigOption[] |
   return { current: modelOption.currentValue, offered };
 }
 
+export interface OpenedOpencodeSession {
+  configOptions?: acp.SessionConfigOption[] | null;
+  models?: { currentModelId?: string; availableModels?: { modelId: string }[] } | null;
+}
+
+const isOffered = (model: string, session: OpenedOpencodeSession) => {
+  const { offered, current } = modelsOf(session);
+  return offered.has(model) || current === model;
+};
+
 /**
- * Refuses to use an opencode rooms-workspace session if the configured model is missing,
- * rather than letting opencode silently fall back to another provider's model.
+ * The session once it offers the configured model, which opencode may still be loading as it opens the session.
+ * Refuses one that never does, rather than letting opencode silently fall back to another provider's model.
  */
-export function assertOpencodeModelAvailable(
+export async function opencodeSessionOnModel(
+  harness: Pick<HarnessProcess, "optionsOnceOffering">,
+  sessionId: string,
+  session: OpenedOpencodeSession,
   expectedModel: string | null | undefined,
-  session: {
-    configOptions?: acp.SessionConfigOption[] | null;
-    models?: { currentModelId?: string; availableModels?: { modelId: string }[] } | null;
-  },
-) {
+): Promise<OpenedOpencodeSession> {
   const expected = expectedModel?.trim();
-  if (!expected) return;
+  if (!expected || isOffered(expected, session)) return session;
+  const configOptions = await harness.optionsOnceOffering(sessionId, session.configOptions ?? [], (options) => isOffered(expected, { configOptions: options }));
+  const byNow = { ...session, configOptions };
+  assertOpencodeModelAvailable(expected, byNow);
+  return byNow;
+}
+
+/** Refuses an opencode rooms-workspace session that does not offer the configured model. */
+export function assertOpencodeModelAvailable(expectedModel: string | null | undefined, session: OpenedOpencodeSession) {
+  const expected = expectedModel?.trim();
+  if (!expected || isOffered(expected, session)) return;
+  throw new Error(
+    `Configured opencode model "${expected}" is not available in the isolated room workspace session (got ${modelsOf(session).current ?? "none"}); refusing to fall back to another provider.`,
+  );
+}
+
+function modelsOf(session: OpenedOpencodeSession) {
   const fromConfig = modelValuesFromConfigOptions(session.configOptions);
   const fromModels = session.models
     ? {
@@ -327,10 +353,5 @@ export function assertOpencodeModelAvailable(
         offered: (session.models.availableModels ?? []).map(({ modelId }) => modelId),
       }
     : null;
-  const offered = new Set([...(fromConfig?.offered ?? []), ...(fromModels?.offered ?? [])]);
-  const current = fromConfig?.current ?? fromModels?.current ?? null;
-  if (offered.has(expected) || current === expected) return;
-  throw new Error(
-    `Configured opencode model "${expected}" is not available in the isolated room workspace session (got ${current ?? "none"}); refusing to fall back to another provider.`,
-  );
+  return { offered: new Set([...(fromConfig?.offered ?? []), ...(fromModels?.offered ?? [])]), current: fromConfig?.current ?? fromModels?.current ?? null };
 }

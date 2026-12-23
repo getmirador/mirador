@@ -286,7 +286,6 @@ export function CanvasWindow() {
   const conversation = state.conversations.find(({ id }) => id === state.selectedConversationId) ?? null;
   const shownRoom = conversation ? null : (state.rooms.find((room) => room.id === state.selectedRoomId && !isShareRoom(room)) ?? null);
   const workspaceId = conversation?.workspaceId;
-  useWorkspaceTabsSubscribed(status, workspaceId, Object.keys(state.workspaceTabs).length);
   const enabledRoomTabs = shownRoom ? shownRoom.plugins.filter((plugin) => plugin in state.roomTabs).length : 0;
   useRoomTabsSubscribed(status, shownRoom?.id, enabledRoomTabs);
 
@@ -294,6 +293,7 @@ export function CanvasWindow() {
   const openSideChat = state.sideChats.find(({ conversationId }) => conversationId === target.sideChatId) ?? null;
   const sideChatCanvas = useSideChatCanvas(open, openSideChat, state.openApps, openSideChat !== null && state.shownFiles[openSideChat.conversationId] !== undefined);
   const canvasInFrontId = sideChatCanvas?.inFront ? target.sideChatId : state.selectedConversationId;
+  useWorkspaceTabsSubscribed(status, workspaceId, canvasInFrontId, Object.keys(state.workspaceTabs).length);
 
   useEffect(() => {
     if (!state.fileJustShown) return;
@@ -321,8 +321,8 @@ export function CanvasWindow() {
   });
 
   const apps = useMemo(
-    () => ({ openApps: state.openApps, installedApps: state.installedApps, appDocuments: state.appDocuments, workspaceTabs: state.workspaceTabs, pluginTabs: state.pluginTabs }),
-    [state.openApps, state.installedApps, state.appDocuments, state.workspaceTabs, state.pluginTabs],
+    () => ({ openApps: state.openApps, installedApps: state.installedApps, appDocuments: state.appDocuments, workspaceTabs: state.workspaceTabs, pluginTabs: state.pluginTabs, conversationPluginTabs: state.conversationPluginTabs }),
+    [state.openApps, state.installedApps, state.appDocuments, state.workspaceTabs, state.pluginTabs, state.conversationPluginTabs],
   );
   const sharedPagesNow = JSON.stringify([...readersOfSharedPages(state.rooms, state.roomJoiners)]);
   const sharedPages = useMemo(() => new Map<string, ShareCounts>(JSON.parse(sharedPagesNow)), [sharedPagesNow]);
@@ -441,6 +441,7 @@ export function CanvasWindow() {
           ownerId={state.ownerId}
           voiceSettings={state.voiceSettings}
           voiceEngine={state.voiceEngine}
+          computerStatus={state.computerStatus}
           mediaGenSettings={state.mediaGenSettings}
           mediaModels={state.mediaModels}
           profiles={state.profiles}

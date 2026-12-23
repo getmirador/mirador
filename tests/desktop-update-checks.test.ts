@@ -19,6 +19,9 @@ import {
   verifyDownloadedApp,
 } from "../desktop/src/core/update-checks.ts";
 
+/** Starting codesign, or a script written a moment ago, which macOS checks first, was seen to take over 20 s on a busy Mac. */
+const STARTS_A_PROGRAM_WITHIN_MS = 90_000;
+
 let channel: string;
 beforeEach(() => {
   channel = mkdtempSync(join(tmpdir(), "mirador-update-checks-"));
@@ -33,7 +36,7 @@ test("the team comes from codesign's details, and an app signed ad hoc or not at
 
 test("an app whose own team is unknown lets no update in, and checks again later rather than refusing the build", async () => {
   expect((await verifyDownloadedApp(join(channel, "Mirador.app.prepared-missing"), join(channel, "Missing.app"))).kind).toBe("unchecked");
-});
+}, STARTS_A_PROGRAM_WITHIN_MS);
 
 test("an update is prepared beside what it replaces, named after its build", () => {
   expect(stagedUpdate("/Applications/Mirador.app", "8a1f")).toBe("/Applications/Mirador.app.prepared-8a1f");
@@ -143,7 +146,7 @@ test.if(hasPosixShell)("a record left at a place the app has moved from is rewri
 
   expect(recordedApp()).toBe(app);
   expect(runs()).toEqual([`--bootstrap-install ${channel} --quiet`]);
-});
+}, STARTS_A_PROGRAM_WITHIN_MS);
 
 test.if(hasPosixShell)("a helper that cannot rewrite the record leaves the app starting, and warns that it cannot update itself", async () => {
   const { app, runs } = appWithHelper(false);
@@ -156,7 +159,7 @@ test.if(hasPosixShell)("a helper that cannot rewrite the record leaves the app s
   expect(recordedApp()).toBe("/private/tmp/mount/Mirador.app");
   expect(warn).toHaveBeenCalledWith(`Mirador could not record that it now lives in ${app}, so it cannot update itself there`);
   warn.mockRestore();
-});
+}, STARTS_A_PROGRAM_WITHIN_MS);
 
 test("statuses the updater gave out before the app listened reach it first, then each new one, and none twice", () => {
   const history = ["Update to 0.4.2 failed during validating"];

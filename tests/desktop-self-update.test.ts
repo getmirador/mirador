@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { SelfUpdate, type PublishedBuild, type SelfUpdatePorts, type UpdateOffer, type Verdict } from "../desktop/src/core/self-update.ts";
+import { until } from "./until.ts";
 
 const RUNNING = "0.5.0";
 const RELEASE_060 = { kind: "release", version: "0.6.0", url: "https://github.com/getmirador/mirador/releases/tag/v0.6.0" } as const;
@@ -196,6 +197,7 @@ test("install serializes with concurrent looks so a background look cannot disca
 
   const installing = selfUpdate.install();
   const concurrentLook = selfUpdate.look();
+  await until(() => world.events.length >= 3);
   await Bun.sleep(10);
   expect(world.events).toEqual(["download hash060", "check hash060", "check hash060"]);
 
@@ -211,18 +213,11 @@ test("a check that could not finish schedules another look sooner while running"
   const selfUpdate = world.selfUpdate(30);
   selfUpdate.start();
   try {
-    const waitUntil = async (condition: () => boolean) => {
-      const deadline = Date.now() + 2_000;
-      while (!condition()) {
-        if (Date.now() > deadline) throw new Error("timed out waiting for retry");
-        await Bun.sleep(5);
-      }
-    };
-    await waitUntil(() => world.notes.length > 0);
+    await until(() => world.notes.length > 0);
     expect(selfUpdate.offer).toBeNull();
 
     world.verdict = { kind: "trusted" };
-    await waitUntil(() => selfUpdate.offer?.stage === "ready");
+    await until(() => selfUpdate.offer?.stage === "ready");
     expect(selfUpdate.offer).toEqual({ version: "0.6.0", hash: "hash060", stage: "ready" });
   } finally {
     selfUpdate.stop();

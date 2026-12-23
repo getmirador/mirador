@@ -1,8 +1,19 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { addWorkspace, openSettings, signIn, signInWithWorkspace, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
-const host = new TestHost();
+// The user's own shell files may name a terminal tab after its folder, as Ubuntu's .bashrc does, where this expects the shell's name.
+const host: TestHost = new TestHost({ environment: () => ({ HOME: homeWithoutShellFiles() }) });
+
+function homeWithoutShellFiles() {
+  const home = join(host.root, "home");
+  mkdirSync(home, { recursive: true });
+  // Without one, zsh asks a new user how to set it up.
+  writeFileSync(join(home, ".zshrc"), "");
+  return home;
+}
 
 test.beforeAll(() => host.start());
 test.afterAll(async () => {

@@ -34,6 +34,7 @@ function codexAgent(opensIn = "agent") {
       modes.set(sessionId, opensIn);
       return { sessionId, configOptions: modesOn(opensIn) };
     },
+    optionsOnceOffering: async (_sessionId: string, answered: SessionConfigOption[]) => answered,
     setConfigOption: async (sessionId: string, _configId: string, value: string) => {
       modes.set(sessionId, value);
       return { configOptions: modesOn(value) };
@@ -79,20 +80,22 @@ test("a room's agent runs in its preset's mode, not its profile's, ignores its p
   expect(promptedIn).toEqual(["read-only", "workspace-write"]);
 });
 
-const modelAndEffortOn = (model: string, effort: string): SessionConfigOption[] => [
+const MODELS = ["default", "opus", "haiku"];
+
+const modelAndEffortOn = (model: string, effort: string, models = MODELS): SessionConfigOption[] => [
   {
     id: "model",
     name: "Model",
     category: "model",
     type: "select",
     currentValue: model,
-    options: ["default", "opus", "haiku"].map((value) => ({ value, name: value })),
+    options: models.map((value) => ({ value, name: value })),
   },
   { id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: effort, options: ["low", "high"].map((value) => ({ value, name: value })) },
 ];
 
-/** An agent with models and efforts, which writes down what each message went out on. */
-function agentWithModels() {
+/** An agent with models and efforts, which writes down what each message went out on; it offers all its models only once asked again when it opens with fewer. */
+function agentWithModels(modelsAsItOpens = MODELS) {
   const promptedOn: string[] = [];
   const chosen = new Map<string, { model: string; effort: string }>();
   let sessions = 0;
@@ -103,8 +106,9 @@ function agentWithModels() {
     newSession: async () => {
       const sessionId = `session-${++sessions}`;
       chosen.set(sessionId, { model: "default", effort: "low" });
-      return { sessionId, configOptions: optionsOf(sessionId) };
+      return { sessionId, configOptions: modelAndEffortOn("default", "low", modelsAsItOpens) };
     },
+    optionsOnceOffering: async (sessionId: string) => optionsOf(sessionId),
     setConfigOption: async (sessionId: string, configId: string, value: string) => {
       chosen.set(sessionId, { ...chosen.get(sessionId)!, [configId]: value });
       return { configOptions: optionsOf(sessionId) };
@@ -140,6 +144,24 @@ test("a room's agent opens its session on the model and effort chosen for it in 
 
   expect(promptedOn).toEqual(["opus high", "default low"]);
   expect(store.listEvents(inRoom.id).filter(({ event }) => event.type === "error")).toEqual([]);
+});
+
+test("a room's agent opens on the model chosen for it in the room when its agent, still loading the user's providers, offers that a moment later", async () => {
+  const store = new Store(":memory:");
+  const project = join(scratch, `project-${crypto.randomUUID()}`);
+  mkdirSync(project);
+  store.saveProfile({ id: "p1", name: "p", harness: "opencode", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
+  store.insertWorkspace({ id: "w1", name: "p", path: project, defaultLaunch: { harness: "opencode", profileId: "p1" }, createdAt: 1 });
+  store.insertRoom({ id: "r1", name: "Room", workspaceId: "w1", agents: [{ profileId: "p1", conversationId: null, answering: null, model: "opus", effort: null, variables: {}, wholeHostEnvironment: false }], permissions: "read-freely", people: [], peoplesTasksWait: true, claudeSetup: ALL_OF_CLAUDE_SETUP, agentsReadGuests: true, membersBringAgents: true, broughtAgentsFollowPermissions: false, sandbox: NO_SANDBOX, plugins: [], createdAt: 1 });
+  const conversations = new ConversationService(store, new Hub(), loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) }), { mute() {}, unmute() {} } as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
+  const { agent, promptedOn } = agentWithModels(["default"]);
+  const inRoom = conversations.startInRoom("r1", "w1", { harness: "opencode", profileId: "p1" }, "Room: p");
+  (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set(agentProcessKey(store.findProfile("p1")!, inRoom, false), agent);
+
+  await conversations.send(inRoom.id, "first", []);
+  await until(() => promptedOn.length === 1);
+
+  expect(promptedOn).toEqual(["opus low"]);
 });
 
 test("a room's agent whose model its agent doesn't offer there fails its turn, naming the values the room holds back, rather than answer on another model", async () => {
@@ -184,6 +206,7 @@ function agentOffering(models: string[]) {
       chosen.set(sessionId, models[0]!);
       return { sessionId, configOptions: optionsOf(sessionId) };
     },
+    optionsOnceOffering: async (_sessionId: string, answered: SessionConfigOption[]) => answered,
     setConfigOption: async (sessionId: string, _configId: string, value: string) => {
       chosen.set(sessionId, value);
       return { configOptions: optionsOf(sessionId) };

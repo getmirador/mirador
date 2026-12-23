@@ -49,8 +49,8 @@ export interface SocketData {
   appViewsNamingNoDocument: Map<string, string>;
   /** The plugins whose own window the socket's page is. */
   pluginWindowSubscriptions: Set<string>;
-  /** The workspaces whose plugin tabs the socket's page shows. */
-  pluginTabSubscriptions: Set<string>;
+  /** The workspaces whose plugin tabs the socket's page shows, each with the conversation it shows them in; null when the page named none. */
+  pluginTabSubscriptions: Map<string, string | null>;
   /** The rooms whose plugin tabs the socket's page shows. */
   roomTabSubscriptions: Set<string>;
   /** The subscribed conversations the socket follows in their low-data form, as a phone does. */
@@ -112,7 +112,7 @@ export const socketData = (
   appStorageSubscriptions: new Set<string>(),
   appViewsNamingNoDocument: new Map<string, string>(),
   pluginWindowSubscriptions: new Set<string>(),
-  pluginTabSubscriptions: new Set<string>(),
+  pluginTabSubscriptions: new Map<string, string | null>(),
   roomTabSubscriptions: new Set<string>(),
   lowDataSubscriptions: new Set<string>(),
   roomSubscriptions: new Set<string>(),
@@ -326,8 +326,18 @@ export class Hub {
     this.publishWhere((socket) => socket.data.pluginWindowSubscriptions.has(plugin), message);
   }
 
-  publishToPluginTabs(workspaceId: string, message: ServerMessage) {
-    this.publishWhere((socket) => socket.data.pluginTabSubscriptions.has(workspaceId), message);
+  /** The conversations the pages show the workspace's plugin tabs in, each once; null stands for the pages that named none. */
+  conversationsShowingPluginTabs(workspaceId: string): (string | null)[] {
+    const shown = [...this.sockets].map(({ data }) => data.pluginTabSubscriptions.get(workspaceId));
+    return [...new Set(shown)].filter((conversationId) => conversationId !== undefined);
+  }
+
+  /** To the pages that show the workspace's plugin tabs: all of them, or only those that show them in `conversationId`. */
+  publishToPluginTabs(workspaceId: string, message: ServerMessage, conversationId?: string | null) {
+    this.publishWhere(({ data: { pluginTabSubscriptions } }) => {
+      if (!pluginTabSubscriptions.has(workspaceId)) return false;
+      return conversationId === undefined || pluginTabSubscriptions.get(workspaceId) === conversationId;
+    }, message);
   }
 
   publishToRoomTabs(roomId: string, message: ServerMessage) {

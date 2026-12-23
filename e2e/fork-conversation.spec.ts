@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, confirmFork, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, chooseFromConversationMore, confirmFork, createProfile, lastAgentMessage, openConversationMore, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { ScriptedModel, forgetPiAcpSessionsUnder, piProgram, scriptedPiEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -34,7 +34,6 @@ test.afterAll(async () => {
 });
 
 const header = () => page.locator(".chat-header:visible");
-const forkButton = () => header().getByRole("button", { name: "Fork", exact: true });
 const userMessages = () => page.locator(".timeline:visible .message.user");
 const agentMessages = () => page.locator(".timeline:visible .message.agent");
 const openConversation = (conversationId: string) => page.evaluate((id) => (location.hash = `#/c/${id}`), conversationId);
@@ -52,7 +51,7 @@ async function startOn(profile: string, environment: string, agent: string) {
 
 /** Forks the shown conversation from its header and waits for the fork to open with its history replayed. */
 async function forkFromHeader(originalId: string, firstMessage: string) {
-  await forkButton().click();
+  await chooseFromConversationMore(page, "Fork");
   await confirmFork(page);
   await expect(page).not.toHaveURL(new RegExp(`#/c/${originalId}$`));
   await expect(header().locator("h2")).toContainText("Fork: ");
@@ -65,7 +64,8 @@ test("forking a Claude Code conversation while its turn runs copies the finished
   test.setTimeout(300_000);
   const originalId = await startOn(CLAUDE_PROFILE, subscriptionEnvironment(api), "Claude Code");
   claudeOriginalId = originalId;
-  await expect(forkButton()).toBeDisabled();
+  await expect((await openConversationMore(page)).getByRole("menuitem", { name: "Fork", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
   await sendMessage(page, "First task");
   await expect(lastAgentMessage(page)).toHaveText("Answered: First task", { timeout: 120_000 });
   await waitForTurnToEnd(page);
@@ -236,13 +236,13 @@ test("a fork named in the dialog takes that name, which its agent leaves alone, 
   await openConversation(claudeOriginalId);
   await expect(forkOrigin()).toHaveCount(0);
   const originalTitle = (await header().locator("h2").textContent())!;
-  await forkButton().click();
+  await chooseFromConversationMore(page, "Fork");
   const dialog = page.getByRole("dialog", { name: "Fork conversation" });
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(new RegExp(`#/c/${claudeOriginalId}$`));
 
-  await forkButton().click();
+  await chooseFromConversationMore(page, "Fork");
   await expect(dialog.getByLabel("Start from a summary")).toBeEnabled();
   await expect(dialog.locator(".fork-summary-choice")).toHaveAttribute("data-hint", /\/compact/);
   await expect(dialog.getByLabel("Focus")).toHaveCount(0);
@@ -265,7 +265,7 @@ test("a fork name left as suggested follows the original's new name, given while
   test.setTimeout(300_000);
   await openConversation(claudeOriginalId);
   const originalTitle = (await header().locator("h2").textContent())!;
-  await forkButton().click();
+  await chooseFromConversationMore(page, "Fork");
   const dialog = page.getByRole("dialog", { name: "Fork conversation" });
   await expect(dialog.getByLabel("Name")).toHaveValue(`Fork: ${originalTitle}`);
 
@@ -292,7 +292,7 @@ test("a fork that starts from a summary sums the conversation up first, kept to 
   await openConversation(claudeOriginalId);
   await expect(userMessages().first()).toHaveText("First task");
   api.hold();
-  await forkButton().click();
+  await chooseFromConversationMore(page, "Fork");
   await confirmFork(page, { focus: "Keep the hotel bookings" });
   await expect(page).not.toHaveURL(new RegExp(`#/c/${claudeOriginalId}$`));
   await expect.poll(() => api.heldRequests.some((messages) => messages.join("\n").includes("Keep the hotel bookings")), { timeout: 120_000 }).toBe(true);

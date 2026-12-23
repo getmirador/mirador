@@ -14,11 +14,15 @@ import { newChallenge, NO_AUTHORITY, ownerKey, signedRoomJoin, type OwnerKey } f
 import { HostProblemError, type HostProblem } from "../shared/host-problems.ts";
 import { problemResponse } from "../host/problem-response.ts";
 import { Store } from "../host/store.ts";
+import { until } from "./until.ts";
 
 const machine = "https://home-server.example.ts.net";
 /** For machines that ask no one to join a room. */
 const unusedOwnerKey: OwnerKey = { publicKey: "", sign: () => "" };
 const THIS_HOSTS_PAGES = ["http://127.0.0.1:4600", "http://localhost:4600"];
+
+const holdsACachedBody = (cacheFolder: string) => readdirSync(cacheFolder, { recursive: true }).some((name) => String(name).endsWith(".body"));
+
 const relayCacheFolders: string[] = [];
 const relayCacheFolder = () => {
   const folder = mkdtempSync(join(tmpdir(), "mirador-relay-cache-"));
@@ -458,6 +462,7 @@ describe("a machine this computer joined as a person", () => {
     await Bun.sleep(100);
     expect(asked.map(({ path }) => path)).toEqual(["/gone"]);
     await fetch(`${relay}/${relayKey}/gone`);
+    await until(() => asked.length >= 3);
     await Bun.sleep(100);
     expect(asked.map(({ path }) => path)).toEqual(["/gone", "/gone", "/ws"]);
   });
@@ -1155,7 +1160,8 @@ describe("immutable remote asset caching", () => {
     store.insertMachine({ id: "peer", name: "Peer", origin: remote.url.origin, createdAt: 1 });
     store.setMachineDeviceToken("peer", "dev-token");
     store.setMachineJoinedAs("peer", { asPerson: true, relayKey: "relay-secret-key" });
-    const relays = new MachineRelays(store, freePorts(2), "http://127.0.0.1:4601", relayCacheFolder(), THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
+    const cacheFolder = relayCacheFolder();
+    const relays = new MachineRelays(store, freePorts(2), "http://127.0.0.1:4601", cacheFolder, THIS_HOSTS_PAGES, () => true, () => {}, () => {}, unusedOwnerKey);
     relays.startAll();
     cleanUps.push(() => relays.stopAll());
     const relayOrigin = `http://127.0.0.1:${store.findMachine("peer")!.relayPort}`;
@@ -1165,8 +1171,7 @@ describe("immutable remote asset caching", () => {
     expect(await first.text()).toBe("console.log('cached');");
     expect(chunkHits).toBe(1);
 
-    // Wait briefly for background tee collector to finish storing the entry
-    await Bun.sleep(20);
+    await until(() => holdsACachedBody(cacheFolder));
 
     const second = await fetch(`${relayOrigin}/chunk-abc.js`);
     expect(second.status).toBe(200);
@@ -1225,7 +1230,7 @@ describe("immutable remote asset caching", () => {
 
     const before = relaysOn(freePorts(2));
     await (await fetch(`${before.origin}/chunk-kept.js`)).text();
-    await Bun.sleep(20);
+    await until(() => holdsACachedBody(cacheFolder));
     before.relays.stopAll();
 
     const after = relaysOn(freePorts(2));

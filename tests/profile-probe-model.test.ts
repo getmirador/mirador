@@ -39,6 +39,7 @@ function agentAnswering(answer: () => Promise<SetSessionConfigOptionResponse>) {
         asked.push(`${sessionId} ${configId} ${value}`);
         return answer();
       },
+      optionsOnceOffering: async (_sessionId: string, answered: SessionConfigOption[]) => answered,
     },
   };
 }
@@ -63,4 +64,12 @@ test("a probe keeps what the session started with when the agent refuses the mod
   expect(await offeredOnModel(refusing.agent, created, "sol-6.2")).toEqual(created.configOptions!);
   const slow = agentAnswering(() => new Promise(() => {}));
   expect(await offeredOnModel(slow.agent, created, "sol-6.2", 20)).toEqual(created.configOptions!);
+});
+
+test("a probe reads the models of a provider the agent lists only after it opened the session", async () => {
+  const { agent, asked } = agentAnswering(async () => ({ configOptions: switched }));
+  const early: NewSessionResponse = { sessionId: "s1", configOptions: [{ ...onModel("free")[0]!, options: [{ value: "free", name: "Free" }] } as SessionConfigOption] };
+  const listingLater = { ...agent, optionsOnceOffering: async () => created.configOptions! };
+  expect(await offeredOnModel(listingLater, early, "sol-6.2")).toEqual(switched);
+  expect(asked).toEqual(["s1 model sol-6.2"]);
 });

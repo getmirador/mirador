@@ -6,6 +6,7 @@ import { giveWindowIcon } from "../core/window-icon.ts";
 import { onOriginScript } from "../core/window-menu.ts";
 import { setDockIconVisible } from "./dock.ts";
 import type { DesktopWords } from "../core/desktop-words.ts";
+import { prepareNativeFileDrag, startNativeFileDrag } from "./file-drag.ts";
 import { giveKeysToPage } from "./web-view-keys.ts";
 import { guardWindowOrigin, type WindowOriginGuard } from "./window-origin-guard.ts";
 
@@ -55,12 +56,17 @@ export class MainWindow {
     giveKeysToPage(this.window?.ptr ?? null);
   }
 
+  startFileDrag(paths: readonly string[]) {
+    startNativeFileDrag(this.window, paths);
+  }
+
   open(url: string) {
     setDockIconVisible(true);
     if (this.window) return this.bringToFront();
     // sandbox keeps Electrobun's bridge secret out of every frame, including the agents' canvas iframes.
     const window = new BrowserWindow({ title: this.title, url, frame: this.openingFrame(), sandbox: true, spellCheck: this.spellCheckEnabled() });
     showAppIcon(window);
+    prepareNativeFileDrag(window);
     // The navigationRules constructor option is ignored by Electrobun 2.0.2; only this call takes effect.
     window.webview.setNavigationRules(navigationRules([this.appOrigin, ...this.framedOrigins]));
     const rememberFrame = () => this.frameKeeper.remember(window.getFrame());

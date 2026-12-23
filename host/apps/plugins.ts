@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND_API, DESCRIBE_SETTINGS_API, PLUGIN_COMMAND_API, PLUGIN_GUIDE_API, PLUGIN_SCOPE_API, PLUGIN_SWITCH_API, PLUGIN_TRANSFER_API, PLUGIN_WINDOW_API, PROFILE_SETTING_GROUPS_API, PROFILE_SETTING_LAYOUT_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, ROOM_TAB_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, WORKSPACE_TAB_API, hasRequiredSetting, isFutureApiManifest, isPluginManifest, resolvedPluginScope, switchOf, usesProfileSettingGroupsApi, usesProfileSettingLayoutApi, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
+import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND_API, DESCRIBE_SETTINGS_API, PLUGIN_COMMAND_API, PLUGIN_GUIDE_API, PLUGIN_SCOPE_API, PLUGIN_SWITCH_API, PLUGIN_TRANSFER_API, PLUGIN_WINDOW_API, PROFILE_SETTING_GROUPS_API, PROFILE_SETTING_LAYOUT_API, PROFILE_SETTINGS_PLUGIN_API, REQUIRED_SETTING_API, ROOM_TAB_API, STARTS_CONVERSATIONS_PLUGIN_API, STATUSLINE_PLUGIN_API, TAB_PER_CONVERSATION_API, WORKSPACE_TAB_API, hasRequiredSetting, isFutureApiManifest, isPluginManifest, resolvedPluginScope, switchOf, usesProfileSettingGroupsApi, usesProfileSettingLayoutApi, usesTypedProfileSettings, type AppHost, type AppTask, type InstalledApp, type PluginManifest, type PluginSetting } from "../../shared/apps.ts";
 import { itemRooms, PLUGIN_TOOL_NAME, pluginItemPlacements, type CanvasHost } from "../../shared/canvas-plugins.ts";
 import { BUILT_IN_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { HostProblemError, type HostProblem } from "../../shared/host-problems.ts";
@@ -355,6 +355,9 @@ function canvasHostFrom(module: Record<string, unknown>, { api, settings = [] }:
   const workspaceTab = host.workspaceTab as Record<string, unknown> | undefined;
   if (workspaceTab !== undefined && !isWorkspaceTabShape(workspaceTab)) needs.push({ code: "canvas-need-workspace-tab-shape" });
   if (workspaceTab !== undefined && api < WORKSPACE_TAB_API) throw new HostProblemError({ code: "workspace-tab-needs-newer-api", brought: WORKSPACE_TAB_API, named: api });
+  if (isObject(workspaceTab) && workspaceTab.perConversation === true && api < TAB_PER_CONVERSATION_API) {
+    throw new HostProblemError({ code: "tab-per-conversation-needs-newer-api", brought: TAB_PER_CONVERSATION_API, named: api });
+  }
   const workspaceTransfer = host.workspaceTransfer as Record<string, unknown> | undefined;
   if (workspaceTransfer !== undefined && !isWorkspaceTransferShape(workspaceTransfer)) needs.push({ code: "canvas-need-workspace-transfer-shape" });
   if (workspaceTransfer !== undefined && api < PLUGIN_TRANSFER_API) {
@@ -393,7 +396,7 @@ function canvasHostFrom(module: Record<string, unknown>, { api, settings = [] }:
 }
 
 const isWorkspaceTabShape = (tab: unknown) =>
-  isObject(tab) && isFunction(tab.state) && [tab.shows, tab.action].every((part) => part === undefined || isFunction(part));
+  isObject(tab) && isFunction(tab.state) && [tab.shows, tab.action].every((part) => part === undefined || isFunction(part)) && (tab.perConversation === undefined || typeof tab.perConversation === "boolean");
 
 const isWorkspaceTransferShape = (transfer: unknown) =>
   isObject(transfer) && isFunction(transfer.exportWorkspace) && isFunction(transfer.planImportWorkspace) && isFunction(transfer.importWorkspace);

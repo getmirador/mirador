@@ -15,6 +15,11 @@ export const shell = {
   close: "Close",
   confirmLabel: (label: string) => `Confirm: ${label}`,
   pageBroke: { title: "Something went wrong on this page", detail: "Its error is in the host log.", reload: "Reload" },
+  home: {
+    atWork: "At work",
+    recent: "Recent",
+    nothingWaits: "Nothing waits for you.",
+  },
   sidebar: {
     hideSidebar: "Hide the sidebar",
     showSidebar: "Show the sidebar",
@@ -298,6 +303,9 @@ export const shell = {
     placeholder: "Go to a conversation, or type an action (new, continue, profiles, canvas)…",
     results: "Results",
     nothingMatches: "Nothing matches.",
+    recent: "Recent",
+    actions: "Actions",
+    startedByAgents: "Tasks agents started",
     moveToGroup: (workspace: string, group: string) => `Move ${workspace} to group ${group}`,
     takeOutOfGroup: (workspace: string, group: string) => `Take ${workspace} out of group ${group}`,
     moveGroupToGroup: (group: string, into: string) => `Move group ${group} to group ${into}`,
@@ -347,6 +355,16 @@ export const shell = {
     title: "Keyboard shortcuts",
     workInCanvas: "They also work while a canvas page has focus, except those that create things.",
     chromeKeeps: "In Chrome, ⌘T, ⌘W, ⌘⇧[ ⌘⇧] and ⌥⌘← ⌥⌘→ stay Chrome's.",
+    filter: "Filter shortcuts",
+    noMatch: (query: string) => `No shortcut matches “${query}”.`,
+    customize: "Customize in Settings",
+    groups: {
+      gettingAround: "Getting around",
+      conversation: "In a conversation",
+      messageBox: "In the message box",
+      window: "Window and app",
+      terminal: "In a terminal",
+    },
     help: {
       palette: "Palette: go to a conversation, start one, open a dialog (in a terminal, clears it instead)",
       conversations: "Previous / next conversation",

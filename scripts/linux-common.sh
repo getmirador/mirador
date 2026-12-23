@@ -20,12 +20,13 @@ build_image() {
 }
 
 # Rootless Podman (Fedora's `docker`) maps your user to root in the container, which leaves the container's user unable
-# to write the results; map you to that user (ubuntu, uid 1000) instead.
-userns=()
-[[ $(docker --version 2>/dev/null) == *[Pp]odman* ]] && userns=(--userns=keep-id:uid=1000,gid=1000)
+# to write the results; map you to that user (ubuntu, uid 1000) instead. It also lets a container hold 2048 processes and
+# threads at most, where Docker sets no limit: the browser tests, whose hosts start agents, run out of them on 96 cores.
+for_podman=()
+[[ $(docker --version 2>/dev/null) == *[Pp]odman* ]] && for_podman=(--userns=keep-id:uid=1000,gid=1000 --pids-limit=-1)
 
 run_in_container() {
-  docker run --rm --init --platform "$platform" ${userns[@]+"${userns[@]}"} \
+  docker run --rm --init --platform "$platform" ${for_podman[@]+"${for_podman[@]}"} \
     --volume "$repo:/src:ro" \
     --volume "mirador-linux-bun-cache-$arch:/home/ubuntu/.bun/install/cache" \
     "$@"

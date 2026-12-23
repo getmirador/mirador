@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConversationService } from "../host/conversations.ts";
@@ -12,7 +12,8 @@ import {
   handleMediaReferenceUpload,
   mediaLibraryFileResponse,
 } from "../host/server.ts";
-import { MAX_MEDIA_LIBRARY_IMAGE_REF_BYTES, MAX_UPLOADED_IMAGE_REF_BYTES, MAX_UPLOADED_VIDEO_REF_BYTES } from "../host/media-gen.ts";
+import { MAX_MEDIA_LIBRARY_IMAGE_REF_BYTES } from "../host/media-gen-client.ts";
+import { MAX_UPLOADED_IMAGE_REF_BYTES, MAX_UPLOADED_VIDEO_REF_BYTES } from "../host/media-gen.ts";
 import { PROBLEM_HEADER, problemInHeader } from "../shared/host-problems.ts";
 import { defaultMediaGenSettings } from "../shared/media-gen.ts";
 import { Store } from "../host/store.ts";
@@ -81,6 +82,7 @@ function expectNoMediaFiles(service: MediaGenService, dataDir: string, id: strin
 
 function setupEnv(options: {
   pollIntervalMs?: number;
+  maxUnchangedPolls?: number;
   onAvailabilityChanged?: () => void;
   onGenerationFinished?: (id: string) => void;
 } = {}) {
@@ -152,6 +154,7 @@ function setupEnv(options: {
     images,
     dataDir,
     pollIntervalMs: options.pollIntervalMs ?? 15,
+    maxUnchangedPolls: options.maxUnchangedPolls,
     onAvailabilityChanged: options.onAvailabilityChanged,
     onGenerationFinished: options.onGenerationFinished ? (gen) => options.onGenerationFinished!(gen.id) : undefined,
     allowCrossOriginLoopback: true,
@@ -1130,6 +1133,233 @@ describe("MediaGenService generation & lifecycle", () => {
     expect(done.generation.state).toBe("ready");
   });
 
+  test("pollVideoJob fails a completed video whose download keeps failing instead of polling forever", async () => {
+    let downloadAttempts = 0;
+    const server = serve((req) => {
+      const url = new URL(req.url);
+      if (url.pathname === "/v1/videos" && req.method === "POST") {
+        return Response.json({ id: "vid_lost", status: "queued", progress: 0 });
+      }
+      if (url.pathname === "/v1/videos/vid_lost" && req.method === "GET") {
+        return Response.json({ id: "vid_lost", status: "completed", progress: 100 });
+      }
+      if (url.pathname === "/v1/videos/vid_lost/content") {
+        downloadAttempts += 1;
+        return Response.json({ error: "storage unavailable" }, { status: 503 });
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const { service } = setupEnv({ pollIntervalMs: 10 });
+    service.saveSettings({
+      server: { provider: "openai", url: `http://127.0.0.1:${server.port}`, apiKey: "" },
+      videoServer: null,
+      defaultImageModel: "",
+      defaultVideoModel: "ltx-2.5",
+      defaultVideoUpscaleModel: "",
+      defaultImageUpscaleModel: "",
+      defaultMaskModel: "",
+      defaultAudioModel: "",
+      defaultSpeechModel: "",
+      defaultShapeModel: "",
+    });
+
+    const started = await service.startGeneration({ kind: "video", prompt: "never downloads" });
+    const done = await service.awaitGeneration(started.id, 5000);
+    expect(done.generation.state).toBe("failed");
+    expect(downloadAttempts).toBe(5);
+  });
+
+  const mediaSettings = (url: string, provider: "openai" | "gemini" = "openai") => ({
+    server: { provider, url, apiKey: provider === "gemini" ? "k" : "" },
+    videoServer: null,
+    defaultImageModel: "",
+    defaultVideoModel: "",
+    defaultVideoUpscaleModel: "",
+    defaultImageUpscaleModel: "",
+    defaultMaskModel: "",
+    defaultAudioModel: "",
+    defaultSpeechModel: "",
+    defaultShapeModel: "",
+  });
+
+  test("a video job that stops making progress fails, and one that still moves doesn't", async () => {
+    let polls = 0;
+    let moving = true;
+    const server = serve((req) => {
+      const url = new URL(req.url);
+      if (url.pathname === "/v1/videos" && req.method === "POST") return Response.json({ id: "vid_stuck", status: "queued", progress: 0 });
+      if (url.pathname === "/v1/videos/vid_stuck") {
+        polls += 1;
+        if (polls > 12) moving = false;
+        return Response.json({ id: "vid_stuck", status: "processing", progress: moving ? polls : 12 });
+      }
+      return new Response("not found", { status: 404 });
+    });
+    const { service } = setupEnv({ pollIntervalMs: 2, maxUnchangedPolls: 5 });
+    service.saveSettings(mediaSettings(`http://127.0.0.1:${server.port}`));
+
+    const started = await service.startGeneration({ kind: "video", prompt: "gets stuck", model: "ltx-2.5" });
+    const done = (await service.awaitGeneration(started.id, 5000)).generation;
+    expect(done.state).toBe("failed");
+    expect(done.error).toContain("no progress");
+    expect(polls).toBe(17);
+  });
+
+  test("Gemini video refuses reference images instead of ignoring them", async () => {
+    const { service } = setupEnv();
+    service.saveSettings(mediaSettings("https://generativelanguage.googleapis.com/v1beta", "gemini"));
+    const reference = await service.storeUploadedReference(PNG_BYTES, "image");
+    await expect(
+      service.startGeneration({ kind: "video", prompt: "like this", model: "veo-3.1-generate-preview", referenceUploadIds: [reference.refId] }),
+    ).rejects.toThrow(/do not support reference images/);
+  });
+
+  test("a voice is refused up front by a speech model without voices", async () => {
+    const server = serve(() =>
+      Response.json({
+        data: [{ id: "voiceless-tts", capabilities: { audio_generation: true, audio_kind: "speech", audio_voice: false, audio_voice_library: false } }],
+      }),
+    );
+    const { service } = setupEnv();
+    service.saveSettings(mediaSettings(`http://127.0.0.1:${server.port}`));
+    await service.discoverModels();
+    await expect(
+      service.startGeneration({ kind: "audio", mode: "speech", model: "voiceless-tts", prompt: "", lyrics: "hi", voice: "narrator" }),
+    ).rejects.toThrow("Model voiceless-tts has no voices to choose from.");
+  });
+
+  test("reference voices are capped each and together", async () => {
+    const { service, workspaceDir, conversation } = setupEnv();
+    service.saveSettings(mediaSettings("http://127.0.0.1:9"));
+    const wavOf = (name: string, megabytes: number) => {
+      const bytes = new Uint8Array(megabytes * 1024 * 1024);
+      bytes.set(silentWav(8000, 16));
+      writeFileSync(join(workspaceDir, name), bytes);
+      return { workspacePath: name, text: "words" };
+    };
+    const speakWith = (voices: { workspacePath: string; text: string }[]) =>
+      service.startGeneration(
+        { kind: "audio", mode: "speech", model: "tts", prompt: "", lyrics: "hi", conversationId: conversation.id, workspaceId: "w1" },
+        { workspaceVoiceReferences: voices },
+      );
+    await expect(speakWith([wavOf("huge.wav", 51)])).rejects.toThrow("at most 50 MB");
+    await expect(speakWith([wavOf("a.wav", 40), wavOf("b.wav", 40), wavOf("c.wav", 40)])).rejects.toThrow("at most 100 MB together");
+  });
+
+  test("an upload without a length stops being read once it is over the limit", async () => {
+    const { service } = setupEnv();
+    let sentMegabytes = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sentMegabytes += 1;
+        controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+    });
+    const refused = await handleMediaReferenceUpload(
+      new Request("http://127.0.0.1/media-library/reference?kind=image", { method: "POST", body: endless }),
+      service,
+    );
+    expect(refused.status).toBe(413);
+    expect(sentMegabytes).toBeLessThan(25);
+  });
+
+  test("an upscale and a cutout bigger than an uploaded image may be are kept", async () => {
+    const megabytes = 60;
+    const large = new Uint8Array(megabytes * 1024 * 1024);
+    large.set(PNG_BYTES);
+    const reply = JSON.stringify({ data: [{ b64_json: b64(large) }] });
+    const server = serve((req) => {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/v1/images/edits" || pathname === "/v1/images/mask") {
+        return new Response(reply, { headers: { "Content-Type": "application/json" } });
+      }
+      return new Response("not found", { status: 404 });
+    });
+    const { service, dataDir } = setupEnv();
+    service.saveSettings(mediaSettings(`http://127.0.0.1:${server.port}`));
+    const reference = await service.storeUploadedReference(PNG_BYTES, "image");
+    for (const [mode, model] of [["upscale_image", "real-esrgan"], ["mask", "u2netp"]] as const) {
+      const started = await service.startGeneration({ kind: "image", mode, model, prompt: "", referenceUploadId: reference.refId });
+      const done = (await service.awaitGeneration(started.id, 15_000)).generation;
+      expect(done.error).toBeNull();
+      expect(done.state).toBe("ready");
+      expect(statSync(join(dataDir, "media", `${started.id}.png`)).size).toBe(large.byteLength);
+    }
+  }, 40_000);
+
+  test("an endless JSON or event-stream image reply fails instead of filling memory", async () => {
+    for (const contentType of ["application/json", "text/event-stream"]) {
+      const server = serve(() =>
+        new Response(
+          new ReadableStream<Uint8Array>({ pull: (controller) => controller.enqueue(new Uint8Array(1024 * 1024).fill(97)) }),
+          { headers: { "Content-Type": contentType } },
+        ),
+      );
+      const { service } = setupEnv();
+      service.saveSettings(mediaSettings(`http://127.0.0.1:${server.port}`));
+      const started = await service.startGeneration({ kind: "image", prompt: "endless", model: "any" });
+      const done = (await service.awaitGeneration(started.id, 5000)).generation;
+      expect(done.state).toBe("failed");
+      expect(done.error).toMatch(/exceeds maximum allowed size|larger than an image/);
+    }
+  }, 20_000);
+
+  test("/video with an image attached in chat animates it as the start frame", async () => {
+    const seenVideoFields: string[][] = [];
+    const server = serve(async (req) => {
+      const url = new URL(req.url);
+      if (url.pathname === "/v1/videos" && req.method === "POST") {
+        seenVideoFields.push([...(await req.formData()).keys()]);
+        return Response.json({ id: "vid_chat_img", status: "queued", progress: 0 });
+      }
+      if (url.pathname === "/v1/videos/vid_chat_img" && req.method === "GET") {
+        return Response.json({ id: "vid_chat_img", status: "completed", progress: 100 });
+      }
+      if (url.pathname === "/v1/videos/vid_chat_img/content") {
+        return new Response(MP4_BYTES, { headers: { "Content-Type": "video/mp4" } });
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const { service, images, conversation } = setupEnv({ pollIntervalMs: 10 });
+    service.saveSettings({
+      server: { provider: "openai", url: `http://127.0.0.1:${server.port}`, apiKey: "" },
+      videoServer: null,
+      defaultImageModel: "",
+      defaultVideoModel: "ltx-2.5",
+      defaultVideoUpscaleModel: "",
+      defaultImageUpscaleModel: "",
+      defaultMaskModel: "",
+      defaultAudioModel: "",
+      defaultSpeechModel: "",
+      defaultShapeModel: "",
+    });
+    const chatImageId = await images.save(conversation.id, "image/png", PNG_BYTES.slice().buffer);
+
+    const started = await service.startGeneration({
+      kind: "video",
+      mode: "i2v",
+      prompt: "animate this",
+      referenceImageIds: [chatImageId],
+      conversationId: conversation.id,
+    });
+    expect((await service.awaitGeneration(started.id, 5000)).generation.state).toBe("ready");
+    expect(seenVideoFields[0]).toContain("input_reference");
+
+    const secondChatImageId = await images.save(conversation.id, "image/png", PNG_BYTES.slice().buffer);
+    await expect(
+      service.startGeneration({
+        kind: "video",
+        mode: "i2v",
+        prompt: "animate both",
+        referenceImageIds: [chatImageId, secondChatImageId],
+        conversationId: conversation.id,
+      }),
+    ).rejects.toThrow("Image-to-video takes one starting image.");
+    expect(seenVideoFields).toHaveLength(1);
+  });
+
   test("cancel race right after video create cancels remote job instead of polling", async () => {
     let pollHits = 0;
     let deleteHits = 0;
@@ -1141,6 +1371,7 @@ describe("MediaGenService generation & lifecycle", () => {
     const createStartedPromise = new Promise<void>((resolve) => {
       createStarted = resolve;
     });
+    const { promise: deleteArrived, resolve: noteDelete } = Promise.withResolvers<void>();
 
     const server = serve(async (req) => {
       const url = new URL(req.url);
@@ -1155,6 +1386,7 @@ describe("MediaGenService generation & lifecycle", () => {
       }
       if (url.pathname === "/v1/videos/vid_race" && req.method === "DELETE") {
         deleteHits += 1;
+        noteDelete();
         return new Response(null, { status: 204 });
       }
       return new Response("not found", { status: 404 });
@@ -1182,8 +1414,9 @@ describe("MediaGenService generation & lifecycle", () => {
 
     const done = await service.awaitGeneration(started.id, 5000);
     expect(done.generation.state).toBe("cancelled");
-    expect(pollHits).toBe(0);
+    await deleteArrived;
     await Bun.sleep(40);
+    expect(pollHits).toBe(0);
     expect(deleteHits).toBe(1);
   });
 

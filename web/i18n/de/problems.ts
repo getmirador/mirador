@@ -96,6 +96,7 @@ export const problems: Messages["problems"] = {
     "profile-plugins-off-invalid": "Die Plugins, die ein Profil ausschaltet, müssen eine Liste von Plugin-Namen sein.",
     "last-profile": "Mirador braucht ein Profil, um Unterhaltungen zu starten: Lege ein weiteres an, bevor du dieses löschst.",
     "only-own-pages-set-up-voice": "Nur Miradors eigene Seiten richten die Sprachfunktionen auf diesem Mac ein.",
+    "only-own-pages-set-up-computer": "Nur Miradors eigene Seiten richten die Computersteuerung ein.",
     "voice-model-in-use": "Die Stimmeinstellungen verwenden dieses Modell. Wähle ein anderes und speichere, bevor du es entfernst.",
     "group-gone": "Diese Gruppe gibt es nicht mehr",
     "lands-before-one-elsewhere": "Etwas kann nur vor einem Arbeitsbereich oder einer Gruppe in der Gruppe landen, in die es kommt",
@@ -440,6 +441,7 @@ export const problems: Messages["problems"] = {
   droppedFileNameUnusable: (name) => `Eine Datei namens ${name} lässt sich nicht kopieren.`,
   voiceEngineModelBeingRemoved: (model) => `${model} wird gerade von diesem Mac entfernt.`,
   voiceEngineModelDownloading: (model) => `${model} wird noch heruntergeladen. Einstellungen → Stimme zeigt, wie weit es ist.`,
+  noDesktopSession: "Mirador erreicht auf diesem Computer keinen Desktop. Melde dich an seinem Bildschirm an und starte Mirador von dort, oder prüfe es erneut.",
   voiceEngineModelNotOnMac: (model) => `${model} ist nicht auf diesem Mac. Unter Einstellungen → Stimme lässt es sich herunterladen.`,
   voiceProfileHasNoKey: (profile) => `Das Profil ${profile} hat kein ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN oder OPENAI_API_KEY in seiner Umgebung.`,
   speechServerTimedOut: (minutes) => `Der Spracherkennungsserver hat nicht innerhalb von ${minutes} Minuten geantwortet.`,
@@ -478,6 +480,7 @@ export const problems: Messages["problems"] = {
   pluginWindowNeedsNewerApi: (brought, named) =>
     `das Canvas-Host-Modul hat ein Fenster oder hört auf Aktivität, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   workspaceTabNeedsNewerApi: (brought, named) => `das Canvas-Host-Modul hat einen Tab für Arbeitsbereiche, den Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
+  tabPerConversationNeedsNewerApi: (brought, named) => `das Canvas-Host-Modul hat einen Tab für Arbeitsbereiche mit eigenem Zustand je Unterhaltung, den Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   roomTabNeedsNewerApi: (brought, named) => `das Canvas-Host-Modul hat einen Tab für Räume oder hört auf Raum-Antworten, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginBackgroundNeedsNewerApi: (brought, named) => `das Canvas-Host-Modul arbeitet im Hintergrund, was Plugin-API ${brought} eingeführt hat; plugin.json nennt API ${named}`,
   pluginTypedSettingsNeedNewerApi: (brought, named) =>

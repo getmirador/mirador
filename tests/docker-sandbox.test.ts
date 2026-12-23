@@ -89,7 +89,8 @@ describe("a room's sandbox on rootless Docker", () => {
     expect(setups.flatMap(({ step }) => (step ? [`${step.at}/${step.of}`] : []))).toEqual(["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]);
 
     launched.gone!();
-    await Bun.sleep(IDLE_STOP_MS * 4);
+    const lastCallOf = (subcommand: string) => cli.calls.findLastIndex(([first]) => first === subcommand);
+    await until(() => cli.containers.size === 0 && lastCallOf("container") > lastCallOf("rm"));
     expect(cli.containers.size).toBe(0);
     expect(cli.callsOf("rm").at(-1)).toEqual(["rm", "--force", nameOf(run!)]);
     expect(cli.callsOf("container").at(-1)).toEqual(["container", "inspect", nameOf(run!)]);

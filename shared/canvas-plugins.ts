@@ -238,11 +238,14 @@ export interface RanOn {
  * which plugin API 8 brought, is what the conversation ran on: the model that answered last, where the agent says so, as
  * Claude Code does; otherwise the one chosen in the conversation, or the model Claude Code's default stands for. It is
  * absent when the agent named no model, and when the turn stopped or failed before the agent answered anything.
+ * `problem`, which plugin API 40 brought, is why a failed turn failed, in English, with what looks like a secret masked;
+ * absent when nothing says why.
  */
 export interface ConversationReply {
   text: string | null;
   ended: "finished" | "stopped" | "failed";
   ranOn?: RanOn;
+  problem?: string;
 }
 
 /** The tokens a conversation's turns took, summed, and its cost where its agent reports one. */
@@ -468,6 +471,8 @@ export type PluginActivityKind = PluginActivity["kind"];
 export type PluginActivityEvent = PluginActivity & {
   conversationId: string;
   conversationTitle: string;
+  /** The workspace the conversation is in. Plugin API 41 brought it. */
+  workspaceId: string;
   /**
    * The agent's id of the conversation's session as the event happened, as `StatuslineContext.sessionId` has it, so a
    * plugin can keep each session a conversation had; null before its first session started. Plugin API 14 brought it.
@@ -556,6 +561,11 @@ export interface WorkspaceConversationStart extends ConversationChoices {
 /** What a plugin's workspace tab reaches: its workspace, what it keeps for that workspace, and a way to say its state changed. */
 export interface WorkspaceTabContext extends ReadsTimes {
   workspace: PluginWorkspace;
+  /**
+   * The conversation a `perConversation` tab is open in. Null for any other tab, in background work, and for a client that
+   * names no conversation, such as an older phone app. Plugin API 41 brought it.
+   */
+  conversationId: string | null;
   /** What the plugin keeps for this workspace alone, across restarts; values are JSON. */
   storage: CanvasPluginStorage;
   /** What the plugin keeps across workspaces, as a window's storage. */
@@ -595,6 +605,18 @@ export interface WorkspaceTabContext extends ReadsTimes {
    * that this plugin didn't start. Plugin API 35 brought it.
    */
   bringUp(conversationId: string): void;
+  /**
+   * The tokens and cost, so far, of a conversation this plugin started in this workspace; null once it was deleted,
+   * which `activity` doesn't tell. Throws for one the plugin didn't start here. Plugin API 42 brought it.
+   */
+  usageOf(conversationId: string): ConversationUsage | null;
+  /**
+   * Stops the turn of a conversation this plugin started in this workspace, as the user's Stop does, or keeps one whose
+   * worktree is still being made from starting; `activity` then hears it end as "stopped". Resolves to whether it stops:
+   * false for one whose work ended, or that the user has written in, which made it theirs. Throws for one the plugin
+   * didn't start here. Plugin API 42 brought it.
+   */
+  stopConversation(conversationId: string): Promise<boolean>;
 }
 
 /** What a plugin's notification says: a line for its title, and a sentence or two under it. */
@@ -714,6 +736,11 @@ export interface RoomTab<State = unknown> {
  * Plugin API 7 brought it.
  */
 export interface WorkspaceTab<State = unknown> {
+  /**
+   * The tab has a state of its own in each conversation it is open in, which `conversationId` in its context names;
+   * without it the workspace's conversations show one state. Plugin API 41 brought it.
+   */
+  perConversation?: boolean;
   /** Whether the workspace gets the tab, e.g. only one with a git repo; every workspace does without it. */
   shows?(context: WorkspaceTabContext): boolean | Promise<boolean>;
   state(context: WorkspaceTabContext): State | Promise<State>;
@@ -751,7 +778,7 @@ export interface ContextHint {
   action?: "compact";
 }
 
-/** One billed request a plugin knows of for a conversation: when it ran (epoch ms) and what it cost. Plugin API 28 brought it. */
+/** One billed request a plugin knows of for a conversation: when it ran (epoch ms) and what it cost. Plugin API 27 brought it. */
 export interface SpendEntry {
   at: number;
   amount: number;
@@ -760,7 +787,7 @@ export interface SpendEntry {
 
 /**
  * What a plugin knows a conversation actually cost, in place of its agent's estimate: timestamped entries (for period
- * filtering and per-turn attribution) or a total when only the whole conversation's spend is known. Plugin API 28 brought it.
+ * filtering and per-turn attribution) or a total when only the whole conversation's spend is known. Plugin API 27 brought it.
  */
 export interface ConversationSpend {
   entries?: SpendEntry[];
@@ -923,8 +950,10 @@ export interface CanvasHost<Data = unknown> {
    * or, when that turn left a job running that will wake its agent, the turn the wake-up began; or the turn a restart of
    * Mirador resumed it in. The context is the conversation that started it. A turn cut short by a crash reports as failed
    * at the next start, and one stopped while it waits for its job as stopped. With this hook and `tellsCaller` in plugin.json, Mirador doesn't notify the user
-   * that turn ended: the plugin tells the conversation that started it (with `prompt`), whose own turn end does. Later
-   * turns notify as usual.
+   * that turn ended: the plugin tells the conversation that started it (with `prompt`), whose own turn end does once no
+   * such delegated conversations are still running. A multi-stage plugin that starts further conversations after
+   * `replied` should keep its `replied` promise pending until the next conversation starts or the work concludes, so
+   * Mirador doesn't settle the caller's turn end during the gap. Later turns notify as usual.
    */
   replied?(started: StartedConversation, reply: ConversationReply, context: CanvasActionContext<Data>): void | Promise<void>;
   /**
@@ -948,7 +977,7 @@ export interface CanvasHost<Data = unknown> {
   /**
    * What the conversation actually cost (since `since`, or all of it when null), e.g. from a gateway's logs, in place of
    * the agent's own estimate. Return null when the plugin does not track this conversation's profile or has no figure yet.
-   * Plugin API 28 brought it.
+   * Plugin API 27 brought it.
    */
   conversationSpend?(context: StatuslineContext, since: number | null): ConversationSpend | null | Promise<ConversationSpend | null>;
   /**

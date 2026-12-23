@@ -43,6 +43,8 @@ import { engineSources } from "./voice/engine/catalog.ts";
 import { VoiceEngineInstaller } from "./voice/engine/installer.ts";
 import { VoiceEngineServers } from "./voice/engine/servers.ts";
 import { VoiceEngine } from "./voice/engine/engine.ts";
+import { ComputerSetup } from "./computer/computer-setup.ts";
+import { computerYoloCovers } from "../shared/computer.ts";
 import { MUTED_LIST_FILE, NotifierMute } from "./notifier.ts";
 import { agentEnvironment } from "./acp/environment.ts";
 import { installedHarnesses } from "./acp/harnesses.ts";
@@ -183,11 +185,13 @@ canvasPlugins.readsSubagentUsageWith((conversationId, toolCallIds) => conversati
 canvasPlugins.checksAgentCommandWith((conversationId, command) => conversations.agentHasCommand(conversationId, command));
 canvasPlugins.startsWorkspaceConversationsWith((workspaceId, pluginTitle, start, ownedBy) => conversations.startForPlugin(workspaceId, pluginTitle, start, ownedBy));
 canvasPlugins.bringsUpConversationsWith((workspaceId, plugin, conversationId) => conversations.bringUpForPlugin(workspaceId, plugin, conversationId));
+canvasPlugins.stopsWorkspaceConversationsWith((workspaceId, plugin, conversationId) => conversations.stopForPlugin(workspaceId, plugin, conversationId));
+canvasPlugins.readsWorkspaceUsageWith((workspaceId, plugin, conversationId) => conversations.usageForPlugin(workspaceId, plugin, conversationId));
 canvasPlugins.asksProfileChoicesWith((profileId) => conversations.profileChoicesForPlugin(profileId));
 canvasPlugins.knowsProfileChoicesWith((profileId) => conversations.lastKnownProfileChoices(profileId));
 conversations.hearProfileChoicesWith(() => canvasPlugins.profilesChanged());
 conversations.hearRepliesWith(
-  (started, startedBy, reply) => canvasPlugins.replied(started, startedBy, reply),
+  (started, startedBy, reply, onPrompted) => canvasPlugins.replied(started, startedBy, reply, onPrompted),
   (plugin) => canvasPlugins.tellsItsCaller(plugin),
 );
 conversations.hearActivityWith((conversationId, activity) => {
@@ -296,6 +300,27 @@ const roomQuestionChanged = (roomId: string, item: AskItem, startsWaiting: boole
 };
 canvas.hearRoomQuestionsWith(roomQuestionChanged);
 rooms.hearBroughtQuestionsWith(roomQuestionChanged);
+let computerWasOn = false;
+const computerSetup = new ComputerSetup({
+  dataDir: config.dataDir,
+  release: config.computerDriverRelease,
+  switchedOn: { get: () => store.computerControlOn(), set: (on) => store.setComputerControlOn(on) },
+  permissions: {
+    refusal: (conversationId) => conversations.computerRefusal(conversationId),
+    allowsWithoutAsking: (conversationId, request) => computerYoloCovers(request) && conversations.get(conversationId).computerYolo === true,
+    ask: (conversationId, request) => conversations.askForComputer(conversationId, request),
+    allowed: (conversationId) => store.computerAppsAllowed(conversationId),
+    allow: (conversationId, what) => store.allowComputerApp(conversationId, what),
+  },
+  onChange: () => {
+    hub.broadcast({ type: "computer.status", status: computerSetup.status() });
+    if (computerSetup.isOn() === computerWasOn) return;
+    computerWasOn = computerSetup.isOn();
+    if (!computerWasOn) conversations.endAllComputerWork();
+    mcp.toolsChangedForAllWorkspaces();
+  },
+});
+conversations.onComputerWorkOver((conversationId) => computerSetup.control?.workOver(conversationId));
 const mcp = new CanvasMcpEndpoints({
   canvas,
   conversations,
@@ -315,6 +340,7 @@ const mcp = new CanvasMcpEndpoints({
     callRoomPlugin: (conversationId, tool, args, signal) => broughtAgents.callRoomPlugin(conversationId, tool, args, signal),
   },
   approveHostAction: (conversationId, request) => rooms.approveHostAction(conversationId, request),
+  computer: computerSetup.control,
   antigravityAskWaitMs: config.antigravityAskWaitMs,
   deepseekAskWaitMs: config.deepseekAskWaitMs,
   keepWarmAskWaitMs: keepWarmAskWaitMs(config.keepWarmEveryMs),
@@ -620,6 +646,7 @@ const voiceEngine = new VoiceEngine(
 );
 voiceEngineInstaller.load().catch((error) => console.error(`reading how voice is set up on this Mac failed:`, error));
 const voice = new Voice(() => store.voiceSettings(), (profileId) => store.findProfile(profileId), voiceEngine.use);
+computerSetup.load().catch((error) => console.error("reading how computer control is set up failed:", error));
 const mediaGen = new MediaGenService({
   store,
   canvas,
@@ -676,7 +703,7 @@ const settingsImport = new SettingsImport({
 });
 const configFile = config.userConfigFile === null ? null : await applyConfigFile(config.userConfigFile, settingsImport, store);
 if (configFile) reportConfigFile(configFile);
-const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, roomImages: roomImageStore, roomEmojis: roomEmojiStore, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, mediaGen, configFile });
+const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, computerSetup, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, roomImages: roomImageStore, roomEmojis: roomEmojiStore, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, mediaGen, configFile });
 const pageRebuilds = new PageRebuilds({ rebuild: server.rebuildUi, hostRunsOlderCode: () => restart.codeChanged });
 const sourceWatcher = new SourceWatcher(sourceDir, {
   uiEdited: (edited) => {
@@ -732,6 +759,7 @@ async function stopServices() {
   rooms.shutdown();
   mediaGen.stop();
   const voiceEngineStopped = voiceEngine.stop();
+  const computerDriverStopped = computerSetup.stop();
   terminalSessions.stop();
   sourceWatcher.stop();
   pageRebuilds.stop();
@@ -749,7 +777,7 @@ async function stopServices() {
   apps.stop();
   const sandboxesStopped = childrenExited.then(() => sandboxes.stopAll());
   // An agent's exit is handled before its stop resolves, and that handling still reads and writes the store.
-  await Promise.all([childrenExited, voiceEngineStopped, sandboxesStopped]);
+  await Promise.all([childrenExited, voiceEngineStopped, computerDriverStopped, sandboxesStopped]);
   sandboxNetworkLog.stop();
   store.close();
 }

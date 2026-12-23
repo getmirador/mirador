@@ -15,6 +15,7 @@ import type { NotificationReason } from "../shared/system-notifications.ts";
 import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
 import starter from "./fixtures/background-plugins/starter/host.ts";
 import { canvasPluginHost, storeWithConversation } from "./canvas-plugin-host.ts";
+import { until } from "./until.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures", "background-plugins");
 const FIXTURES_NAMING_PROFILES = join(import.meta.dir, "fixtures", "plugins-naming-profiles");
@@ -141,6 +142,7 @@ describe("a plugin's workspace context", () => {
     const { plugins, toPluginTabs } = await starterHost();
     await Promise.all(plugins.workspaceTabStateMessages("w1"));
     plugins.profilesChanged();
+    await until(() => toPluginTabs.length >= 1);
     await settled();
     expect(toPluginTabs).toEqual([
       expect.objectContaining({ type: "plugin-tab.state", plugin: "starter", workspaceId: "w1", state: { profiles: [{ id: "p1", name: "Claude" }, { id: "p2", name: "Night runs" }] } }),
@@ -248,6 +250,25 @@ describe("a plugin's fold for the conversations it starts", () => {
     const { plugins, broughtUp } = await starterHost({ starter: { ...starter, workspaceTab: passingTab } }, storeWithProfiles(), starterForApi(35));
     await plugins.actInWorkspaceTab("starter", "w1", { bringUp: "run-1" });
     expect(broughtUp).toEqual([{ workspaceId: "w1", plugin: "starter", conversationId: "run-1" }]);
+  });
+});
+
+describe("a conversation a plugin started in a workspace", () => {
+  test("is stopped and its usage read in the tab's workspace, as the plugin's", async () => {
+    const asked: string[][] = [];
+    const usage = { inputTokens: 1, outputTokens: 2, cachedReadTokens: 0, cachedWriteTokens: 0, cost: null, turns: 1 };
+    let handed: PluginBackgroundContext | undefined;
+    const { plugins } = await starterHost({ starter: { ...starter, background: (context) => void (handed = context) } });
+    plugins.stopsWorkspaceConversationsWith(async (...names) => asked.push(["stop", ...names]) > 0);
+    plugins.readsWorkspaceUsageWith((...names) => {
+      asked.push(["usage", ...names]);
+      return usage;
+    });
+    plugins.startBackgroundWork();
+    const workspace = handed!.inWorkspace("w1");
+    expect(await workspace.stopConversation("run-1")).toBe(true);
+    expect(workspace.usageOf("run-1")).toEqual(usage);
+    expect(asked).toEqual([["stop", "w1", "starter", "run-1"], ["usage", "w1", "starter", "run-1"]]);
   });
 });
 

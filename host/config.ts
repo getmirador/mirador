@@ -1,3 +1,4 @@
+import type { DriverPackage } from "./computer/driver-release.ts";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -118,6 +119,8 @@ export interface HostConfig {
   voiceEnginePython: string | null;
   /** e2e's stand-in for this Mac's memory, which tells the voice models that fit it. */
   voiceEngineMemoryBytes: number | null;
+  /** e2e's stand-in for the pinned cua-driver download, as JSON in MIRADOR_COMPUTER_DRIVER_RELEASE; undefined installs the pinned one. */
+  computerDriverRelease: DriverPackage | undefined;
   /** Where room GIF searches query KLIPY and GIPHY; e2e points them at a local fake. */
   klipyApiUrl: string;
   giphyApiUrl: string;
@@ -332,6 +335,7 @@ export function loadConfig(env = process.env, sourceDir = dirname(import.meta.di
     voiceModelsUrl: env.MIRADOR_VOICE_MODELS_URL ?? "https://huggingface.co",
     voiceEnginePython: env.MIRADOR_VOICE_PYTHON ?? null,
     voiceEngineMemoryBytes: env.MIRADOR_VOICE_MEMORY_GB ? Number(env.MIRADOR_VOICE_MEMORY_GB) * 2 ** 30 : null,
+    computerDriverRelease: env.MIRADOR_COMPUTER_DRIVER_RELEASE ? (JSON.parse(env.MIRADOR_COMPUTER_DRIVER_RELEASE) as DriverPackage) : undefined,
     klipyApiUrl: (env.MIRADOR_KLIPY_URL ?? "https://api.klipy.com").replace(/\/+$/, ""),
     giphyApiUrl: (env.MIRADOR_GIPHY_URL ?? "https://api.giphy.com").replace(/\/+$/, ""),
     klipyApiKey: env.KLIPY_API_KEY?.trim() || null,

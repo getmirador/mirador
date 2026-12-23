@@ -1,7 +1,7 @@
 import { englishDuration } from "./duration.ts";
 import type { HostProblem } from "./host-problems.ts";
 import { replyOf } from "./last-words.ts";
-import { isUntitled, type Conversation, type JoinRequest, type StoredEvent } from "./model.ts";
+import { isUntitled, type ComputerRequest, type Conversation, type JoinRequest, type StoredEvent } from "./model.ts";
 import { RECAPPED_FROM_MS } from "./notices.ts";
 import type { RoomAlert } from "./room-reading.ts";
 import type { RoomAuthorRole } from "./rooms.ts";
@@ -17,7 +17,7 @@ export type RoomAsk =
 /** Why a conversation needs you: everything that makes it your move. */
 export type NotificationReason =
   | { kind: "question"; question: string }
-  | { kind: "permission"; tool?: string | null; detail?: string; ask?: RoomAsk }
+  | { kind: "permission"; tool?: string | null; detail?: string; ask?: RoomAsk; computer?: ComputerRequest }
   | { kind: "finished"; reply?: string; tookMs?: number; filesEdited?: number }
   | { kind: "error"; message: string; problem?: HostProblem }
   /** A job the agent left running ended, and its message is for you rather than the agent. */

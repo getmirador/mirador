@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, chooseInSettings, openSettings, primaryModifier, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, chooseFromConversationMore, chooseInSettings, openSettings, primaryModifier, signIn, startConversation, untilFramePainted } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -101,13 +101,13 @@ test("panes resize, swap by their grips without reloading, go fullscreen, hide, 
   expect(await placeOf(page, "terminals")).toBe("left");
 
   const windowBar = page.locator(".layout-toggles:visible");
-  await page.getByRole("button", { name: "Fullscreen conversation" }).click();
+  await chooseFromConversationMore(page, "Fullscreen conversation");
   await expect(windowBar.getByRole("button", { name: "Show canvas" })).toBeVisible();
   await windowBar.getByRole("button", { name: "Show terminal" }).click();
   expect(await placesOf(page)).toEqual({ conversation: "right bottom", canvas: "right top", terminals: "left" });
   await expect(windowBar.getByRole("button", { name: "Hide canvas" })).toBeVisible();
   await expect(windowBar.getByRole("button", { name: "Hide terminal" })).toBeVisible();
-  await page.getByRole("button", { name: "Fullscreen conversation" }).click();
+  await chooseFromConversationMore(page, "Fullscreen conversation");
   await runFromPalette(page, "Show canvas");
   await expect.poll(() => placesOf(page)).toEqual({ conversation: "right bottom", canvas: "right top", terminals: "left" });
 
@@ -135,7 +135,10 @@ test("panes resize, swap by their grips without reloading, go fullscreen, hide, 
   await page.reload();
   await expect(page.locator(".canvas-title")).toHaveText("Second drawing");
   expect(await boxOf(page, "canvas")).toEqual(area);
-  const canvasPage = page.frameLocator(".canvas-panel:visible .canvas-frame.show iframe");
+  const canvasIframe = page.locator(".canvas-panel:visible .canvas-frame.show iframe");
+  const canvasPage = canvasIframe.contentFrame();
+  await expect(canvasPage.getByLabel("Note")).toBeVisible();
+  await untilFramePainted(page, canvasIframe);
   await canvasPage.getByLabel("Note").click();
   await page.keyboard.press("Escape");
   expect(await boxOf(page, "canvas")).toEqual(area);

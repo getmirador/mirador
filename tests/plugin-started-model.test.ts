@@ -122,6 +122,7 @@ function stubAgent({
       return { stopReason };
     },
     closeSession: async () => {},
+    optionsOnceOffering: async (_sessionId: string, answered: SessionConfigOption[]) => answered,
   };
   return { agent, heard };
 }
@@ -264,7 +265,7 @@ test("a plugin's model and effort hold for the session that opens after a failed
 
   const started = conversations.startBeside(callerId, "board", "Helper", "Review the change", undefined, { model: "opus", effort: "high" });
   await replied;
-  expect(replies[0], "the open that failed ran on no model").toEqual({ text: null, ended: "failed" });
+  expect(replies[0], "the open that failed ran on no model").toEqual({ text: null, ended: "failed", problem: "The agent couldn't open a session." });
 
   opensFail = false;
   await conversations.prompt(started.id, "Try again");
@@ -359,6 +360,18 @@ test("a turn stopped before the agent answered anything ran on no model", async 
   expect(replies).toEqual([{ text: null, ended: "stopped" }]);
 });
 
+test("the plugin hears why a turn failed with what looks like a secret masked", async () => {
+  const { agent } = stubAgent({
+    prompted: () => {
+      throw new Error("401 for Authorization: Bearer abc.def");
+    },
+  });
+  const { conversations, callerId, replies, replied } = callerBesideHelper({ helper: agent });
+  conversations.startBeside(callerId, "board", "Helper", "Review the change");
+  await replied;
+  expect(replies).toEqual([{ text: null, ended: "failed", problem: "401 for Authorization: Bearer •••" }]);
+});
+
 test("a turn that failed before the agent answered anything ran on no model; one that failed after it had, did", async () => {
   const before = stubAgent({
     prompted: () => {
@@ -368,7 +381,7 @@ test("a turn that failed before the agent answered anything ran on no model; one
   const failedBefore = callerBesideHelper({ helper: before.agent });
   failedBefore.conversations.startBeside(failedBefore.callerId, "board", "Helper", "Review the change", undefined, { model: "opus" });
   await failedBefore.replied;
-  expect(failedBefore.replies).toEqual([{ text: null, ended: "failed" }]);
+  expect(failedBefore.replies).toEqual([{ text: null, ended: "failed", problem: "The model server went away." }]);
 
   let conversations: ConversationService | undefined;
   const after = stubAgent({

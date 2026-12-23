@@ -11,6 +11,7 @@ import {
 import { useEnterWhileBusy } from "./busy-sending.ts";
 import { CanvasFrame } from "./Canvas.tsx";
 import { connection } from "./connection.ts";
+import { canStartNativeFileDrag, startNativeFileDrag } from "./desktop-bridge.ts";
 import { useFontScale } from "./font-scale.ts";
 import { showFramedHint } from "./Hint.tsx";
 import { KnownConversations } from "./known-conversations.ts";
@@ -24,11 +25,13 @@ export interface WorkspacePluginTab {
   title: string;
   state: unknown;
   problem: string | null;
+  /** Whether the workspace's other conversations have a state of their own in it. */
+  perConversation: boolean;
 }
 
-async function actInTab(plugin: string, workspaceId: string, action: unknown): Promise<unknown> {
+async function actInTab(plugin: string, workspaceId: string, conversationId: string, action: unknown): Promise<unknown> {
   const { reply, problem } = await connection.sendAndAwait(
-    (requestId) => ({ type: "plugin-tab.action", requestId, plugin, workspaceId, action }),
+    (requestId) => ({ type: "plugin-tab.action", requestId, plugin, workspaceId, conversationId, action }),
     (message, requestId) => (message.type === "plugin-tab.acted" && message.requestId === requestId ? message : undefined),
   );
   if (problem !== null) throw new Error(problem);
@@ -62,8 +65,9 @@ export function WorkspaceTabView({
   const enterWhileBusy = useEnterWhileBusy();
   const conversations = useContext(KnownConversations);
   const opensConversations = conversations !== null;
+  const dragsFiles = canStartNativeFileDrag();
   const frameId = `tab-${tab.plugin}`;
-  const page = useMemo(() => workspaceTabPage(viewUrl, frameId, { opensConversations }), [viewUrl, frameId, opensConversations]);
+  const page = useMemo(() => workspaceTabPage(viewUrl, frameId, { opensConversations, dragsFiles }), [viewUrl, frameId, opensConversations, dragsFiles]);
   const post = (message: unknown) => frame.current?.contentWindow?.postMessage(message, "*");
   const postState = () => post(pluginWindowStateMessage(latest.current));
   const postTheme = () => {
@@ -95,7 +99,7 @@ export function WorkspaceTabView({
     }
     if (!("requestId" in message) || typeof message.requestId !== "string") return handleUnanswered(message);
     const { requestId } = message;
-    if (message.kind === "item-send") void answer(requestId, () => actInTab(tab.plugin, workspaceId, message.action));
+    if (message.kind === "item-send") void answer(requestId, () => actInTab(tab.plugin, workspaceId, conversationId, message.action));
     if (message.kind === "item-prompt") void answer(requestId, () => promptFromTab(conversationId, String(message.text), enterWhileBusy === "after-turn"));
     if (message.kind === "tab-start-conversation") void answer(requestId, () => startConversationFromTab(workspaceId, String(message.text)));
     if (message.kind === "tab-add-to-composer") void answer(requestId, () => addToComposerFromTab(conversationId, String(message.text)));
@@ -108,6 +112,10 @@ export function WorkspaceTabView({
     }
   };
   const handleUnanswered = (message: CanvasFrameMessage) => {
+    if (message.kind === "item-start-file-drag" && dragsFiles && Array.isArray(message.paths)) {
+      startNativeFileDrag(message.paths);
+      return;
+    }
     if (message.kind === "item-hint" && typeof message.text === "string" && frame.current) {
       const anchor = onPage(frame.current, message.anchor);
       showFramedHint(anchor && { text: message.text, anchor });

@@ -405,6 +405,7 @@ describe("MachineWatch", () => {
 
     const call = () => machine.send("/ws", { type: "room.alert", roomId: "r1", personId: "ann", alert: { about: "confirm", question: "Which?" } } as never);
     call();
+    await eventually(() => expect(store.machineRooms("m1")).toHaveLength(1));
     await Bun.sleep(200);
     expect(roomCalls).toEqual([]);
 

@@ -1,8 +1,8 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { canonicalRepoFor, InstalledPlugins, previousFolderOf, runPluginCommand, withoutCredentials } from "../host/apps/installed-plugins.ts";
+import { basename, delimiter, join } from "node:path";
+import { canonicalRepoFor, InstalledPlugins, previousFolderOf, runPluginCommand, sourceOf, withoutCredentials } from "../host/apps/installed-plugins.ts";
 import { loadPlugins, watchViews } from "../host/apps/plugins.ts";
 import { resolvedGit, resolveGitBinary } from "../host/git-environment.ts";
 import { APP_PLUGIN_API } from "../shared/apps.ts";
@@ -31,6 +31,43 @@ function counterRepo() {
   git(repo, "commit", "--quiet", "-m", "Count by one");
   return repo;
 }
+
+describe("the source of an installed plugin", () => {
+  /** A git on PATH that fails to read the last commit the first `failures` times, and is the real one otherwise. */
+  async function withGitFailing<T>(failures: number, work: () => Promise<T>) {
+    const folder = mkdtempSync(join(root, "failing-git-"));
+    const failed = join(folder, "failed");
+    const realGit = Bun.which(resolvedGit())!;
+    writeFileSync(
+      join(folder, "git"),
+      `#!/bin/sh\ncase "$*" in *" log -1 "*) echo x >> "${failed}"; [ "$(wc -l < "${failed}")" -le ${failures} ] && echo "fatal: out of luck" >&2 && exit 3 ;; esac\nexec "${realGit}" "$@"\n`,
+    );
+    chmodSync(join(folder, "git"), 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${folder}${delimiter}${path}`;
+    const warnings = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      return { result: await work(), warned: warnings.mock.calls.map(([warning]) => String(warning)) };
+    } finally {
+      warnings.mockRestore();
+      process.env.PATH = path;
+    }
+  }
+
+  test.skipIf(process.platform === "win32")("is its git repository though git fails once, and the log says why it failed", async () => {
+    const repo = mkdtempSync(join(root, "clumsy-"));
+    git(repo, "init", "--quiet", "-b", "main");
+    git(repo, "commit", "--quiet", "--allow-empty", "-m", "Count by one");
+
+    const once = await withGitFailing(1, () => sourceOf(repo));
+    expect(once.result).toMatchObject({ kind: "git", branch: "main", subject: "Count by one" });
+    expect(once.warned).toEqual([`git couldn't read the commit of the plugin in ${basename(repo)} at first: exit code 3 fatal: out of luck`]);
+
+    const always = await withGitFailing(2, () => sourceOf(repo));
+    expect(always.result).toEqual({ kind: "folder" });
+    expect(always.warned).toEqual([`git couldn't read the commit of the plugin in ${basename(repo)}: exit code 3 fatal: out of luck`]);
+  });
+});
 
 describe("withoutCredentials", () => {
   test("drops the user and token from a URL, wherever it is in the text", () => {

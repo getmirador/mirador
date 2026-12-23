@@ -4,6 +4,11 @@ import { chat as esChat } from "../../../web/i18n/es/chat.ts";
 import { chat as huChat } from "../../../web/i18n/hu/chat.ts";
 import { chat as zhChat } from "../../../web/i18n/zh/chat.ts";
 import { chat as deChat } from "../../../web/i18n/de/chat.ts";
+import { computer as enComputer } from "../../../web/i18n/en/computer.ts";
+import { computer as esComputer } from "../../../web/i18n/es/computer.ts";
+import { computer as huComputer } from "../../../web/i18n/hu/computer.ts";
+import { computer as zhComputer } from "../../../web/i18n/zh/computer.ts";
+import { computer as deComputer } from "../../../web/i18n/de/computer.ts";
 import { desktop as en } from "../../../web/i18n/en/desktop.ts";
 import { desktop as es } from "../../../web/i18n/es/desktop.ts";
 import { desktop as hu } from "../../../web/i18n/hu/desktop.ts";
@@ -26,5 +31,7 @@ export const desktopWords = (language: Language = "en") => wordsIn[language];
 const chatIn: Record<Language, NotificationWords["chat"]> = { en: enChat, hu: huChat, es: esChat, zh: zhChat, de: deChat };
 const problemsIn: Record<Language, NotificationWords["problems"]> = { en: enProblems, hu: huProblems, es: esProblems, zh: zhProblems, de: deProblems };
 
+const computerIn: Record<Language, NotificationWords["computer"]> = { en: enComputer, hu: huComputer, es: esComputer, zh: zhComputer, de: deComputer };
+
 /** What a notification says, in the language the page last told the app. */
-export const notificationWords = (language: Language = "en"): NotificationWords => ({ desktop: wordsIn[language], chat: chatIn[language], problems: problemsIn[language] });
+export const notificationWords = (language: Language = "en"): NotificationWords => ({ desktop: wordsIn[language], chat: chatIn[language], computer: computerIn[language], problems: problemsIn[language] });

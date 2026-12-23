@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, dragOnto, reloadFromRestartedHost, sendMessage, signIn, startConversation, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
+import { addWorkspace, chooseFromConversationMore, dragOnto, literally, reloadFromRestartedHost, sendMessage, signIn, startConversation, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -23,9 +23,16 @@ const listedIds = (page: Page) =>
 
 const rowOf = (page: Page, id: string) => page.locator(`li[data-reorder-id="${id}"]`);
 
+/** Waits until the page shows the choice as kept: picking a direction sends it with the order the page has then, so one picked sooner would bring back the order before. */
 async function chooseInOrderMenu(page: Page, entry: string) {
-  await page.getByRole("button", { name: "Conversation order" }).click();
-  await page.getByRole("menu", { name: "Conversation order" }).getByRole("menuitemcheckbox", { name: entry, exact: true }).click();
+  const menuButton = page.getByRole("button", { name: "Conversation order" });
+  const choice = page.getByRole("menu", { name: "Conversation order" }).getByRole("menuitemcheckbox", { name: new RegExp(`^(✓ )?${literally(entry)}$`) });
+  await menuButton.click();
+  await choice.click();
+  await expect(choice).toHaveCount(0);
+  await menuButton.click();
+  await expect(choice).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
 }
 
 async function star(row: Locator, label: "Add to favourites" | "Remove from favourites") {
@@ -137,7 +144,7 @@ test("conversations order themselves by what the menu says, with favourites on t
     await star(rowOf(page, first), "Remove from favourites");
     await expect.poll(() => listedIds(page)).toEqual([second, third, first]);
     await rowOf(page, third).click();
-    await page.locator(".chat-header:visible").getByRole("button", { name: "Add to favourites" }).click();
+    await chooseFromConversationMore(page, "Add to favourites");
     await expect.poll(async () => (await listedIds(page))[0]).toEqual(third);
     await rowOf(page, second).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Add to favourites" }).click();

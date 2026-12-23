@@ -1,0 +1,7 @@
+{
+  "name": "notebook",
+  "title": "Notebook",
+  "version": "1.0.0",
+  "api": 41,
+  "canvas": { "host": "host.ts", "view": "view.js" }
+}

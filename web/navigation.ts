@@ -6,6 +6,8 @@ import { CUSTOM_ORDER, inConversationOrder, lastActivityOf, type ConversationOrd
 import { hasBackgroundTaskUnderway, holdsAFavourite, restsWithAllItHolds } from "../shared/deleting-together.ts";
 import { isSideChat } from "../shared/side-chats.ts";
 import { waitingByUrgency } from "../shared/waiting.ts";
+import { broughtWaitingOnYou } from "./brought-waiting.ts";
+import type { AppState } from "./state.ts";
 
 export interface NavigationState {
   workspaces: Workspace[];
@@ -90,6 +92,16 @@ export function conversationsIn(state: RoomDelegationState, workspaceId: string)
   const callerOf = (conversation: Conversation) => (isUnderCaller(conversation, inOrder) ? callerIdOf(conversation) : null);
   return inOrder.filter((conversation) => !callerOf(conversation)).flatMap((caller) => [caller, ...inOrder.filter((conversation) => callerOf(conversation) === caller.id)]);
 }
+
+export type WaitingLists = RoomDelegationState & Pick<NavigationState, "workspaces"> & Pick<AppState, "broughtConversations" | "broughtShownInRooms">;
+
+/** Every conversation waiting for you, across the rooms, the workspaces and, where joined rooms show, the rooms you brought agents into; the most urgent first. */
+export const conversationsWaitingForYou = (state: WaitingLists): Conversation[] =>
+  waitingByUrgency([
+    ...delegatedInRooms(state),
+    ...state.workspaces.flatMap((workspace) => conversationsIn(state, workspace.id)),
+    ...(state.broughtShownInRooms ? broughtWaitingOnYou(state) : []),
+  ]);
 
 /** A workspace's conversations put away until a reminder, the soonest back first: its Later group. */
 export const putAwayIn = (state: Pick<NavigationState, "conversations">, workspaceId: string): Conversation[] =>

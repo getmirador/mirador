@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type FrameLocator, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, createProfile, sendMessage, signIn, untilFramePainted } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, canvasMoreMenu, createProfile, openCanvasMore, sendMessage, signIn, untilFramePainted, untilPagePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -56,12 +56,18 @@ const batchList = (page: Page, count: number) => page.getByRole("dialog", { name
 const userMessages = (page: Page) => page.locator(".timeline:visible .message.user");
 const recordedPrompts = () => readFileSync(promptsFile(), "utf8");
 
+/** Presses a button of a box that lies over the shown page: right after the box draws, a click there still goes to the page. */
+async function pressOverPage(page: Page, button: Locator, press: "click" | "tap" = "click") {
+  await expect(button).toBeVisible();
+  await untilPagePainted(page);
+  await button[press]();
+}
+
 /** Keeps this comment on the waiting list instead of sending it, and stays in point mode for the next part. */
 async function collect(page: Page, words: string) {
   const box = wordsBox(page);
   await box.getByRole("textbox").fill(words);
-  await untilFramePainted(page, page.locator(".canvas-panel:visible .canvas-frame.show iframe"));
-  await box.getByRole("button", { name: "Add comment" }).click();
+  await pressOverPage(page, box.getByRole("button", { name: "Add comment" }));
   await expect(box).toBeHidden();
 }
 
@@ -222,7 +228,7 @@ test("the user selects text or points at an element on a page the agent showed, 
     await expect(pointToggle(page)).toHaveAttribute("aria-pressed", "false");
     await expect(wordsBox(page)).toContainText("Ask the agent about the element button#save");
     await wordsBox(page).getByRole("textbox").fill("Make it green");
-    await wordsBox(page).getByRole("button", { name: "Change" }).click();
+    await pressOverPage(page, wordsBox(page).getByRole("button", { name: "Change" }));
     await expect(sentNote(page)).toHaveText("Asked the agent to change the element button#save. The new page comes on the canvas.");
     await expect.poll(recordedPrompts).toContain(
       [
@@ -256,7 +262,7 @@ test("the user selects text or points at an element on a page the agent showed, 
     await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
     expect(await greenShare(picture)).toBeGreaterThan(0.9);
     await wordsBox(page).getByRole("textbox").fill("Why is it all green?");
-    await wordsBox(page).getByRole("button", { name: "Ask" }).click();
+    await pressOverPage(page, wordsBox(page).getByRole("button", { name: "Ask" }));
     await expect(sentNote(page)).toHaveText("Asked about the marked area. The answer comes in the chat.");
     await expect.poll(recordedPrompts).toContain('About the area of the canvas page "Workspace layout options" in the attached picture. It is in `canvas#scene`:');
     await expect.poll(recordedPrompts).toContain("Why is it all green?");
@@ -269,6 +275,10 @@ test("the user selects text or points at an element on a page the agent showed, 
   await test.step("Esc leaves point mode and Cancel sends nothing; the page's own clicks work again", async () => {
     await pointToggle(page).click();
     await expect(pointToggle(page)).toHaveAttribute("aria-pressed", "true");
+    await openCanvasMore(page);
+    await page.keyboard.press("Escape");
+    await expect(canvasMoreMenu(page)).toHaveCount(0);
+    await expect(pointToggle(page), "Esc closed only the menu").toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Escape");
     await expect(pointToggle(page)).toHaveAttribute("aria-pressed", "false");
     await shown.locator("#save").click();
@@ -278,7 +288,7 @@ test("the user selects text or points at an element on a page the agent showed, 
     await pointToggle(page).click();
     await shown.locator("td.pro").first().click();
     await expect(wordsBox(page)).toContainText("the element td.pro");
-    await wordsBox(page).getByRole("button", { name: "Cancel" }).click();
+    await pressOverPage(page, wordsBox(page).getByRole("button", { name: "Cancel" }));
     await expect(wordsBox(page)).toBeHidden();
     await shown.locator("#save").click();
     await expect(shown.locator("#clicks")).toHaveText("2");
@@ -317,7 +327,7 @@ test("the user selects text or points at an element on a page the agent showed, 
     await list.getByRole("textbox").fill("Keep the colour scheme as it is.");
     const messagesBefore = await userMessages(page).count();
     const upload = await holdPictureUploads(page);
-    await list.getByRole("button", { name: "Send 3 comments" }).click();
+    await pressOverPage(page, list.getByRole("button", { name: "Send 3 comments" }));
     await upload.started;
     for (const control of [list.getByRole("button", { name: "Edit" }).first(), list.getByRole("button", { name: "Remove" }).first(), list.getByRole("textbox"), list.getByRole("button", { name: "Discard all" })])
       await expect(control, "the comments being sent can't change until they have gone").toBeDisabled();
@@ -327,7 +337,7 @@ test("the user selects text or points at an element on a page the agent showed, 
     await shown.locator("#save").click();
     await wordsBox(page).getByRole("textbox").fill("One more");
     await expect(wordsBox(page).getByRole("button", { name: "Add comment" })).toBeDisabled();
-    await wordsBox(page).getByRole("button", { name: "Cancel" }).click();
+    await pressOverPage(page, wordsBox(page).getByRole("button", { name: "Cancel" }));
     upload.release();
     await expect(list).toBeHidden();
     await upload.stopHolding();
@@ -388,10 +398,10 @@ test("the user selects text or points at an element on a page the agent showed, 
     const list = batchList(page, 1);
     await expect(list.getByRole("listitem")).toContainText("Old words");
 
-    await list.getByRole("button", { name: "Edit" }).click();
+    await pressOverPage(page, list.getByRole("button", { name: "Edit" }));
     const edited = page.getByRole("dialog", { name: "Change your comment on “Split conversation panes”" });
     await edited.getByRole("textbox").fill("Why split panes at all?");
-    await edited.getByRole("button", { name: "Save" }).click();
+    await pressOverPage(page, edited.getByRole("button", { name: "Save" }));
     await expect(list.getByRole("listitem")).toContainText("Why split panes at all?");
 
     await page.locator(".canvas-header:visible .changes-toggle").click();
@@ -404,13 +414,13 @@ test("the user selects text or points at an element on a page the agent showed, 
     await collect(page, "Make it stand out");
     await stopPointing(page);
     await expect(waitingOutlines(shown)).toHaveText(["1", "2"]);
-    await batchList(page, 2).getByRole("listitem").first().getByRole("button", { name: "Remove" }).click();
+    await pressOverPage(page, batchList(page, 2).getByRole("listitem").first().getByRole("button", { name: "Remove" }));
     await expect(batchList(page, 1).getByRole("listitem")).toContainText("Make it stand out");
     await expect(waitingOutlines(shown), "the comment left is numbered again, and the one taken out is no longer marked").toHaveText(["1"]);
     await expectOutlineOn(waitingOutlines(shown).first(), shown.locator("#save"));
 
     const promptsBefore = recordedPrompts();
-    await batchList(page, 1).getByRole("button", { name: "Discard all" }).click();
+    await pressOverPage(page, batchList(page, 1).getByRole("button", { name: "Discard all" }));
     await expect(batchToggle(page)).toHaveCount(0);
     await expect(waitingOutlines(shown)).toHaveCount(0);
     expect(recordedPrompts()).toBe(promptsBefore);
@@ -429,14 +439,14 @@ test("the user selects text or points at an element on a page the agent showed, 
       await shownOnTablet.locator("#splits").evaluate((cell) => getSelection()!.selectAllChildren(cell));
       await shownOnTablet.getByRole("button", { name: "Ask about this" }).tap();
       await expect(wordsBox(tablet)).toContainText("Ask the agent about “Split conversation panes”");
-      await wordsBox(tablet).getByRole("button", { name: "Cancel" }).tap();
+      await pressOverPage(tablet, wordsBox(tablet).getByRole("button", { name: "Cancel" }), "tap");
       await shownOnTablet.locator("#splits").evaluate(() => getSelection()!.removeAllRanges());
       await pointToggle(tablet).tap();
       const save = (await shownOnTablet.locator("#save").boundingBox())!;
       await tablet.touchscreen.tap(save.x + save.width / 2, save.y + save.height / 2);
       await expect(wordsBox(tablet)).toContainText("Ask the agent about the element button#save");
       await expect(shownOnTablet.locator("#clicks")).toHaveText("0");
-      await wordsBox(tablet).getByRole("button", { name: "Cancel" }).tap();
+      await pressOverPage(tablet, wordsBox(tablet).getByRole("button", { name: "Cancel" }), "tap");
 
       await pointToggle(tablet).tap();
       const scene = (await shownOnTablet.locator("#scene").boundingBox())!;
@@ -508,7 +518,7 @@ test("the user selects text or points at an element on a page the agent showed, 
     await expect(layoutsList.getByRole("textbox")).toHaveValue("Overall note for layouts");
 
     // Sending Page A's comments clears only Page A; stepping forward with › still holds Page B's comment and outline.
-    await layoutsList.getByRole("button", { name: "Send 2 comments" }).click();
+    await pressOverPage(page, layoutsList.getByRole("button", { name: "Send 2 comments" }));
     await expect(layoutsList).toBeHidden();
     await expect(batchToggle(page)).toHaveCount(0);
     await expect(waitingOutlines(shown)).toHaveCount(0);
@@ -522,7 +532,7 @@ test("the user selects text or points at an element on a page the agent showed, 
     await expect(waitingOutlines(shown)).toHaveText(["1"]);
     await batchToggle(page).click();
     await expect(batchList(page, 1).getByRole("listitem")).toContainText("Make Buy clearer");
-    await batchList(page, 1).getByRole("button", { name: "Discard all" }).click();
+    await pressOverPage(page, batchList(page, 1).getByRole("button", { name: "Discard all" }));
     await expect(batchToggle(page)).toHaveCount(0);
   });
 });

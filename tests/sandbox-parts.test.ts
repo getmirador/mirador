@@ -14,6 +14,7 @@ import { ownBaseIn as podmansOwnBaseIn, PODMAN_READS } from "../host/sandbox/pod
 import { guardPlanOf, sandboxRefusalOf, type MiradorPlaces, type ProtectedParts } from "../host/sandbox/guarded-workspace.ts";
 import { fullImageName, imageSandboxRunsOn, isImageName, keepingSetByItselfOf, modelKeyVariableOf, narrowsSandbox, NO_REACH, NO_SANDBOX, reachesMoreThan, reachWhileOn, SANDBOX_NETWORKS, sandboxSettingIn, sameSandbox, sharesKernel, signInElsewhere, type SandboxNetwork, type SandboxSetting } from "../shared/sandbox.ts";
 import { RUNS_SANDBOXES } from "./sandbox-computer.ts";
+import { until } from "./until.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "sandbox-parts-")));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -265,7 +266,7 @@ test("buildProgress strips terminal escapes, keeps the latest step with a rollin
   tracker.onLine("#5 0.10 resolving metadata");
   tracker.onLine("#5 0.20 downloading layer");
   expect(seen).toHaveLength(1);
-  await Bun.sleep(50);
+  await until(() => seen.length >= 2);
   expect(seen).toHaveLength(2);
   expect(seen[1]).toEqual({
     step: { at: 1, of: 2 },

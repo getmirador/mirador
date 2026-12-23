@@ -1,8 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { addWorkspace, callCanvasTool, choiceFromTheProfile, chooseForThisConversation, chooseFromTheProfile, conversationPluginSettings, conversationSettings, createProfile, openPluginRow, openProfileTab, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
+import { chat as spanish } from "../web/i18n/es/chat.ts";
 
 const host = new TestHost({ fakePrograms: true });
 const promptsFile = join(host.root, "prompts");
@@ -62,6 +63,11 @@ function writeRolesPlugin(folder: string) {
 };
 `,
   );
+}
+
+async function closeConversationSettings(page: Page) {
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "This conversation's settings" })).toHaveCount(0);
 }
 
 test.beforeAll(async () => {
@@ -177,5 +183,71 @@ test("grouped profile settings support all-profiles, effort choices, progressive
     await expect(back).toBeVisible();
     await back.click();
     await expect(settings.locator(".conversation-settings-main")).toBeVisible();
+  });
+
+  await test.step("Save as default makes the conversation's choices the profile's own, which it then follows again", async () => {
+    await closeConversationSettings(page);
+    await page.setViewportSize({ width: 1200, height: 850 });
+    const panel = await conversationPluginSettings(page, "Roles");
+    const saveAsDefault = panel.getByRole("button", { name: "Save as default" });
+    const resetToProfile = panel.getByRole("button", { name: "Reset to profile" });
+    const effort = panel.getByLabel("Scout · Effort", { exact: true });
+    const follows = panel.locator(".conversation-plugin-follows");
+    const overriddenBadge = page.locator('.conversation-plugin-row[data-plugin="roles"] .conversation-plugin-override-badge');
+    await expect(follows).toHaveText("Follows Main");
+    await expect(saveAsDefault).toHaveCount(0);
+
+    await chooseForThisConversation(effort, "Low");
+    await expect(follows).toHaveText("Follows Main · 1 overridden");
+    await saveAsDefault.click();
+    await expect(follows).toHaveText("Follows Main");
+    await expect(overriddenBadge).toHaveCount(0);
+    await expect(resetToProfile).toHaveCount(0);
+    await expect(saveAsDefault).toHaveCount(0);
+    await expect(choiceFromTheProfile(effort)).toHaveText("Low");
+
+    await closeConversationSettings(page);
+    await startConversation(page);
+    await conversationPluginSettings(page, "Roles");
+    await expect(follows).toHaveText("Follows Main");
+    await expect(choiceFromTheProfile(effort)).toHaveText("Low");
+    await expect(overriddenBadge).toHaveCount(0);
+  });
+
+  await test.step("saving a profile chosen for one conversation leaves the profile no model of the profile it had before", async () => {
+    const panel = await conversationPluginSettings(page, "Roles");
+    const roleProfile = panel.getByLabel("Scout · Profile", { exact: true });
+    const roleModel = panel.getByLabel("Scout · Model", { exact: true });
+    await expect(choiceFromTheProfile(roleModel)).toHaveText("Opus");
+
+    await chooseForThisConversation(roleProfile, "AdvisorBot");
+    await panel.getByRole("button", { name: "Save as default" }).click();
+    await expect(panel.locator(".conversation-plugin-follows")).toHaveText("Follows Main");
+    await expect(choiceFromTheProfile(roleProfile)).toHaveText("AdvisorBot");
+    await expect(choiceFromTheProfile(roleModel)).toHaveText("Agent's default");
+    await expect(choiceFromTheProfile(panel.getByLabel("Scout · Effort", { exact: true }))).toHaveText("Agent's default");
+  });
+
+  await test.step("the longest labels keep the plugin's title whole and both buttons inside the panel at every width", async () => {
+    for (const width of [1200, 750, 640, 340]) {
+      await closeConversationSettings(page);
+      await page.setViewportSize({ width, height: 800 });
+      const panel = await conversationPluginSettings(page, "Roles");
+      if (width === 1200) await chooseForThisConversation(panel.getByLabel("Scout · Effort", { exact: true }), "High");
+      await expect(panel.getByRole("button", { name: "Save as default" })).toBeVisible();
+      const layout = await panel.evaluate((element, labels) => {
+        const title = element.querySelector("h4")!;
+        const texts = [title, ...element.querySelectorAll(".conversation-plugin-panel-actions button")];
+        texts.forEach((text, index) => (text.firstChild!.nodeValue = labels[index]!));
+        const boxes = [title, element.querySelector(".conversation-plugin-follows")!, ...texts.slice(1)].map((text) => text.getBoundingClientRect());
+        const panelBox = element.getBoundingClientRect();
+        return {
+          titleCut: title.scrollWidth > title.clientWidth,
+          outside: boxes.filter(({ left, right }) => left < panelBox.left || right > panelBox.right).length,
+          overlapping: boxes.filter((one, index) => boxes.slice(index + 1).some((other) => one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom)).length,
+        };
+      }, ["Spectra Council", spanish.header.resetToProfile, spanish.header.saveAsDefault]);
+      expect(layout, `at ${width}px`).toEqual({ titleCut: false, outside: 0, overlapping: 0 });
+    }
   });
 });

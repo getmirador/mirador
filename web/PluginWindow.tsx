@@ -11,7 +11,7 @@ import { DESKTOP_NONCE_EVENT } from "../shared/desktop-menu.ts";
 import { HostBanner, useConnectionStatus } from "./App.tsx";
 import { CanvasFrame, CanvasShown } from "./Canvas.tsx";
 import { connection, type ConnectionStatus } from "./connection.ts";
-import { desktopNonce, inDesktopApp, sendToDesktopApp } from "./desktop-bridge.ts";
+import { desktopNonce, inDesktopApp, sendToDesktopApp, canStartNativeFileDrag, startNativeFileDrag } from "./desktop-bridge.ts";
 import { JoinMachine } from "./Devices.tsx";
 import { HintLayer, showFramedHint } from "./Hint.tsx";
 import { t } from "./i18n/index.ts";
@@ -64,7 +64,8 @@ export function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plu
   latest.current = state;
   const shownTheme = useShownTheme();
   const [fontScale] = useFontScale();
-  const page = useMemo(() => pluginWindowPage(viewUrl, plugin), [viewUrl, plugin]);
+  const dragsFiles = canStartNativeFileDrag();
+  const page = useMemo(() => pluginWindowPage(viewUrl, plugin, { dragsFiles }), [viewUrl, plugin, dragsFiles]);
   const post = (message: unknown) => frame.current?.contentWindow?.postMessage(message, "*");
   const postState = () => post(pluginWindowStateMessage(latest.current));
   const postTheme = () => {
@@ -94,6 +95,10 @@ export function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plu
         if (typeof message.path !== "string") throw new Error("The folder path is empty.");
         return openWorkspaceFromPlugin(message.path);
       });
+    }
+    if (message.kind === "item-start-file-drag" && dragsFiles && Array.isArray(message.paths)) {
+      startNativeFileDrag(message.paths);
+      return;
     }
     if (message.kind === "item-hint" && typeof message.text === "string" && frame.current) {
       const anchor = onPage(frame.current, message.anchor);

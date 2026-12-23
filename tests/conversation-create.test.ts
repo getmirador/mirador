@@ -9,6 +9,7 @@ import { SystemNotifications } from "../host/system-notifications.ts";
 import { Store } from "../host/store.ts";
 import type { HarnessId } from "../shared/model.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
+import { until } from "./until.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "conversation-create-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -51,6 +52,7 @@ test("when worktree or session open fails, initial prompt is not run and status 
   (conversations as any).worktrees = { isMade: async () => false, make: () => Promise.reject(new Error("Setup failed")) };
   const worktree = { id: "wt1", root: join(scratch, "wt1"), folder: join(scratch, "wt1"), branch: "mirador/wt1" };
   const created = conversations.create("w1", undefined, "Initial prompt", undefined, {}, worktree);
+  await until(() => conversations.get(created.id).status === "error");
   await Bun.sleep(10);
   expect((conversations as any).runtime(created.id).turn).toBeUndefined();
   expect(conversations.get(created.id).status).toBe("error");
@@ -218,7 +220,7 @@ test("removing a worktree forgets its app state and tells the apps that keep its
   const { store, conversations, forgotten } = hostWithAWorktreeConversation(0);
 
   conversations.delete("c2");
-  await Bun.sleep(10);
+  await until(() => forgotten.length >= 1);
 
   expect(forgotten).toEqual(["wt1"]);
   expect(store.listOpenApps()).toEqual([]);

@@ -23,7 +23,9 @@ run_in_container \
     bun install --frozen-lockfile >/dev/null
     failed=()
     echo "== $(uname -sm): type check"; bun run typecheck || failed+=(typecheck)
-    echo "== unit tests"; bun run test || failed+=(unit)
+    # One worker per core would, on a machine of many, use up the 128 inotify instances Linux gives a user.
+    workers=$(nproc); (( workers > 4 )) && workers=4
+    echo "== unit tests"; bun run test --parallel="$workers" || failed+=(unit)
     echo "== browser tests"; bunx playwright test --reporter=line "$@" || failed+=(e2e)
     cp -r test-results/. /results/ 2>/dev/null || true
     if [[ " ${failed[*]-} " == *" e2e "* ]]; then cp -r host-logs /results/ 2>/dev/null || true; fi

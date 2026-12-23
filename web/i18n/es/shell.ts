@@ -8,6 +8,11 @@ export const shell: Messages["shell"] = {
   close: "Cerrar",
   confirmLabel: (label) => `Confirmar: ${label}`,
   pageBroke: { title: "Algo salió mal en esta página", detail: "El error está en el registro del host.", reload: "Recargar" },
+  home: {
+    atWork: "En curso",
+    recent: "Recientes",
+    nothingWaits: "Nada te está esperando.",
+  },
   sidebar: {
     hideSidebar: "Ocultar la barra lateral",
     showSidebar: "Mostrar la barra lateral",
@@ -295,6 +300,9 @@ export const shell: Messages["shell"] = {
     placeholder: "Ve a una conversación o escribe una acción (nueva, continuar, perfiles, lienzo)…",
     results: "Resultados",
     nothingMatches: "No hay coincidencias.",
+    recent: "Recientes",
+    actions: "Acciones",
+    startedByAgents: "Tareas iniciadas por agentes",
     moveToGroup: (workspace, group) => `Mover ${workspace} al grupo ${group}`,
     takeOutOfGroup: (workspace, group) => `Sacar ${workspace} del grupo ${group}`,
     moveGroupToGroup: (group, into) => `Mover el grupo ${group} al grupo ${into}`,
@@ -344,6 +352,16 @@ export const shell: Messages["shell"] = {
     title: "Atajos de teclado",
     workInCanvas: "También funcionan mientras una página del lienzo tiene el foco, excepto los que crean cosas.",
     chromeKeeps: "En Chrome, ⌘T, ⌘W, ⌘⇧[ ⌘⇧] y ⌥⌘← ⌥⌘→ siguen siendo de Chrome.",
+    filter: "Filtrar atajos",
+    noMatch: (query) => `Ningún atajo coincide con «${query}».`,
+    customize: "Personalizar en Configuración",
+    groups: {
+      gettingAround: "Navegación",
+      conversation: "En una conversación",
+      messageBox: "En el cuadro de mensaje",
+      window: "Ventana y aplicación",
+      terminal: "En una terminal",
+    },
     help: {
       palette: "Paleta: ir a una conversación, iniciar una, abrir un diálogo (en una terminal, en cambio, la limpia)",
       conversations: "Conversación anterior / siguiente",

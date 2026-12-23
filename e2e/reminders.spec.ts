@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { addWorkspace, chooseInSettings, createProfile, openSettings, primaryModifier, sendMessage, signIn } from "./helpers.ts";
+import { addWorkspace, chooseFromConversationMore, chooseInSettings, createProfile, openSettings, primaryModifier, sendMessage, signIn } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -77,7 +77,7 @@ test("a conversation can be put away or kept with a reminder, and comes back at 
   });
 
   await test.step("a reminder kept in the list shows as a chip and a banner with its note, until removed", async () => {
-    await page.locator(".chat-header:visible .remind-conversation").click();
+    await chooseFromConversationMore(page, "Remind me later");
     await picker.getByLabel("When").fill("in 2 hours check CI");
     await expect(picker.locator(".reminder-preview")).toContainText("→");
     await picker.getByRole("radio", { name: "Keep in list" }).click();
@@ -86,14 +86,16 @@ test("a conversation can be put away or kept with a reminder, and comes back at 
     await expect(row(third).locator(".reminder-chip")).toContainText("⏰");
     await expect(banner).toContainText("Reminder for");
     await expect(banner).toContainText("“check CI”");
+    await expect(page.locator(".chat-header:visible .remind-conversation"), "a reminder that is set shows in the bar").toBeVisible();
     await banner.getByRole("button", { name: "Remove reminder" }).click();
     await expect(row(third).locator(".reminder-chip")).toHaveCount(0);
     await expect(banner).toHaveCount(0);
+    await expect(page.locator(".chat-header:visible .remind-conversation")).toHaveCount(0);
   });
 
   await test.step("a day and time picked on the calendar set the reminder, taking over the typed one, and the picker grows with the text size", async () => {
     const openCalendarFromTheKeyboard = async () => {
-      await page.locator(".chat-header:visible .remind-conversation").click();
+      await chooseFromConversationMore(page, "Remind me later");
       const options = await picker.getByRole("option").count();
       for (let press = 0; press < options; press++) await page.keyboard.press("ArrowDown");
       await expect(picker.getByRole("option", { name: "Pick a date and time…" })).toHaveAttribute("aria-selected", "true");
@@ -107,7 +109,7 @@ test("a conversation can be put away or kept with a reminder, and comes back at 
     const widthAtFullSize = (await picker.boundingBox())!.width;
     await page.keyboard.press("Escape");
     await chooseInSettings(page, "Text size", "200%");
-    await page.locator(".chat-header:visible .remind-conversation").click();
+    await chooseFromConversationMore(page, "Remind me later");
     await picker.getByLabel("When").fill("3h check CI");
     await picker.getByRole("option", { name: "Pick a date and time…" }).click();
     await expect(picker.getByLabel("When")).toHaveValue("");
@@ -230,13 +232,13 @@ test("a conversation can be put away or kept with a reminder, and comes back at 
   });
 
   await test.step("a reminder whose time went by before it came back opens the calendar on today, ready for the arrow keys", async () => {
-    await page.locator(".chat-header:visible .remind-conversation").click();
+    await chooseFromConversationMore(page, "Remind me later");
     await picker.getByRole("radio", { name: "Keep in list" }).click();
     await picker.getByRole("option", { name: /Tomorrow morning/ }).click();
     await expect(banner).toContainText("Reminder for");
     const twoDaysOn = new Date(Date.now() + 2 * DAY_MS);
     await page.clock.setFixedTime(twoDaysOn);
-    await page.locator(".chat-header:visible .remind-conversation").click();
+    await chooseFromConversationMore(page, "Remind me later");
     await picker.getByRole("option", { name: "Pick a date and time…" }).click();
     await expect(picker.locator(".reminder-preview")).toHaveText("That time has passed. Pick a later one.");
     await expect(calendar.getByRole("button", { name: dayName(twoDaysOn) })).toBeFocused();

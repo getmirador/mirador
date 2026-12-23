@@ -24,6 +24,8 @@ export const chat: Messages["chat"] = {
     inTerminal: (activity) => `en una terminal · ${activity}`,
     find: "Buscar",
     fork: "Fork",
+    more: "Más",
+    moreMenu: "Más opciones de la barra de la conversación",
     forkedFrom: "Fork de",
     showCanvas: "Mostrar lienzo",
     hideCanvas: "Ocultar lienzo",
@@ -37,6 +39,7 @@ export const chat: Messages["chat"] = {
     plugins: "Plugins",
     backToSettings: "Volver a la configuración",
     resetToProfile: "Restablecer al perfil",
+    saveAsDefault: "Guardar como predeterminado",
     overriddenCount: (count) => plural(count, "1 modificado", `${count} modificados`),
     closePluginSettings: "Cerrar configuración del plugin",
     pluginSettingsOf: (plugin) => `Configuración de ${plugin}`,
@@ -57,6 +60,8 @@ export const chat: Messages["chat"] = {
     stopped: "detenido",
     stop: "Detener",
     terminal: (id) => `(terminal ${id})`,
+    screenshot: "Captura de pantalla",
+    screenshotDeleted: "La captura de pantalla se borró al terminar el turno.",
   },
   commandDelivery: {
     sent: "Enviado al agente con tu mensaje",
@@ -170,6 +175,9 @@ export const chat: Messages["chat"] = {
     showEarlier: "Mostrar entradas anteriores",
     loadingEarlier: "Cargando entradas anteriores…",
     working: "Trabajando…",
+    step: (number, title) => `paso ${number}: ${title}`,
+    foldedTurn: (steps, duration, filesEdited) =>
+      [plural(steps, "1 paso", `${steps} pasos`), duration, filesEdited > 0 && plural(filesEdited, "1 archivo editado", `${filesEdited} archivos editados`)].filter(Boolean).join(" · "),
     jumpToLatest: "Ir a lo más reciente",
     openInTerminal: (activity) =>
       `Esta sesión también está abierta en Claude Code en una terminal (${activity} allí). Lo que pasa allí no aparece aquí, y un mensaje enviado desde aquí divide el historial de la sesión: continúa en la terminal, o ciérrala allí primero.`,

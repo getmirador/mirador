@@ -48,6 +48,12 @@ export function vibeMcpToolName(update: { _meta?: { [key: string]: unknown } | n
 export const mcpToolNameOf = (update: { _meta?: { [key: string]: unknown } | null; rawInput?: unknown; name?: unknown; title?: string | null }) =>
   claudeCodeMcpToolName(update) ?? codexMcpToolName(update) ?? antigravityMcpToolName(update) ?? vibeMcpToolName(update);
 
+/** opencode puts the title of the child session that made a call before the call's own title. */
+export function titleWithoutChildSession({ title, _meta }: { title?: string | null; _meta?: { [key: string]: unknown } | null }) {
+  const { title: childTitle } = (_meta?.["opencode/child-session"] ?? {}) as { title?: unknown };
+  return typeof childTitle === "string" && childTitle !== "" && title?.startsWith(`${childTitle}: `) ? title.slice(childTitle.length + 2) : title;
+}
+
 /** The one canvas tool through which agents run the plugin tools that are not in their tool list. */
 export const USE_TOOL_TOOL = "use_tool";
 

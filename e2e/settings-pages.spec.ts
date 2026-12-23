@@ -17,7 +17,7 @@ test("Settings shows one page at a time, chosen from the list on the left by cli
   const pages = settings.getByRole("tablist", { name: "Settings pages" });
   const tab = (name: string) => pages.getByRole("tab", { name });
 
-  await expect(pages.getByRole("tab")).toHaveText(["Appearance", "Conversations", "Transcript", "Templates", "Files and links", "Host", "Voice", "Terminal", "Canvas", "Layout", "Devices", "Notifications", "Export and import", "About"]);
+  await expect(pages.getByRole("tab")).toHaveText(["Appearance", "Conversations", "Transcript", "Templates", "Files and links", "Host", "Computer", "Voice", "Media", "Terminal", "Canvas", "Layout", "Shortcuts", "Devices", "Notifications", "Export and import", "About"]);
   await expect(tab("Appearance")).toHaveAttribute("aria-selected", "true");
   await expect(settings.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
 
@@ -99,11 +99,9 @@ test("each kind of setting has its page, and a badge beside a heading says where
     for (let index = 0; index < count; index++) {
       await pageTabs.nth(index).click();
       const sections = settings.getByRole("tabpanel").locator(".settings-section");
-      const sectionCount = await sections.count();
-      expect(sectionCount).toBeGreaterThan(0);
-      for (let section = 0; section < sectionCount; section++) {
-        await expect(sections.nth(section).locator(".settings-scope")).toHaveText(/^(This browser|Host)$/);
-      }
+      // Read all at once: a section can go while the page loads what it shows.
+      const badges = () => sections.evaluateAll((shown) => shown.map((section) => section.querySelector(".settings-scope")?.textContent ?? "no badge"));
+      await expect.poll(async () => [...new Set(await badges())].sort().join(", ")).toMatch(/^(Host|This browser|Host, This browser)$/);
     }
   });
 });

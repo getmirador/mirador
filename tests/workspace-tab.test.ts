@@ -8,6 +8,7 @@ import type { ServerMessage } from "../shared/protocol.ts";
 import { initialStateFor, reducer } from "../web/state.ts";
 import tally from "./fixtures/workspace-tab-plugins/tally/host.ts";
 import { canvasPluginHost, storeWithConversation } from "./canvas-plugin-host.ts";
+import { until } from "./until.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures", "workspace-tab-plugins");
 const settled = () => new Promise((resolve) => setTimeout(resolve, 150));
@@ -34,6 +35,7 @@ describe("a plugin's workspace tab", () => {
     expect(await plugins.actInWorkspaceTab("tally", "w1", { kind: "count" })).toEqual({ counted: 1 });
     expect(await plugins.actInWorkspaceTab("tally", "w1", { kind: "count" })).toEqual({ counted: 2 });
     expect(await plugins.actInWorkspaceTab("tally", "w2", { kind: "count" })).toEqual({ counted: 1 });
+    await until(() => toPluginTabs.length >= 2);
     await settled();
     expect(toPluginTabs).toEqual([
       { type: "plugin-tab.state", plugin: "tally", workspaceId: "w1", seq: expect.any(Number), shown: true, state: { workspace: "p", count: 2, everywhere: 3 }, problem: null },

@@ -490,6 +490,14 @@ describe("a sandbox's VM holds only so many connections", () => {
     while (statusOf(await ask()) !== status) await Bun.sleep(20);
   }
 
+  async function untilTurnedAwayWithoutAWord(ask: () => Promise<string>, timeoutMs = 5000) {
+    const deadline = Date.now() + timeoutMs;
+    while ((await ask()) !== "") {
+      if (Date.now() > deadline) throw new Error("timed out waiting to be turned away without a word");
+      await Bun.sleep(20);
+    }
+  }
+
   test("to its model and to its canvas, idle ones and those refused a request counted: one more is told so, many more end without a word, and one is taken again once another ended", async () => {
     const [model, canvas] = [join(scratch, "model-counted.sock"), join(scratch, "canvas-counted.sock")];
     const sockets = [
@@ -505,7 +513,7 @@ describe("a sandbox's VM holds only so many connections", () => {
       expect(await ask()).toContain("too many connections at once");
 
       const waiting = await Promise.all(Array.from({ length: TURNED_AWAY }, () => held(path)));
-      await Bun.sleep(100);
+      await untilTurnedAwayWithoutAWord(ask);
       expect(await ask()).toBe("");
 
       [...waiting, idle[0]!].forEach((socket) => socket.destroy());

@@ -1,7 +1,7 @@
 import type { ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
-import { mcpToolNameOf } from "../../shared/tool-title.ts";
+import { mcpToolNameOf, titleWithoutChildSession } from "../../shared/tool-title.ts";
 import { CANVAS_SERVER_NAME } from "../acp/harnesses.ts";
-import { PRE_ALLOWED_CANVAS_TOOLS } from "./tool-names.ts";
+import { UNPROMPTED_CANVAS_TOOLS } from "./tool-names.ts";
 
 /**
  * A canvas tool's name as each agent titles its call: `mcp__canvas__ask` in Claude Code, `canvas_ask` in opencode,
@@ -18,14 +18,15 @@ const CANVAS_TOOL_TITLE = new RegExp(`^(?:mcp__${CANVAS_SERVER_NAME}__|mcp_${CAN
 export function canvasToolAskedFor(request: ToolCallUpdate, reports: ToolCallUpdate[]): string | null {
   const calls = [request, ...reports];
   const titledAsAnotherKind = calls.some(({ kind }) => kind && kind !== "other");
-  for (const call of calls) {
-    const mcpName = mcpToolNameOf(call);
-    const tool = CANVAS_TOOL_TITLE.exec(mcpName ?? (titledAsAnotherKind ? "" : (call.title ?? "")))?.[1];
-    if (tool) return tool;
-  }
-  return null;
+  return firstCanvasTool(calls, (call) => mcpToolNameOf(call) ?? (titledAsAnotherKind ? null : call.title));
 }
+
+/** The canvas tool a call names itself after, whatever kind it says it is: for what must not be missed, never for allowing it. */
+export const canvasToolTitled = (calls: ToolCallUpdate[]) => firstCanvasTool(calls, (call) => mcpToolNameOf(call) ?? titleWithoutChildSession(call));
+
+const firstCanvasTool = (calls: ToolCallUpdate[], nameOf: (call: ToolCallUpdate) => string | null | undefined): string | null =>
+  calls.map((call) => CANVAS_TOOL_TITLE.exec(nameOf(call) ?? "")?.[1]).find(Boolean) ?? null;
 
 /** Claude Code pre-allows these in the session's allowed tools; the other agents are asked, so the host answers for them. */
 export const isPreAllowedCanvasTool = (tool: string | null, pluginToolNames: string[]) =>
-  tool !== null && (PRE_ALLOWED_CANVAS_TOOLS.includes(tool) || pluginToolNames.includes(tool));
+  tool !== null && (UNPROMPTED_CANVAS_TOOLS.includes(tool) || pluginToolNames.includes(tool));

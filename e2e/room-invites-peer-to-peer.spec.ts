@@ -59,6 +59,8 @@ async function removeDoraFromGarden(page: Page) {
   const dialog = await openRoomSettings(page, "Garden");
   await dialog.getByRole("button", { name: "Remove Dora" }).click();
   await dialog.getByRole("button", { name: "Confirm: Remove Dora" }).click();
+  // A host stopped before it took Dora out would have them in the room still.
+  await expect(dialog.getByRole("button", { name: /Remove Dora$/ })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toBeHidden();
 }

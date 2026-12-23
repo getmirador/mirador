@@ -26,7 +26,9 @@ import {
   TEXT_CONTRAST_SCRIPT,
   pluginItemPage,
   pluginWindowPage,
+  roomTabPage,
   workspaceTabPage,
+  type AppViewBridge,
 } from "../shared/canvas-document.ts";
 
 const assetsOrigin = "http://127.0.0.1:4601";
@@ -473,22 +475,7 @@ describe("serveCanvasAssets", () => {
 });
 
 interface FrameWindow {
-  mirador: {
-    readFile(path: string): Promise<Blob>;
-    mediaUrl(path: string): Promise<string>;
-    listFiles(): Promise<unknown>;
-    onFiles(listener: () => void): () => void;
-    gitRefs(): Promise<unknown>;
-    readFileAt(ref: string, path: string): Promise<Blob | null>;
-    changedSince(ref: string): Promise<unknown>;
-    onGitChange(listener: () => void): () => void;
-    open(file: string): Promise<void>;
-    prompt(text: string, options?: { images?: Blob[] }): Promise<void>;
-    select(selection: string | null): void;
-    run(task: string): void;
-    stopTask(): void;
-    storage: Storage;
-  };
+  mirador: AppViewBridge;
   localStorage: Storage;
 }
 
@@ -816,6 +803,15 @@ test("a plugin's workspace tab and own window expose openWorkspace by default, w
   expect(tab).toContain('typeof path !== "string" || !path.trim()');
   expect(win).toContain('kind: "item-open-workspace"');
   expect(pluginItemPage("https://assets/view.js", "item-1")).not.toContain("openWorkspace");
+});
+
+test("a plugin's workspace tab and own window expose startFileDrag only when enabled, and never in canvas items or room tabs", () => {
+  expect(workspaceTabPage("https://assets/view.js", "tab-1")).not.toContain("startFileDrag");
+  expect(pluginWindowPage("https://assets/view.js", "window-1")).not.toContain("startFileDrag");
+  expect(workspaceTabPage("https://assets/view.js", "tab-1", { dragsFiles: true })).toContain('kind: "item-start-file-drag"');
+  expect(pluginWindowPage("https://assets/view.js", "window-1", { dragsFiles: true })).toContain('kind: "item-start-file-drag"');
+  expect(pluginItemPage("https://assets/view.js", "item-1")).not.toContain("startFileDrag");
+  expect(roomTabPage("https://assets/view.js", "room-tab-1")).not.toContain("startFileDrag");
 });
 
 test("mouse back and forward buttons let a canvas view take them first via preventDefault before stepping canvas pages", () => {

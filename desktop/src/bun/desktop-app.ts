@@ -509,6 +509,7 @@ export class DesktopApp {
     if (request?.type === "open-canvas-window") void this.canvasWindow.open(request.at);
     if (request?.type === "close-canvas-window") this.canvasWindow.close();
     if (request?.type === "canvas-sync") this.canvasWindow.runInPage(canvasSyncScript(request.message));
+    if (request?.type === "start-file-drag") this.window.startFileDrag(request.paths);
   }
 
   private async report(error: unknown) {

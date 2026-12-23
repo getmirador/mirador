@@ -1,6 +1,7 @@
-import { APP_MEDIA_PATH, APP_STORAGE_CHARACTERS, type AppStorageItems } from "./apps.ts";
+import { APP_MEDIA_PATH, APP_STORAGE_CHARACTERS, type AppDocumentState, type AppGitRefs, type AppStorageItems, type AppWorkspaceFiles } from "./apps.ts";
 import type { PluginItem } from "./canvas-plugins.ts";
 import { MAX_AREA_SIDE, MAX_BATCH_COMMENTS, MAX_MARKED_HTML, MAX_MARKED_TEXT, type WaitingMark } from "./page-marks.ts";
+import type { CanvasShortcutCancelList } from "./shortcuts.ts";
 import { viewportUnitsFromFrame, viewportUnitsInDeclarations } from "./viewport-units.ts";
 
 export const CANVAS_MESSAGE_SOURCE = "mirador-canvas";
@@ -90,6 +91,8 @@ export type CanvasFrameMessage =
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "item-open-room-message"; requestId: string; messageId: unknown }
   /** From a plugin's workspace tab or window: open (and add if needed) the folder as a Mirador workspace. Answered as "item-send" is. */
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "item-open-workspace"; requestId: string; path: unknown }
+  /** From a plugin's workspace tab or window in the desktop app: starts a native OS file drag for these local paths. */
+  | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "item-start-file-drag"; paths: unknown }
   /** A message the user wrote in the view for the agent, sent as the composer sends; answered as "item-send" is. */
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "item-prompt"; requestId: string; text: unknown }
   /** What the user marked on a page that takes marks, a PageMark as the page posted it, for the panel to ask the agent about. */
@@ -132,6 +135,11 @@ export function canvasThemeMessage(theme: CanvasTheme) {
 /** Tells a canvas page the text size Settings chose changed, as a factor: the page zooms by it, since agents write sizes in px. */
 export function canvasTextScaleMessage(scale: number) {
   return { source: CANVAS_MESSAGE_SOURCE, kind: "text-scale", scale };
+}
+
+/** Tells a canvas page which key combinations belong to find and zoom, so the browser leaves them to the panel. */
+export function canvasShortcutsMessage(shortcuts: CanvasShortcutCancelList) {
+  return { source: CANVAS_MESSAGE_SOURCE, kind: "shortcuts", shortcuts };
 }
 
 /** Turns point mode on or off on a page that takes marks: the page outlines what is under the pointer, and a click picks it instead of doing what the page does. */
@@ -415,6 +423,45 @@ function appBridge(frameId: string, storage: AppStorageItems) {
 })();`;
 }
 
+/**
+ * `window.mirador` in an app's view, as its bridge makes it. What it asks Mirador for rejects with the reason it can't be
+ * had, or when no answer comes in time.
+ */
+export interface AppViewBridge<Document = unknown> {
+  /** Hands the listener the open document's state, at once when it is known and again on every change; returns what stops it. */
+  onState(listener: (state: AppDocumentState<Document>) => void): () => void;
+  /** Hears that the workspace's files may have changed. Plugin API 6 brought it. */
+  onFiles(listener: () => void): () => void;
+  /** Hears that HEAD or the tags may have moved, once the view asked for its `gitRefs`. Plugin API 21 brought it. */
+  onGitChange(listener: () => void): () => void;
+  /** An operation the user made, for the plugin's `apply`; what comes of it arrives in the state. */
+  apply(operation: unknown): void;
+  /** Sends the agent of the conversation whose canvas shows the view a message; from plugin API 2 on, with up to four images, each a Blob of an image type. */
+  prompt(text: string, options?: { images?: Blob[] }): Promise<void>;
+  /** What the app keeps in the workspace, as localStorage does; `localStorage` in the view is this too. */
+  storage: Storage;
+  /** A file of the workspace, named from the document's folder; plugin API 6 brought those outside that folder, as "../notes.md". */
+  readFile(path: string): Promise<Blob>;
+  /** An address to stream a file from, named as for `readFile`, such as a video's. Plugin API 2 brought it. */
+  mediaUrl(path: string): Promise<string>;
+  /** Plugin API 6 brought it. */
+  listFiles(): Promise<AppWorkspaceFiles>;
+  /** Null outside a repository. Plugin API 21 brought it. */
+  gitRefs(): Promise<AppGitRefs | null>;
+  /** A file as it is at a git ref, named from the workspace; null when it isn't there. Plugin API 21 brought it. */
+  readFileAt(ref: string, path: string): Promise<Blob | null>;
+  /** The workspace's files that differ from a git ref. Plugin API 21 brought it. */
+  changedSince(ref: string): Promise<string[]>;
+  /** Opens the app on another file of the workspace, named from it. Plugin API 6 brought it. */
+  open(file: string): Promise<void>;
+  /** What the user has selected, in words for the agent, such as "shape s12"; null for nothing. Plugin API 33 brought it. */
+  select(selection: string | null): void;
+  /** Runs one of the plugin's tasks; its progress and end arrive in the state. Plugin API 2 brought it. */
+  run(task: string): void;
+  /** Stops the task that runs. Plugin API 2 brought it. */
+  stopTask(): void;
+}
+
 /** What a plugin item's view draws besides the item: how it is to look in Mirador, and what the user saw of it. */
 export interface PluginItemContext {
   /** When the agent last changed the item while the user had it in view; what the agent changed since is new to them. */
@@ -452,23 +499,23 @@ export interface PluginViewBridge<Data = unknown, State = unknown> {
   place: PluginViewPlace;
   /** In a room tab: true when the viewer can only read (collaborators and members) and cannot send actions; false for the owner and approvers. */
   readOnly?: boolean;
-  /** On the canvas: the item the view draws. Never called in the plugin's window. */
+  /** On the canvas: the item the view draws. Never called anywhere else. */
   onItem(listener: (item: PluginItem<Data>, context: PluginItemContext) => void): () => void;
   /** In the plugin's window or tab: what its `window.state`, `workspaceTab.state`, or `roomTab.state` returns. Never called on the canvas. */
   onState(listener: (state: State) => void): () => void;
   /** On the canvas, reaches the plugin's `action` with the item; in its window, `window.action`; in its tab, `workspaceTab.action`; in a room tab, `roomTab.action`. */
   send(action: unknown): Promise<unknown>;
-  /** To the agent of the conversation whose canvas shows the view; rejects in the plugin's window, which belongs to no conversation. */
+  /** To the agent of the conversation the view is beside; rejects in the plugin's window and in a room tab, which belong to no single conversation. */
   prompt(text: string): Promise<void>;
-  /** In the plugin's tab: starts a conversation in the workspace, on its default profile, working on `text` at once, and shows it. */
+  /** In the plugin's workspace tab: starts a conversation in the workspace, on its default profile, working on `text` at once, and shows it; rejects anywhere else. */
   startConversation(text: string): Promise<void>;
-  /** In the plugin's tab: adds `text` to what the user is writing in the conversation's composer, for them to finish and send. */
+  /** In the plugin's workspace tab: adds `text` to what the user is writing in the conversation's composer, for them to finish and send; rejects anywhere else. */
   addToComposer(text: string): Promise<void>;
   /** Opens an http(s) link in a new tab, or the system's browser in the desktop app. */
   openLink(url: string): void;
-  /** Does nothing in the plugin's window. */
+  /** Does nothing but on the canvas. */
   setFullscreen(on: boolean): void;
-  /** Only where files open: Mirador's canvas has it, the phone doesn't. */
+  /** Opens a file, by a path relative to the conversation's workspace or an absolute one. Only Mirador's canvas has it, where the viewer may open files; no tab or window has it, nor the phone. */
   openFile?(path: string): void;
   /**
    * Where conversations open: on the canvas, shows a conversation the plugin's tool or action started from the item's
@@ -483,6 +530,12 @@ export interface PluginViewBridge<Data = unknown, State = unknown> {
    * not yet in Mirador) and jumps to its latest conversation or starts a new one. Plugin API 34 brought it.
    */
   openWorkspace?(path: string): Promise<void>;
+  /**
+   * In a plugin's workspace tab or own window inside Mirador's desktop app on this computer: starts a native OS file
+   * drag for existing local paths so the user can drop them onto other apps or browser tabs (such as Google Drive or
+   * Finder). Absent in a browser tab or remote machine frame. Plugin API 44 brought it.
+   */
+  startFileDrag?(paths: readonly string[]): void;
 }
 
 /** The plugin's reply to an action the view sent. */
@@ -501,6 +554,7 @@ interface BridgeAbilities {
   opensConversations?: boolean;
   opensRoomMessages?: boolean;
   opensWorkspaces?: boolean;
+  dragsFiles?: boolean;
   readOnly?: boolean;
 }
 
@@ -516,7 +570,7 @@ interface BridgeAbilities {
  */
 function pluginItemBridge(
   frameId: string,
-  { opensFiles = false, opensConversations = false, opensRoomMessages = false, opensWorkspaces = false, readOnly = false }: BridgeAbilities,
+  { opensFiles = false, opensConversations = false, opensRoomMessages = false, opensWorkspaces = false, dragsFiles = false, readOnly = false }: BridgeAbilities,
   place: PluginViewPlace,
 ) {
   return `(() => {
@@ -647,6 +701,15 @@ function pluginItemBridge(
     },`
         : ""
     }
+    ${
+      dragsFiles
+        ? `startFileDrag(paths) {
+      if (!Array.isArray(paths)) return;
+      const clean = paths.filter((path) => typeof path === "string" && path.length > 0);
+      if (clean.length > 0) post({ kind: "item-start-file-drag", paths: clean });
+    },`
+        : ""
+    }
   });
   post({ kind: "item-ready" });
 })();`;
@@ -661,8 +724,12 @@ export function pluginItemPage(viewUrl: string, frameId: string, { inTab = false
 }
 
 /** The page of a plugin's workspace tab: its canvas view, with the bridge for a tab, which has no item and opens no files. */
-export function workspaceTabPage(viewUrl: string, frameId: string, { opensConversations = false, opensWorkspaces = true }: Pick<BridgeAbilities, "opensConversations" | "opensWorkspaces"> = {}) {
-  return [`<script>${pluginItemBridge(frameId, { opensConversations, opensWorkspaces }, "tab")}</script>`, `<script type="module" src="${escapeAttribute(viewUrl)}"></script>`].join("\n");
+export function workspaceTabPage(
+  viewUrl: string,
+  frameId: string,
+  { opensConversations = false, opensWorkspaces = true, dragsFiles = false }: Pick<BridgeAbilities, "opensConversations" | "opensWorkspaces" | "dragsFiles"> = {},
+) {
+  return [`<script>${pluginItemBridge(frameId, { opensConversations, opensWorkspaces, dragsFiles }, "tab")}</script>`, `<script type="module" src="${escapeAttribute(viewUrl)}"></script>`].join("\n");
 }
 
 /** The page of a plugin's room tab: its canvas view, with the bridge for a room tab, readOnly when the viewer can only look, and openRoomMessage to jump to a post. */
@@ -671,8 +738,12 @@ export function roomTabPage(viewUrl: string, frameId: string, { readOnly = false
 }
 
 /** The page of a plugin's own window: its canvas view, with the bridge for a window, which has no item and opens no files. */
-export function pluginWindowPage(viewUrl: string, frameId: string, { opensWorkspaces = true }: Pick<BridgeAbilities, "opensWorkspaces"> = {}) {
-  return [`<script>${pluginItemBridge(frameId, { opensWorkspaces }, "window")}</script>`, `<script type="module" src="${escapeAttribute(viewUrl)}"></script>`].join("\n");
+export function pluginWindowPage(
+  viewUrl: string,
+  frameId: string,
+  { opensWorkspaces = true, dragsFiles = false }: Pick<BridgeAbilities, "opensWorkspaces" | "dragsFiles"> = {},
+) {
+  return [`<script>${pluginItemBridge(frameId, { opensWorkspaces, dragsFiles }, "window")}</script>`, `<script type="module" src="${escapeAttribute(viewUrl)}"></script>`].join("\n");
 }
 
 /** The page of an app's view: the bridge first, then the view's code, which the canvas assets serve. */
@@ -1792,9 +1863,11 @@ ${BLANK_SIDES_SCRIPT}
     }
   };
 ${PAGE_FIND_SCRIPT}
+  let customShortcuts = null;
   addEventListener("message", (event) => {
     const data = event.data;
     if (event.source !== parent || !data || data.source !== ${JSON.stringify(CANVAS_MESSAGE_SOURCE)}) return;
+    if (data.kind === "shortcuts" && data.shortcuts) customShortcuts = data.shortcuts;
     if (data.kind === "theme") {
       showIn(data.theme);
       checkText();
@@ -2053,9 +2126,23 @@ ${HIDDEN_ERROR_SCRIPT}
     const { key, code, metaKey, ctrlKey, altKey, shiftKey, repeat } = event;
     post({ kind: "key", key, code, metaKey, ctrlKey, altKey, shiftKey, repeat, typing });
   };
-  const withModifier = (event) => event.metaKey || event.ctrlKey || event.altKey;
-  const findKeys = (event) => (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === "KeyF";
-  const zoomKeys = (event) => (event.metaKey || event.ctrlKey) && !event.altKey && (["Equal", "NumpadAdd"].includes(event.code) || (!event.shiftKey && ["Minus", "NumpadSubtract", "Digit0", "Numpad0"].includes(event.code)));
+  const withModifier = (event) => event.metaKey || event.ctrlKey || event.altKey || /^F([1-9]|1[0-2])$/.test(event.code);
+  const matchesCancel = (event, list) =>
+    Array.isArray(list) &&
+    list.some(
+      (binding) =>
+        event.code === binding.code &&
+        event.metaKey === Boolean(binding.meta) &&
+        event.ctrlKey === Boolean(binding.ctrl) &&
+        event.altKey === Boolean(binding.alt) &&
+        (binding.allowShift || event.shiftKey === Boolean(binding.shift)),
+    );
+  const findKeys = (event) =>
+    customShortcuts ? matchesCancel(event, customShortcuts.find) : (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === "KeyF";
+  const zoomKeys = (event) =>
+    customShortcuts
+      ? matchesCancel(event, customShortcuts.zoom)
+      : (event.metaKey || event.ctrlKey) && !event.altKey && (["Equal", "NumpadAdd"].includes(event.code) || (!event.shiftKey && ["Minus", "NumpadSubtract", "Digit0", "Numpad0"].includes(event.code)));
   addEventListener("keydown", (event) => {
     if (!event.isTrusted || !withModifier(event)) return;
     ${findsOnPage ? CANCEL_BROWSER_FIND : ""}

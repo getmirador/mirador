@@ -14,7 +14,7 @@ import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { takeProgramRequest, useProgramRequest, type ProgramRequest } from "./program-request.ts";
 import { takeTerminalPaneRequest, useTerminalPaneRequest, type TerminalPaneRequest } from "./terminal-pane-request.ts";
-import { shortcutKeys, terminalShortcutKeys } from "./shortcuts.ts";
+import { terminalShortcutKeys, useShortcutKeys } from "./shortcuts.ts";
 import { Splitter } from "./Splitter.tsx";
 import { HIGHLIGHT_LIMIT } from "./terminal-find.ts";
 import { TerminalFind } from "./TerminalFind.tsx";
@@ -495,6 +495,7 @@ export function TerminalPane({ conversationId, workspace, status, shells = UNKNO
   const activeTab = tabs?.find(({ id }) => id === activeTabId) ?? tabs?.[0];
   const terminalIds = activeTab?.terminals.map(({ id }) => id) ?? [];
   const keys = terminalShortcutKeys();
+  const shortcuts = useShortcutKeys();
 
   const lastFocusedIn = (tab: TerminalTab) => {
     const remembered = [focusAfterClose.current, focusedIn.current.get(tab.id)];
@@ -680,7 +681,7 @@ export function TerminalPane({ conversationId, workspace, status, shells = UNKNO
           ⊟
         </button>
         <FullscreenToggle pane="terminals" />
-        <button type="button" className="link" data-hint={hints.terminalHide} data-shortcut={shortcutKeys().toggleTerminal} onClick={onHide}>
+        <button type="button" className="link" data-hint={hints.terminalHide} data-shortcut={shortcuts.toggleTerminal || undefined} onClick={onHide}>
           {words.hide}
         </button>
       </header>

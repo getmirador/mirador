@@ -379,6 +379,7 @@ export function MediaCanvasView({
 
         {gen.state === "ready" && gen.kind === "video" && (
           <video
+            key={gen.id}
             ref={videoRef}
             className="media-canvas-video"
             controls
@@ -388,7 +389,9 @@ export function MediaCanvasView({
           />
         )}
 
-        {gen.state === "ready" && gen.kind === "audio" && <audio className="media-canvas-audio" controls preload="metadata" src={mediaUrl} />}
+        {gen.state === "ready" && gen.kind === "audio" && (
+          <audio key={gen.id} className="media-canvas-audio" controls preload="metadata" src={mediaUrl} />
+        )}
 
         {gen.state === "ready" && gen.kind === "shape" && (
           <Media3DViewer

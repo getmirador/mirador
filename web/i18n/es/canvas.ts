@@ -57,6 +57,8 @@ export const canvas: Messages["canvas"] = {
     questionsWaiting: (count) => `${count} ${plural(count, "pregunta", "preguntas")} en espera`,
     more: "Más",
     moreMenu: "Más opciones de la barra del lienzo",
+    otherTabs: (count: number) => plural(count, "1 pestaña más", `${count} pestañas más`),
+    otherTabsMenu: "Otras pestañas",
     hide: "Ocultar",
     dock: "Devolver",
     moveToWindow: "Mover el lienzo a su propia ventana",

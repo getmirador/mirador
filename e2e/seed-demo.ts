@@ -6,6 +6,8 @@ export interface DemoConversation {
   /** When its first event happened; the rest follow a minute apart. */
   minutesAgo: number;
   unseenTurnEnd?: "finished" | "error";
+  /** The conversation whose plugin tool started it, as a delegated task's is. */
+  startedBy?: { conversationId: string; plugin: string };
   events: unknown[];
 }
 
@@ -29,6 +31,7 @@ const demo = JSON.parse(demoJson!) as Demo;
 const insertEvent = db.prepare("INSERT INTO events (conversation_id, seq, at, event) VALUES (?, ?, ?, ?)");
 const lastSeq = db.prepare("SELECT max(seq) AS seq FROM events WHERE conversation_id = ?");
 const nameConversation = db.prepare("UPDATE conversations SET title = ?, title_set_by_user = 1, unseen_turn_end = ? WHERE id = ?");
+const recordStartedBy = db.prepare("UPDATE conversations SET started_by = ?, started_by_plugin = ? WHERE id = ?");
 const forgetAgentSession = db.prepare("UPDATE conversations SET acp_session_id = NULL WHERE id = ?");
 const colorWorkspace = db.prepare("UPDATE workspaces SET color = ? WHERE path = ?");
 const insertGroup = db.prepare("INSERT INTO workspace_groups (id, name, position, created_at) VALUES (?, ?, ?, ?)");
@@ -44,8 +47,9 @@ db.transaction(() => {
     insertGroup.run(groupId, entry.group, position++, Date.now());
     entry.workspaces.forEach((path) => placeWorkspace.run(position++, groupId, path));
   });
-  demo.conversations.forEach(({ id, title, minutesAgo, unseenTurnEnd, events }) => {
+  demo.conversations.forEach(({ id, title, minutesAgo, unseenTurnEnd, startedBy, events }) => {
     nameConversation.run(title, unseenTurnEnd ?? null, id);
+    if (startedBy) recordStartedBy.run(startedBy.conversationId, startedBy.plugin, id);
     const { seq } = lastSeq.get(id) as { seq: number | null };
     const start = Date.now() - minutesAgo * minute;
     events.forEach((event, index) => insertEvent.run(id, (seq ?? 0) + index + 1, start + index * minute, JSON.stringify(event)));

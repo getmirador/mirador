@@ -42,6 +42,7 @@ import { LinkNode } from "@lexical/link";
 import { $endOffset, $readBox, $selectOffsets, $startOffset, $writeBox, offsetOf, type WrittenBox } from "./box-markdown.ts";
 import { closesPairAt } from "../shared/slack-markdown.ts";
 import { $formatSelection, FormatBar } from "./FormatBar.tsx";
+import { formatActionFor, isActionCustomized, isRecordingShortcut } from "./shortcuts.ts";
 import { useFormatBar } from "./message-box.ts";
 
 /** What the composer reads off its box beyond a textarea's own: whether Enter, there, adds a line instead of sending, and whether the caret is at its start or end. */
@@ -56,12 +57,6 @@ export const enterSends = (event: KeyboardEvent<HTMLTextAreaElement>) =>
   event.metaKey || event.ctrlKey || !(event.currentTarget as Partial<FormattedBoxExtras>).enterAddsLine?.();
 
 const WRITTEN_FORMATS = new Set<TextFormatType>(["bold", "italic", "strikethrough", "code"]);
-const FORMAT_KEYS: { code: string; shift: boolean; format: TextFormatType }[] = [
-  { code: "KeyB", shift: false, format: "bold" },
-  { code: "KeyI", shift: false, format: "italic" },
-  { code: "KeyX", shift: true, format: "strikethrough" },
-  { code: "KeyE", shift: false, format: "code" },
-];
 const BLOCK_STARTS: { typed: RegExp; block: () => ElementNode }[] = [
   { typed: /^> $/, block: $createQuoteNode },
   { typed: /^- $/, block: () => $createListNode("bullet").append($createListItemNode()) },
@@ -125,6 +120,19 @@ function letGoOfCaretFormatLeftBehind(editor: LexicalEditor, state: EditorState)
     return $isRangeSelection(selection) && selection.isCollapsed() && selection.anchor.key === kept.key && selection.anchor.offset === kept.offset;
   });
   if (!caretStillThere) kept.timeStamp = -Infinity;
+}
+
+/**
+ * A key that comes before the selectionchange of the one before it finds the caret where that one moved it, read from the
+ * page, but still with the format it had before the move, as long as it stayed in the same text.
+ */
+function $giveMovedCaretTheFormatOfItsText(editor: LexicalEditor) {
+  const caret = $getSelection();
+  const caretBefore = editor.getEditorState().read($getSelection);
+  if (!$isRangeSelection(caret) || !$isRangeSelection(caretBefore) || !caret.isCollapsed()) return;
+  const text = caret.anchor.getNode();
+  if (!$isTextNode(text) || caret.anchor.key !== caretBefore.anchor.key || caret.anchor.offset === caretBefore.anchor.offset) return;
+  caret.format = text.getFormat();
 }
 
 /** The caret at the end of inline code, still writing code: → there turns code off before it moves on, as in Slack. */
@@ -291,10 +299,25 @@ function Bridge({ text, facade, onText, onCaret, onKeyDown, onPaste, element }: 
         editor.registerCommand(
           KEY_DOWN_COMMAND,
           (event) => {
-            const format = FORMAT_KEYS.find(({ code, shift }) => event.code === code && event.shiftKey === shift && (event.metaKey || event.ctrlKey) && !event.altKey);
-            if (format) {
-              event.preventDefault();
-              return $formatSelection(editor, format.format);
+            if (event.defaultPrevented) return true;
+            $giveMovedCaretTheFormatOfItsText(editor);
+            if (!isRecordingShortcut()) {
+              const format = formatActionFor(event);
+              if (format) {
+                event.preventDefault();
+                return $formatSelection(editor, format);
+              }
+              if (!event.altKey && !event.shiftKey && event.metaKey !== event.ctrlKey) {
+                const lower = event.key.toLowerCase();
+                if ((event.code === "KeyB" || lower === "b") && isActionCustomized("bold")) {
+                  event.preventDefault();
+                  return true;
+                }
+                if ((event.code === "KeyI" || lower === "i") && isActionCustomized("italic")) {
+                  event.preventDefault();
+                  return true;
+                }
+              }
             }
             handlers.current.onKeyDown(reactKeyEvent(event, element.current!));
             return event.defaultPrevented;

@@ -6,6 +6,7 @@ import type { Landable, Landed } from "../shared/changes.ts";
 import type { Conversation, ConversationWorktree, Workspace } from "../shared/model.ts";
 import { git, mustGit, type GitCall } from "./git-command.ts";
 import { landableOnto, landOnto, type LandingOptions } from "./landing.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 const SHORT_ID_LENGTH = 8;
 
@@ -148,8 +149,8 @@ export class Worktrees {
   remove(workspace: Workspace, worktree: ConversationWorktree, { keepsUnmergedBranch = true }: { keepsUnmergedBranch?: boolean } = {}): Promise<void> {
     return this.queue(workspace.path, async () => {
       const removed = await git(workspace.path, ["worktree", "remove", "--force", worktree.root]);
-      if (removed.exitCode !== 0) {
-        await rm(worktree.root, { recursive: true, force: true });
+      if (removed.exitCode !== 0 || existsSync(worktree.root)) {
+        await removeOnceFree(worktree.root);
         await git(workspace.path, ["worktree", "prune"]);
       }
       await git(workspace.path, ["branch", "--delete", ...(keepsUnmergedBranch ? [] : ["--force"]), worktree.branch]);

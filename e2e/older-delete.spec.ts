@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addWorkspace, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, conversationsAtRest, signIn, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -26,11 +26,15 @@ test("the Older line's trash asks with a list of every conversation under it, th
   const prompt = page.getByRole("alertdialog", { name: /^Delete the 2 older conversations in / });
 
   await test.step("a week on, all but a favourite fold under Older, and its trash shows while the pointer is on its line", async () => {
+    await conversationsAtRest(page, 3);
     await row(kept).hover();
     await row(kept).getByRole("button", { name: "Add to favourites" }).click();
+    await expect(row(kept).getByRole("button", { name: "Remove from favourites" })).toHaveAttribute("aria-pressed", "true");
     await page.clock.setFixedTime(Date.now() + 8 * DAY_MS);
     await row(first).click();
     await expect(older.getByRole("button", { name: /^Older/ })).toHaveText("Older · 2");
+    // The Older line may fold in right under the pointer, which clicked the first conversation's line.
+    await page.mouse.move(0, 0);
     await expect(deleteOlder).toBeHidden();
     await older.locator(".older-heading").hover();
     await expect(deleteOlder).toBeVisible();

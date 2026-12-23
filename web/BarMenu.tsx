@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 
 const POPOVER_GAP = 6;
 const WINDOW_EDGE = 8;
@@ -121,9 +121,18 @@ export interface BarMenuEntry {
   separatorBefore?: boolean;
   /** The keys that do the same, shown at the entry's end. */
   shortcut?: string;
+  hint?: string;
 }
 
-/** A button in a pane's bar that opens a menu under it. */
+/** Which entry each key goes to from the one focused; past either end it goes round. */
+const entryReachedBy: Record<string, (focused: number, count: number) => number> = {
+  ArrowDown: (focused, count) => (focused + 1) % count,
+  ArrowUp: (focused, count) => (focused <= 0 ? count : focused) - 1,
+  Home: () => 0,
+  End: (_, count) => count - 1,
+};
+
+/** A button in a pane's bar that opens a menu under it. The first entry takes the focus, the arrow keys move it, and Escape gives it back to the button. */
 export function BarMenu({
   className,
   label,
@@ -132,6 +141,8 @@ export function BarMenu({
   hint,
   entries,
   flashing = false,
+  current = false,
+  folded = false,
   align = "right",
 }: {
   className: string;
@@ -143,33 +154,60 @@ export function BarMenu({
   entries: BarMenuEntry[];
   /** Flashes the button, as for the agent's change to what the menu holds. */
   flashing?: boolean;
+  /** Raises the button, as for a menu that holds the open tab. */
+  current?: boolean;
+  /** Leaves the button out of sight, still there to be measured. */
+  folded?: boolean;
   align?: "right" | "side";
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLUListElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [placement, setPlacement] = useState<CSSProperties | null>(null);
   const open = placement !== null;
   useClosing(open, root, () => setPlacement(null));
-  const choose = (entry: BarMenuEntry) => {
+  useKeptInWindow(menu, placement);
+  useEffect(() => {
+    if (folded) setPlacement(null);
+  }, [folded]);
+  const entryButtons = () => [...(menu.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
+  useEffect(() => {
+    if (open) entryButtons()[0]?.focus();
+  }, [open]);
+  const close = () => {
     setPlacement(null);
+    button.current?.focus();
+  };
+  const choose = (entry: BarMenuEntry) => {
+    close();
     entry.onChoose(button.current!);
   };
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    if (!open) return;
+    const reached = entryReachedBy[event.key];
+    if (!reached && event.key !== "Escape") return;
+    event.preventDefault();
+    if (!reached) return close();
+    const buttons = entryButtons();
+    buttons[reached(buttons.indexOf(document.activeElement as HTMLButtonElement), buttons.length)]?.focus();
+  };
   return (
-    <div className={`bar-menu ${className}`} ref={root}>
+    <div className={`bar-menu ${className}`} data-folded={folded ? "" : undefined} ref={root} onKeyDown={onKeyDown}>
       <button
         ref={button}
         type="button"
-        className={["bar-menu-toggle", open && "on", flashing && "agent-edited"].filter(Boolean).join(" ")}
+        className={["bar-menu-toggle", open && "on", current && "current", flashing && "agent-edited"].filter(Boolean).join(" ")}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={buttonName}
+        aria-current={current || undefined}
         data-hint={hint}
         onClick={(event) => setPlacement(open ? null : (align === "side" ? placedBelowOnItsSide : placedBelow)(event.currentTarget))}
       >
         {label}
       </button>
       {open && (
-        <ul role="menu" aria-label={menuName} style={placement}>
+        <ul role="menu" ref={menu} aria-label={menuName} style={placement}>
           {entries.map((entry, index) => (
             <Fragment key={entry.label}>
               {entry.separatorBefore && index > 0 && <li role="separator" />}
@@ -178,6 +216,7 @@ export function BarMenu({
                   type="button"
                   role={entry.checked === undefined ? "menuitem" : "menuitemcheckbox"}
                   aria-checked={entry.checked}
+                  data-hint={entry.hint}
                   disabled={entry.disabled}
                   onClick={() => choose(entry)}
                 >

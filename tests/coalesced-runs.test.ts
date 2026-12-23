@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { CoalescedRuns } from "../host/coalesced-runs.ts";
+import { until } from "./until.ts";
 
 /** Work whose runs each wait to be finished by hand, answering with their number in the order they started. */
 function heldWork() {
@@ -83,7 +84,7 @@ test("a run that never ends holds calls back only for the longest wait, then the
   runs.run("c1 turn", work);
   const waiting = runs.run("c1 turn", work);
   expect(started).toBe(1);
-  await Bun.sleep(40);
+  await until(() => started === 2);
   expect(started).toBe(2);
 
   const meanwhile = runs.run("c1 turn", work);

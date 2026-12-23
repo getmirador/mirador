@@ -299,6 +299,9 @@ describe("a notification in the page's or the desktop app's language", () => {
     expect(inLanguage(systemNotification(conversation, "mirador", { kind: "permission", tool: "Bash", detail: "bun test" }), hungarian).body).toBe(
       "Engedélyt kér: Bash — bun test",
     );
+    expect(inLanguage(systemNotification(conversation, "mirador", { kind: "permission", tool: "Control Notes", computer: { app: "Notes", wants: "control" } }), hungarian).body).toBe(
+      "Engedélyt kér: Notes irányítása",
+    );
     expect(inLanguage(systemNotification(conversation, "mirador", { kind: "finished" }), hungarian)).toMatchObject({ title: "Fix the tray menu", body: "Kész, rád vár" });
     expect(
       inLanguage(systemNotification(conversation, "mirador", { kind: "finished", tookMs: 6 * 60_000, filesEdited: 3, reply: "Javítva." }), hungarian).body,

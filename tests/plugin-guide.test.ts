@@ -85,6 +85,8 @@ describe("plugin_guide", () => {
     const pointer = 'Counter on counter.json\nCounter\'s guide says how to work in it and which operations it takes: read plugin_guide({ plugin: "counter" }) once before you change the document.\n\nThe count is 0.';
     expect((await callTool("app_open", { app: "counter", file: "counter.json" })).text).toContain(pointer);
     expect((await callTool("app_state", {})).text).toStartWith(pointer);
+    expect((await callTool("app_state", { part: " tens " })).text, "the part the agent asked for reaches the plugin").toContain("\n\nAsked for tens, of a count of 0.\n");
+    expect((await callTool("app_state", { part: " " })).text, "a blank part asks for the whole").toStartWith(pointer);
     expect(apps.describe("c1", undefined), "an agent without plugin_guide, as one brought into a room, isn't pointed to it").not.toContain("plugin_guide");
     apps.stop();
   });

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { Connection } from "../web/connection.ts";
 import { initialStateFor, reducer } from "../web/state.ts";
+import { until } from "./until.ts";
 
 /** The first of what the host sends on a connection, as far as who the page signed in as goes. */
 const snapshotFor = (you: string): ServerMessage => ({ type: "snapshot", you, ownerId: "owner" }) as Extract<ServerMessage, { type: "snapshot" }>;
@@ -106,7 +107,7 @@ describe("a snapshot of a restarted host", () => {
       expect(read).toHaveLength(1);
 
       // Page stays alive without pagehide -> user cancelled beforeunload prompt.
-      await Bun.sleep(40);
+      await until(() => read.length >= 2);
       expect(read).toHaveLength(2);
       connection.dispatchMessage({ type: "machines.changed", machines: [] });
       expect(read).toHaveLength(3);

@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  askDesktopAppForNonce,
+  canStartNativeFileDrag,
   giveDesktopAppToMachine,
   inDesktopApp,
   isRailDesktopAppMessage,
   isRailDesktopAppRequest,
+  startNativeFileDrag,
   takeDesktopAppFromTheRail,
 } from "../web/desktop-bridge.ts";
 import { openWebAddress } from "../web/outside-links.ts";
@@ -143,5 +146,45 @@ describe("rail desktop-app handshake", () => {
   test("the rail latch resets after cleanup so later tests start cleanly", () => {
     globalThis.window = {} as unknown as Window & typeof globalThis;
     expect(inDesktopApp()).toBe(false);
+    expect(canStartNativeFileDrag()).toBe(false);
+  });
+
+  test("native file drag is available only in the desktop app's top window, never in a browser tab or remote rail frame", () => {
+    const listeners = new Map<string, Set<(event: unknown) => void>>();
+    const sent: unknown[] = [];
+    const fakeWindow: Record<string, unknown> = {
+      __electrobunSendToHost: (message: unknown) => sent.push(message),
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (event: unknown) => void) => listeners.get(type)?.delete(fn),
+    };
+    fakeWindow.parent = fakeWindow;
+    globalThis.window = fakeWindow as unknown as Window & typeof globalThis;
+
+    expect(canStartNativeFileDrag()).toBe(true);
+    askDesktopAppForNonce();
+    listeners.get("mirador:desktop-nonce")?.forEach((fn) => fn({ detail: "drag-nonce-1" }));
+
+    expect(startNativeFileDrag(["/tmp/a.txt", "", "/tmp/a.txt", 9, "/tmp/b.txt"])).toBe(true);
+    expect(startNativeFileDrag(["", null])).toBe(false);
+    expect(sent).toEqual([
+      { type: "desktop-nonce-request" },
+      { type: "desktop-start-file-drag", nonce: "drag-nonce-1", paths: ["/tmp/a.txt", "/tmp/b.txt"] },
+    ]);
+
+    // Inside a rail frame (even if it knows it sits inside the desktop app), native file drag stays disabled.
+    const railWindow: Record<string, unknown> = {
+      parent: { postMessage() {} },
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(fn);
+      },
+      removeEventListener: (type: string, fn: (event: unknown) => void) => listeners.get(type)?.delete(fn),
+    };
+    globalThis.window = railWindow as unknown as Window & typeof globalThis;
+    expect(canStartNativeFileDrag()).toBe(false);
+    expect(startNativeFileDrag(["/tmp/a.txt"])).toBe(false);
   });
 });

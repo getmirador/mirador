@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { answerTo, questionsOf } from "../shared/ask.ts";
 import type { AskItem, AskQuestion } from "../shared/model.ts";
 import type { CanvasItemAuthor } from "../shared/room-canvas.ts";
@@ -28,6 +28,53 @@ function labelOf(question: AskQuestion, answer: RoomConfirmedAnswer) {
 }
 
 const replacedAt = <T,>(values: T[], index: number, value: T) => values.map((each, at) => (at === index ? value : each));
+
+/** What a confirmer is about to answer, by question. */
+interface AnswerDraft {
+  ownWords: string[];
+  noneFits: boolean[];
+}
+
+/** Kept while the question is open: its card moves under the agent's answer once that comes, and is drawn anew there. */
+const answerDrafts = new Map<string, AnswerDraft>();
+
+function useAnswerDraft(itemId: string, questionCount: number, open: boolean) {
+  const [draft, setDraft] = useState<AnswerDraft>(() => answerDrafts.get(itemId) ?? { ownWords: Array(questionCount).fill(""), noneFits: Array(questionCount).fill(false) });
+  useLayoutEffect(() => {
+    const begun = draft.ownWords.some(Boolean) || draft.noneFits.some(Boolean);
+    if (open && begun) answerDrafts.set(itemId, draft);
+    else answerDrafts.delete(itemId);
+  }, [itemId, draft, open]);
+  return {
+    ...draft,
+    setOwnWords: (question: number, words: string) => setDraft((current) => ({ ...current, ownWords: replacedAt(current.ownWords, question, words) })),
+    setNoneFits: (question: number, fits: boolean) => setDraft((current) => ({ ...current, noneFits: replacedAt(current.noneFits, question, fits) })),
+  };
+}
+
+/** Where the caret was in a card's words as the card was taken off the page, for the same card drawn anew elsewhere in the same commit. */
+let caretTakenAway: { itemId: string; box: number; start: number | null; end: number | null } | null = null;
+
+function useCaretKeptOnMove(itemId: string) {
+  const card = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const drawn = card.current!;
+    const boxes = () => [...drawn.querySelectorAll<HTMLInputElement>(".room-vote-own")];
+    if (caretTakenAway?.itemId === itemId && document.activeElement === document.body) {
+      const box = boxes()[caretTakenAway.box];
+      box?.focus({ preventScroll: true });
+      box?.setSelectionRange(caretTakenAway.start, caretTakenAway.end);
+    }
+    return () => {
+      const box = boxes().findIndex((each) => each === document.activeElement);
+      if (box < 0) return;
+      const { selectionStart: start, selectionEnd: end } = boxes()[box]!;
+      caretTakenAway = { itemId, box, start, end };
+      queueMicrotask(() => (caretTakenAway = null));
+    };
+  }, [itemId]);
+  return card;
+}
 
 const isGiven = (answer: RoomConfirmedAnswer | null): answer is RoomConfirmedAnswer => answer !== null;
 
@@ -186,8 +233,8 @@ export function RoomVote({
   const { ballots, confirmers } = votes ?? NOBODY_VOTED;
   const open = item.status === "waiting";
   const confirms = open && you !== null && confirmers.includes(you);
-  const [ownWords, setOwnWords] = useState<string[]>(() => questions.map(() => ""));
-  const [noneFits, setNoneFits] = useState<boolean[]>(() => questions.map(() => false));
+  const { ownWords, setOwnWords, noneFits, setNoneFits } = useAnswerDraft(item.id, questions.length, open);
+  const card = useCaretKeptOnMove(item.id);
   const writesOwnWords = (question: AskQuestion) => confirms && takesOwnWords && question.allowOther === true;
   const saysNoneFits = (question: AskQuestion) => confirms && !takesOwnWords && question.allowOther === true;
   const answers = questions.map((question, index) =>
@@ -203,11 +250,11 @@ export function RoomVote({
   };
   const vote = (question: number, option: number) => {
     const picked = pickOf(ballots, question, you) === option && noneFits[question] !== true;
-    setNoneFits((current) => replacedAt(current, question, false));
+    setNoneFits(question, false);
     connection.send({ type: "room.vote", roomId, itemId: item.id, question, option: picked ? null : option });
   };
   return (
-    <section className={`room-vote${open ? " open" : ""}${highlighted ? " highlighted" : ""}`} aria-label={item.title} data-item-id={item.id}>
+    <section ref={card} className={`room-vote${open ? " open" : ""}${highlighted ? " highlighted" : ""}`} aria-label={item.title} data-item-id={item.id}>
       {(asker || onShowOnCanvas) && (
         <div className="room-vote-head">
           {asker && (
@@ -235,8 +282,8 @@ export function RoomVote({
           ownWords={writesOwnWords(question) ? (ownWords[index] ?? "") : null}
           noneFits={saysNoneFits(question) ? noneFits[index] === true : null}
           onPick={(option) => vote(index, option)}
-          onOwnWords={(written) => setOwnWords((current) => replacedAt(current, index, written))}
-          onNoneFits={(fits) => setNoneFits((current) => replacedAt(current, index, fits))}
+          onOwnWords={(written) => setOwnWords(index, written)}
+          onNoneFits={(fits) => setNoneFits(index, fits)}
           onEnter={confirm}
         />
       ))}

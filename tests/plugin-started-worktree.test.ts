@@ -213,22 +213,83 @@ test("a worktree that can't be made ends the started conversation's work as fail
   const started = await conversations.startInOwnWorktree(callerId, "race", "Helper", "Fix the bug");
 
   await replied(1);
-  expect(replies).toEqual([{ started: { id: started.id, profile: "Helper", worktree: started.worktree }, reply: { text: null, ended: "failed" } }]);
+  expect(replies).toEqual([{ started: { id: started.id, profile: "Helper", worktree: started.worktree }, reply: { text: null, ended: "failed", problem: expect.stringContaining("worktrees") } }]);
   expect(prompted).toEqual([]);
 });
 
-test("a conversation stopped while its worktree is set up ends its work as stopped, and its first message never goes", async () => {
+const A_SETUP_THAT_NEVER_ENDS = "while :; do sleep 0.05; done";
+const setupBegan = (store: Store, conversationId: string) => until(() => store.listEvents(conversationId).some(({ event }) => event.type === "user-command"));
+
+test("a conversation stopped while its worktree is set up ends its work as stopped, its setup cut short, and its first message never goes", async () => {
   const { conversations, store, callerId, prompted, replies, replied } = await callerInWorkspace({ inRepository: true });
-  const release = join(scratch, "release");
-  store.setWorktreeSettings("w1", "folder", `until [ -e '${release}' ]; do sleep 0.05; done`);
+  store.setWorktreeSettings("w1", "folder", A_SETUP_THAT_NEVER_ENDS);
 
   const started = await conversations.startInOwnWorktree(callerId, "race", "Helper", "Fix the bug");
+  await setupBegan(store, started.id);
   await conversations.stopStarted(callerId, "race", started.id);
-  writeFileSync(release, "");
 
   await replied(1);
   expect(replies).toEqual([{ started: { id: started.id, profile: "Helper", worktree: started.worktree }, reply: { text: null, ended: "stopped" } }]);
   expect(prompted).toEqual([]);
+});
+
+test("a conversation stopped before its worktree's setup begins ends its work as stopped, the setup never run", async () => {
+  const { conversations, store, callerId, prompted, replies, replied } = await callerInWorkspace({ inRepository: true });
+  store.setWorktreeSettings("w1", "folder", A_SETUP_THAT_NEVER_ENDS);
+
+  const started = await conversations.startInOwnWorktree(callerId, "race", "Helper", "Fix the bug");
+  await conversations.stopStarted(callerId, "race", started.id);
+
+  await replied(1);
+  expect(replies[0]!.reply.ended).toBe("stopped");
+  expect(store.listEvents(started.id).filter(({ event }) => event.type === "user-command")).toEqual([]);
+  expect(prompted).toEqual([]);
+});
+
+/** A run the routines plugin started in a workspace whose conversations work in worktrees, and how its activity heard it end. */
+async function routineRunInAWorktree(worktreeSetup: string, spoilWorktrees: (dataDir: string) => Promise<void> = async () => {}) {
+  const service = await callerInWorkspace({ inRepository: true, turnsWaitForAStop: true });
+  service.store.setWorktreeSettings("w1", "worktree", worktreeSetup);
+  await spoilWorktrees(service.dataDir);
+  const ended: string[] = [];
+  service.conversations.hearActivityWith((conversationId, activity) => {
+    if (activity.kind === "turn-ended") ended.push(`${conversationId} ${activity.ended}`);
+  });
+  const run = await service.conversations.startForPlugin("w1", "Routines", { profileId: "helper", prompt: "Check the price" }, { plugin: "routines" });
+  return { ...service, run, ended };
+}
+
+test("a plugin's run in a workspace hears its work end as failed when its worktree can't be made", async () => {
+  const { conversations, run, ended, prompted } = await routineRunInAWorktree("", async (dataDir) => {
+    await mkdir(dataDir, { recursive: true });
+    writeFileSync(join(dataDir, "worktrees"), "a file where the worktrees' folder would be");
+  });
+
+  await until(() => ended.length > 0);
+  expect(ended).toEqual([`${run.id} failed`]);
+  expect(prompted).toEqual([]);
+  expect(await conversations.stopForPlugin("w1", "routines", run.id), "its work has ended").toBe(false);
+});
+
+test("a plugin's run in a workspace stopped while its worktree is set up ends as stopped, its setup cut short", async () => {
+  const { conversations, store, run, ended, prompted } = await routineRunInAWorktree(A_SETUP_THAT_NEVER_ENDS);
+  await setupBegan(store, run.id);
+
+  expect(await conversations.stopForPlugin("w1", "routines", run.id)).toBe(true);
+
+  await until(() => ended.length > 0);
+  expect(ended).toEqual([`${run.id} stopped`]);
+  expect(prompted).toEqual([]);
+});
+
+test("a plugin's run in a workspace whose worktree is made starts its turn, which a later stop ends once", async () => {
+  const { conversations, run, ended, prompted } = await routineRunInAWorktree("");
+  await until(() => prompted.length > 0);
+
+  expect(await conversations.stopForPlugin("w1", "routines", run.id)).toBe(true);
+
+  await until(() => ended.length > 0);
+  expect(ended).toEqual([`${run.id} stopped`]);
 });
 
 test("a conversation stopped just as its first turn begins, its worktree made, ends its work as stopped", async () => {

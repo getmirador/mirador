@@ -104,6 +104,7 @@ export const problems = {
     "profile-plugins-off-invalid": "The plugins a profile turns off must be a list of plugin names.",
     "last-profile": "Mirador needs a profile to start conversations with: create another before deleting this one.",
     "only-own-pages-set-up-voice": "Only Mirador's own pages set up voice on this Mac.",
+    "only-own-pages-set-up-computer": "Only Mirador's own pages set up computer control.",
     "voice-model-in-use": "The voice settings use this model. Choose another one and save before removing it.",
     "group-gone": "That group is gone",
     "lands-before-one-elsewhere": "Something can only land before a workspace or group in the group it goes to",
@@ -446,6 +447,7 @@ export const problems = {
   droppedFileNameUnusable: (name: string) => `Can't copy a file named ${name}.`,
   voiceEngineModelBeingRemoved: (model: string) => `${model} is being removed from this Mac.`,
   voiceEngineModelDownloading: (model: string) => `${model} is still downloading. Settings → Voice shows how far it is.`,
+  noDesktopSession: "Mirador can't reach a desktop on this computer. Sign in to its screen, then start Mirador from there or check again.",
   voiceEngineModelNotOnMac: (model: string) => `${model} isn't on this Mac. Settings → Voice can download it.`,
   voiceProfileHasNoKey: (profile: string) => `The profile ${profile} has no ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or OPENAI_API_KEY in its environment.`,
   speechServerTimedOut: (minutes: number) => `The speech recognition server didn't answer within ${minutes} minutes.`,
@@ -482,6 +484,7 @@ export const problems = {
   pluginWindowNeedsNewerApi: (brought: number, named: number) =>
     `the canvas host module has a window or hears activity, which plugin API ${brought} brought; plugin.json names API ${named}`,
   workspaceTabNeedsNewerApi: (brought: number, named: number) => `the canvas host module has a workspace tab, which plugin API ${brought} brought; plugin.json names API ${named}`,
+  tabPerConversationNeedsNewerApi: (brought: number, named: number) => `the canvas host module has a workspace tab with a state per conversation, which plugin API ${brought} brought; plugin.json names API ${named}`,
   roomTabNeedsNewerApi: (brought: number, named: number) => `the canvas host module has a room tab or hears room answers, which plugin API ${brought} brought; plugin.json names API ${named}`,
   pluginBackgroundNeedsNewerApi: (brought: number, named: number) => `the canvas host module works in the background, which plugin API ${brought} brought; plugin.json names API ${named}`,
   pluginTypedSettingsNeedNewerApi: (brought: number, named: number) =>

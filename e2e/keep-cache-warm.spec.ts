@@ -131,8 +131,9 @@ test("a Claude Code profile can keep the prompt cache warm while the user is awa
     await expect(page.locator(".statusline:visible .chip.prompt-cache.kept-warm.armed")).toHaveText(/^Cache \dm · \d+×$/);
     await question.getByRole("radio", { name: "Alpha", exact: true }).check();
     await question.getByRole("button", { name: "Submit" }).click();
-    await waitForTurnToEnd(page);
     await expect(page.locator(".timeline:visible .message.user").last()).toContainText("Alpha");
+    await expect(page.locator(".timeline:visible .message.agent").last()).toContainText("Alpha");
+    await waitForTurnToEnd(page);
   });
 
   await test.step("changing model or effort while idle disarms keep-alive, while changing mode keeps it armed", async () => {

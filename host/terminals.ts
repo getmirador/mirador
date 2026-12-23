@@ -441,8 +441,10 @@ export class TerminalService {
     else this.closeTab(tabId);
   }
 
-  closeConversation(conversationId: string) {
-    this.shellsIn(conversationId).forEach(({ id }) => this.close(id));
+  /** Closes every shell of the conversation and settles once each has exited. */
+  closeConversation(conversationId: string): Promise<void> {
+    const shells = this.shellsIn(conversationId);
+    return Promise.all(shells.flatMap((shell) => [this.close(shell.id), ...(shell.child ? [shell.child.exited] : [])])).then(() => {});
   }
 
   /**

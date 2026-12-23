@@ -568,6 +568,29 @@ describe("Store", () => {
     expect(store.listMachines()[0]?.name).toBe("Studio");
   });
 
+  test("lists machines by name until they are moved, then in the order set, also after reopening, with a new one last", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "mirador-store-")), "state.sqlite");
+    const addMachine = (to: Store, id: string, name: string) => to.insertMachine({ id, name, origin: `https://${id}.example`, createdAt: 1 });
+    const listedNames = (of: Store) => of.listMachines().map(({ name }) => name);
+    const store = new Store(path);
+    addMachine(store, "m1", "Studio");
+    addMachine(store, "m2", "home server");
+    addMachine(store, "m3", "Laptop");
+    expect(listedNames(store)).toEqual(["home server", "Laptop", "Studio"]);
+    store.setMachineOrder(["m1", "m3", "m2"]);
+    expect(listedNames(store)).toEqual(["Studio", "Laptop", "home server"]);
+    store.close();
+    const reopened = new Store(path);
+    expect(listedNames(reopened)).toEqual(["Studio", "Laptop", "home server"]);
+    addMachine(reopened, "m4", "Zulu");
+    addMachine(reopened, "m5", "Aardvark");
+    expect(listedNames(reopened)).toEqual(["Studio", "Laptop", "home server", "Zulu", "Aardvark"]);
+    reopened.renameMachine("m3", "Attic");
+    reopened.renameMachine("m5", "Aaron");
+    expect(listedNames(reopened)).toEqual(["Studio", "Attic", "home server", "Zulu", "Aaron"]);
+    reopened.close();
+  });
+
   test("keeps the id a machine's Mirador goes by, once this host has heard it", () => {
     const store = new Store(":memory:");
     store.insertMachine({ id: "m1", name: "Home server", origin: "https://home-server.example", createdAt: 1 });
@@ -1224,6 +1247,42 @@ describe("Store", () => {
     expect(store.conversationsStartedBy("c2")).toEqual([]);
     expect(store.conversationsStartedBy("c4")).toEqual([]);
     store.close();
+  });
+
+  test("lists distinct plugins with unfinished delegations for a caller, omitting replied and other callers' delegations", () => {
+    const { store, conversation } = seededStore();
+    ["c2", "c3", "c4", "c5", "c6", "c7"].forEach((id) => store.insertConversation({ ...conversation, id }));
+    store.recordStartedBy("c2", { conversationId: "c1", plugin: "delegate" });
+    store.recordStartedBy("c3", { conversationId: "c1", plugin: "delegate" });
+    store.recordStartedBy("c4", { conversationId: "c1", plugin: "council" });
+    store.recordStartedBy("c5", { conversationId: "c1", plugin: "board" });
+    store.recordStartedBy("c7", { conversationId: "c6", plugin: "race" });
+
+    store.recordDelegatedReply("c5", { ended: "finished", opening: "Done" });
+
+    expect(store.unfinishedDelegatedPlugins("c1").sort()).toEqual(["council", "delegate"]);
+    expect(store.unfinishedDelegatedPlugins("c6")).toEqual(["race"]);
+    expect(store.unfinishedDelegatedPlugins("c2")).toEqual([]);
+    store.close();
+  });
+
+  test("persists held turn ends across reopening the database", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "mirador-store-")), "state.sqlite");
+    const store = new Store(path);
+    const { conversation } = seededStore();
+    store.insertWorkspace({ id: "w1", name: "project", path: "/tmp/project", defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
+    ["c1", "c2", "c3"].forEach((id) => store.insertConversation({ ...conversation, id }));
+    store.setHeldTurnEnd("c1", true);
+    store.setHeldTurnEnd("c2", true);
+    store.setHeldTurnEnd("c2", false);
+    expect(store.listHeldTurnEnds()).toEqual(["c1"]);
+    store.close();
+
+    const reopened = new Store(path);
+    expect(reopened.listHeldTurnEnds()).toEqual(["c1"]);
+    reopened.setHeldTurnEnd("c1", false);
+    expect(reopened.listHeldTurnEnds()).toEqual([]);
+    reopened.close();
   });
 
   test("forgets the marks dismissed delegated tasks kept from before dismissing took them, on reopening the database", () => {

@@ -47,8 +47,12 @@ export function imagesOf({ event }: StoredEvent): ImageBlock[] {
   return images;
 }
 
+const isLinkedAlready = ({ data, uri }: ImageBlock) => !data && Boolean(uri);
+
 function linkingImages(conversationId: string, seq: number, update: SessionUpdate) {
-  return replacingImages(update, ({ mimeType }, index) => ({ type: "image", mimeType, data: "", uri: eventImagePath(conversationId, seq, index) }));
+  return replacingImages(update, (image, index) =>
+    isLinkedAlready(image) ? image : { type: "image", mimeType: image.mimeType, data: "", uri: eventImagePath(conversationId, seq, index) },
+  );
 }
 
 function shortened(text: TextBlock, seq: number): TextBlock {

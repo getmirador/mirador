@@ -124,14 +124,20 @@ const lastPart = (output: string) => (output.length > OUTPUT_SHOWN_CHARACTERS ? 
 
 /** Its output, or null when git fails or isn't installed. */
 export async function gitOutput(folder: string, args: string[]): Promise<string | null> {
+  return (await gitAnswer(folder, args)).output;
+}
+
+type GitAnswer = { output: string } | { output: null; problem: string };
+
+async function gitAnswer(folder: string, args: string[]): Promise<GitAnswer> {
   try {
     const env = environmentWithoutPrompts();
     const command = ["git", ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "-C", folder, ...args];
-    const child = Bun.spawn([resolvedGit(env), ...command.slice(1)], { env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
-    const [output, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);
-    return exitCode === 0 ? output.trim() : null;
-  } catch {
-    return null;
+    const child = Bun.spawn([resolvedGit(env), ...command.slice(1)], { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const [output, errors, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    return exitCode === 0 ? { output: output.trim() } : { output: null, problem: lastPart(`exit code ${exitCode} ${errors.trim()}`) };
+  } catch (error) {
+    return { output: null, problem: messageOf(error) };
   }
 }
 
@@ -250,8 +256,18 @@ async function fetchReleases(folder: string) {
   if (!fetched.ok) throw new HostProblemError({ code: "git-fetch-failed", output: fetched.output });
 }
 
+/** Asked twice when git fails: a plugin whose commit can't be read shows as a folder of the user's own, which gets no updates. */
+async function lastCommit(folder: string) {
+  const read = () => gitAnswer(folder, ["log", "-1", "--format=%H%x00%h%x00%s"]);
+  const first = await read();
+  if (first.output !== null) return first.output;
+  const second = await read();
+  console.warn(`git couldn't read the commit of the plugin in ${basename(folder)}${second.output === null ? "" : " at first"}: ${first.problem}`);
+  return second.output;
+}
+
 async function headInfo(folder: string): Promise<{ head: string; commit: string; subject: string } | null> {
-  const logged = await gitOutput(folder, ["log", "-1", "--format=%H%x00%h%x00%s"]);
+  const logged = await lastCommit(folder);
   if (!logged) return null;
   const [head = "", commit = "", subject = ""] = logged.split("\0");
   return head && commit ? { head, commit, subject: subject.trim() } : null;

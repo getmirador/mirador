@@ -1,7 +1,7 @@
 import { cpSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomSettings, reachedAtOwnPort, roomCard, signIn } from "./helpers.ts";
+import { addWorkspace, createProfile, createRoom, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openRoomSettings, reachedAtOwnPort, roomCard, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -30,7 +30,8 @@ test.afterAll(async () => {
 
 const composer = (page: Page) => page.getByRole("textbox", { name: "Write in Studio, @ tags an agent…" });
 const joinedCard = (page: Page) => roomCard(page, "Studio").and(page.locator(".joined-room"));
-const pageView = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-body > .canvas-frame.plugin iframe");
+const pageFrame = (page: Page) => page.locator(".canvas-panel:visible .canvas-body > .canvas-frame.plugin iframe");
+const pageView = (page: Page) => pageFrame(page).contentFrame();
 const appView = (page: Page) => page.frameLocator(".canvas-panel:visible .app-view .canvas-frame.app iframe");
 const answersOfCoder = (page: Page) => page.locator(".room-timeline .room-entry").filter({ has: page.locator(".room-thread-summary", { hasText: "Coder (Mia)" }) });
 
@@ -96,6 +97,7 @@ test("brought agent from another Mirador uses room host's enabled canvas and app
     await expect(pageView(ann).locator("#title")).toHaveText("From Coder");
     await expect(pageView(ann).locator("#text")).toHaveText("Shared across hosts (pressed 0 times)");
 
+    await untilFramePainted(ann, pageFrame(ann));
     await pageView(ann).getByRole("button", { name: "Press" }).click();
     await expect(pageView(ann).locator("#text")).toHaveText("Shared across hosts (pressed 1 times)");
   });

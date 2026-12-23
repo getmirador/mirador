@@ -55,6 +55,8 @@ export const canvas: Messages["canvas"] = {
     questionsWaiting: (count) => `${count} kérdés vár`,
     more: "Továbbiak",
     moreMenu: "A vászonsáv további gombjai",
+    otherTabs: (count: number) => `${count} további lap`,
+    otherTabsMenu: "További lapok",
     hide: "Elrejtés",
     dock: "Visszahelyezés",
     moveToWindow: "Vászon áthelyezése külön ablakba",

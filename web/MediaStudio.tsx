@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type Dispatch, type DragEvent, type FormEvent, type KeyboardEvent, type SetStateAction } from "react";
 import {
   activeMediaEndpointSource,
   activeVideoUpscaleEndpointSource,
@@ -62,6 +62,18 @@ const ALLOWED_AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav", "audio/wave", "
 const VIDEO_EXT_PATTERN = /\.(mp4|webm|mov)$/i;
 const UPSCALE_VIDEO_EXT_PATTERN = /\.(mp4|mov)$/i;
 const AUDIO_EXT_PATTERN = /\.(wav|mp3|ogg|flac)$/i;
+
+const fitsShapeResolution = (typed: string, bounds: [number, number] | undefined) => {
+  if (typed.trim() === "") return true;
+  const n = Number(typed);
+  return Number.isInteger(n) && n >= 2 && (bounds === undefined || (n >= bounds[0] && n <= bounds[1]));
+};
+const fitsShapeSteps = (typed: string, maxSteps: number | undefined) => {
+  if (typed.trim() === "") return true;
+  const n = Number(typed);
+  return Number.isInteger(n) && n >= 2 && (maxSteps === undefined || n <= maxSteps);
+};
+const exceedsSeconds = (typed: string, maxSeconds: number) => typed.trim() !== "" && Number.isFinite(Number(typed)) && Number(typed) > maxSeconds;
 
 const IMAGE_SIZE_PRESETS = ["1024x1024", "1344x768", "768x1344", "1536x1024", "1024x1536"] as const;
 const ASPECT_RATIO_PRESETS = ["1:1", "16:9", "9:16", "4:3", "3:4"] as const;
@@ -748,7 +760,7 @@ function ImageDropzone({
   label: string;
   value: ImageInputValue;
   galleryImages: MediaGeneration[];
-  onChange: (next: ImageInputValue) => void;
+  onChange: Dispatch<SetStateAction<ImageInputValue>>;
   onError: (message: string | null) => void;
   onUploadingChange?: (uploading: boolean) => void;
 }) {
@@ -765,9 +777,13 @@ function ImageDropzone({
     onUploadingChange?.(busy);
   };
 
+  const pendingPreviewRef = useRef<string | null>(null);
+
   useEffect(() => {
     return () => {
       uploadSeqRef.current += 1;
+      const abandoned = pendingPreviewRef.current;
+      if (abandoned) onChange((current) => (current.previewUrl === abandoned ? EMPTY_IMAGE_INPUT : current));
       onUploadingChange?.(false);
     };
   }, []);
@@ -783,6 +799,7 @@ function ImageDropzone({
     const previewUrl = URL.createObjectURL(file);
     onError(null);
     onChange({ mediaId: null, uploadId: null, previewUrl });
+    pendingPreviewRef.current = previewUrl;
     setPickerOpen(false);
     setBusy(true);
     try {
@@ -794,7 +811,10 @@ function ImageDropzone({
       onChange(EMPTY_IMAGE_INPUT);
       onError(error instanceof Error ? error.message : String(error));
     } finally {
-      if (uploadSeqRef.current === seq) setBusy(false);
+      if (uploadSeqRef.current === seq) {
+        pendingPreviewRef.current = null;
+        setBusy(false);
+      }
     }
   };
 
@@ -1131,6 +1151,7 @@ function StageViewer({
 
         {generation.state === "ready" && generation.kind === "video" && (
           <video
+            key={generation.id}
             ref={videoRef}
             className="media-canvas-video"
             controls
@@ -1141,7 +1162,7 @@ function StageViewer({
         )}
 
         {generation.state === "ready" && generation.kind === "audio" && (
-          <audio className="media-canvas-audio" controls preload="metadata" src={mediaUrl} />
+          <audio key={generation.id} className="media-canvas-audio" controls preload="metadata" src={mediaUrl} />
         )}
 
         {generation.state === "ready" && generation.kind === "shape" && (
@@ -1311,40 +1332,66 @@ export function MediaStudio({
   onPopOut,
 }: MediaStudioProps) {
   const configured = isMediaGenConfigured(settings);
+  const openAIPrimary = settings.server?.provider === "openai" && activeMediaEndpointSource(settings, "image") !== null;
+  const openAIVideoUpscale = activeVideoUpscaleEndpointSource(settings) !== null;
   const imageGenerateAvailable = mediaImageGenerateAvailable(settings, models);
   const imageUpscaleAvailable = mediaImageUpscaleAvailable(settings, models);
   const imageMaskAvailable = mediaImageMaskAvailable(settings, models);
-  const imageTabAvailable = imageGenerateAvailable || imageUpscaleAvailable || imageMaskAvailable;
+  const showImageGenSubmodes = imageGenerateAvailable || openAIPrimary;
+  const showImageUpscaleSubmode = openAIPrimary || imageUpscaleAvailable;
+  const showImageMaskSubmode = openAIPrimary || imageMaskAvailable;
+  const imageTabAvailable = showImageGenSubmodes || showImageUpscaleSubmode || showImageMaskSubmode;
   const videoGenerateAvailable = mediaVideoGenerateAvailable(settings, models);
   const videoUpscaleAvailable = mediaVideoUpscaleAvailable(settings, models);
-  const showVideoGenSubmodes = videoGenerateAvailable || !videoUpscaleAvailable;
+  const showVideoGenSubmodes = videoGenerateAvailable || !videoUpscaleAvailable || openAIVideoUpscale;
+  const showVideoUpscaleSubmode = openAIVideoUpscale || videoUpscaleAvailable;
   const audioAvailable = activeMediaEndpointSource(settings, "audio") !== null;
   const speechAvailable = mediaSpeechAvailable(settings, models);
   const musicAvailable = mediaMusicAvailable(settings, models);
   const shapeAvailable = mediaShapeAvailable(settings, models);
-  const showSpeechSubmode = speechAvailable || !musicAvailable;
-  const showMusicSubmode = musicAvailable || !speechAvailable;
-  const defaultAudioMode: MediaGenerationMode = musicAvailable ? "music" : "speech";
-  const [mode, setMode] = useState<MediaGenerationMode>(() =>
-    imageGenerateAvailable
-      ? "generate"
-      : imageUpscaleAvailable
-        ? "upscale_image"
-        : imageMaskAvailable
-          ? "mask"
-          : shapeAvailable && !videoGenerateAvailable && !videoUpscaleAvailable
-            ? "shape"
+  const showShapeTab = activeMediaEndpointSource(settings, "shape") !== null;
+  const showSpeechSubmode = audioAvailable;
+  const showMusicSubmode = audioAvailable;
+  const defaultAudioMode: MediaGenerationMode = speechAvailable && !musicAvailable ? "speech" : "music";
+  const firstAvailableMode: MediaGenerationMode | null = imageGenerateAvailable
+    ? "generate"
+    : imageUpscaleAvailable
+      ? "upscale_image"
+      : imageMaskAvailable
+        ? "mask"
+        : videoGenerateAvailable
+          ? "t2v"
+          : videoUpscaleAvailable
+            ? "upscale_video"
+            : speechAvailable && !musicAvailable
+              ? "speech"
+              : musicAvailable
+                ? "music"
+                : shapeAvailable
+                  ? "shape"
+                  : null;
+  const [mode, setMode] = useState<MediaGenerationMode>(
+    () =>
+      firstAvailableMode ??
+      (showImageGenSubmodes
+        ? "generate"
+        : showImageUpscaleSubmode
+          ? "upscale_image"
+          : showImageMaskSubmode
+            ? "mask"
             : showVideoGenSubmodes
               ? "t2v"
-              : "upscale_video",
+              : "upscale_video"),
   );
   const kind = mediaKindOfMode(mode);
   const lastSubModeRef = useRef<Record<MediaKind, MediaGenerationMode>>({
     image: imageGenerateAvailable ? "generate" : imageUpscaleAvailable ? "upscale_image" : imageMaskAvailable ? "mask" : "generate",
-    video: showVideoGenSubmodes ? "t2v" : "upscale_video",
+    video: videoGenerateAvailable ? "t2v" : videoUpscaleAvailable ? "upscale_video" : "t2v",
     audio: defaultAudioMode,
     shape: "shape",
   });
+  const prevImageGenAvailRef = useRef(imageGenerateAvailable);
+  const prevVideoGenAvailRef = useRef(videoGenerateAvailable);
 
   const [modelValue, setModelValue] = useState("");
   const [customModelMode, setCustomModelMode] = useState(false);
@@ -1509,57 +1556,93 @@ export function MediaStudio({
   }, [customModelMode, modelValue, modelsForKind]);
 
   useEffect(() => {
+    const lostImageGen = prevImageGenAvailRef.current && !imageGenerateAvailable;
+    const lostVideoGen = prevVideoGenAvailRef.current && !videoGenerateAvailable;
     const fallbackVideoMode: MediaGenerationMode = showVideoGenSubmodes ? "t2v" : "upscale_video";
+    const fallbackImageOrVideo: MediaGenerationMode = showImageGenSubmodes
+      ? "generate"
+      : showImageUpscaleSubmode
+        ? "upscale_image"
+        : showImageMaskSubmode
+          ? "mask"
+          : fallbackVideoMode;
     if (!imageTabAvailable && kind === "image") {
-      switchMode(fallbackVideoMode);
+      switchMode(firstAvailableMode ?? fallbackVideoMode);
     } else if (!audioAvailable && kind === "audio") {
-      switchMode(imageGenerateAvailable ? "generate" : imageUpscaleAvailable ? "upscale_image" : imageMaskAvailable ? "mask" : fallbackVideoMode);
-    } else if (!shapeAvailable && kind === "shape") {
-      switchMode(imageGenerateAvailable ? "generate" : imageUpscaleAvailable ? "upscale_image" : imageMaskAvailable ? "mask" : fallbackVideoMode);
-    } else if (mode === "generate" && !imageGenerateAvailable) {
-      switchMode(imageUpscaleAvailable ? "upscale_image" : imageMaskAvailable ? "mask" : fallbackVideoMode);
-    } else if (mode === "edit" && (!imageGenerateAvailable || editTabDisabled)) {
-      switchMode(imageGenerateAvailable ? "generate" : imageUpscaleAvailable ? "upscale_image" : imageMaskAvailable ? "mask" : fallbackVideoMode);
-    } else if (mode === "upscale_image" && !imageUpscaleAvailable) {
-      switchMode(imageGenerateAvailable ? "generate" : imageMaskAvailable ? "mask" : fallbackVideoMode);
-    } else if (mode === "mask" && !imageMaskAvailable) {
-      switchMode(imageGenerateAvailable ? "generate" : imageUpscaleAvailable ? "upscale_image" : fallbackVideoMode);
-    } else if (mode === "t2v" && !showVideoGenSubmodes) {
-      switchMode("upscale_video");
-    } else if (mode === "i2v" && (!showVideoGenSubmodes || i2vTabDisabled)) {
-      switchMode(fallbackVideoMode);
-    } else if (mode === "upscale_video" && !videoUpscaleAvailable) {
+      switchMode(firstAvailableMode ?? fallbackImageOrVideo);
+    } else if (!showShapeTab && kind === "shape") {
+      switchMode(firstAvailableMode ?? fallbackImageOrVideo);
+    } else if (
+      (mode === "generate" || mode === "edit") &&
+      (!showImageGenSubmodes || (lostImageGen && !customModelMode && firstAvailableMode !== null))
+    ) {
       switchMode(
-        showVideoGenSubmodes
-          ? "t2v"
-          : imageGenerateAvailable
-            ? "generate"
-            : imageUpscaleAvailable
-              ? "upscale_image"
-              : imageMaskAvailable
-                ? "mask"
-                : "t2v",
+        firstAvailableMode ??
+          (showImageUpscaleSubmode ? "upscale_image" : showImageMaskSubmode ? "mask" : fallbackVideoMode),
       );
+    } else if (mode === "edit" && editTabDisabled) {
+      switchMode(
+        showImageGenSubmodes
+          ? "generate"
+          : (firstAvailableMode ??
+              (showImageUpscaleSubmode ? "upscale_image" : showImageMaskSubmode ? "mask" : fallbackVideoMode)),
+      );
+    } else if (mode === "upscale_image" && !showImageUpscaleSubmode) {
+      switchMode(
+        imageGenerateAvailable
+          ? "generate"
+          : imageMaskAvailable
+            ? "mask"
+            : (firstAvailableMode ??
+                (showImageGenSubmodes ? "generate" : showImageMaskSubmode ? "mask" : fallbackVideoMode)),
+      );
+    } else if (mode === "mask" && !showImageMaskSubmode) {
+      switchMode(
+        imageGenerateAvailable
+          ? "generate"
+          : imageUpscaleAvailable
+            ? "upscale_image"
+            : (firstAvailableMode ??
+                (showImageGenSubmodes ? "generate" : showImageUpscaleSubmode ? "upscale_image" : fallbackVideoMode)),
+      );
+    } else if (
+      (mode === "t2v" || mode === "i2v") &&
+      (!showVideoGenSubmodes || (lostVideoGen && !customModelMode && videoUpscaleAvailable))
+    ) {
+      switchMode("upscale_video");
+    } else if (mode === "i2v" && i2vTabDisabled) {
+      switchMode(showVideoGenSubmodes ? "t2v" : "upscale_video");
+    } else if (mode === "upscale_video" && !showVideoUpscaleSubmode) {
+      switchMode(videoGenerateAvailable ? "t2v" : (firstAvailableMode ?? (showVideoGenSubmodes ? "t2v" : fallbackImageOrVideo)));
     } else if (mode === "speech" && !showSpeechSubmode) {
       switchMode("music");
     } else if ((mode === "music" || mode === "t2a") && !showMusicSubmode) {
       switchMode("speech");
     }
+    prevImageGenAvailRef.current = imageGenerateAvailable;
+    prevVideoGenAvailRef.current = videoGenerateAvailable;
   }, [
+    firstAvailableMode,
     imageTabAvailable,
     imageGenerateAvailable,
     imageUpscaleAvailable,
     imageMaskAvailable,
-    showVideoGenSubmodes,
+    showImageGenSubmodes,
+    showImageUpscaleSubmode,
+    showImageMaskSubmode,
+    videoGenerateAvailable,
     videoUpscaleAvailable,
+    showVideoGenSubmodes,
+    showVideoUpscaleSubmode,
     audioAvailable,
     showSpeechSubmode,
     showMusicSubmode,
-    shapeAvailable,
+    showShapeTab,
     kind,
     mode,
     editTabDisabled,
     i2vTabDisabled,
+    customModelMode,
   ]);
 
   const configuredDefaultModel =
@@ -1597,7 +1680,7 @@ export function MediaStudio({
     (activeEndpointSource === "video"
       ? settings.videoServer?.provider ?? "openai"
       : settings.server?.provider ?? "openai");
-  const showSteps = effectiveProvider === "openai" && (!isSpeechMode || customModelMode);
+  const showSteps = effectiveProvider === "openai" && (!isSpeechMode || customModelMode || !activeModelObj);
   const showGuidance = effectiveProvider === "openai";
   const showOutputFormat = kind === "image" && effectiveProvider === "openai";
   const showSeed = effectiveProvider === "openai" || (kind === "image" && activeModelObj?.geminiMethod !== "interactions");
@@ -1679,16 +1762,22 @@ export function MediaStudio({
   const maxRef2vaAudios = kind === "video" ? (activeModelObj?.capabilities.videoMaxRefAudios ?? 0) : 0;
   const showRef2vaSection = mode === "t2v" && (maxRef2vaImages > 0 || maxRef2vaVideos > 0 || maxRef2vaAudios > 0);
   const effectiveAudioModelId = modelValue.trim() || activeModelObj?.id || "";
+  const activeVideoSizePresets: readonly string[] = effectiveProvider === "gemini" ? GEMINI_VIDEO_SIZE_PRESETS : VIDEO_SIZE_PRESETS;
+  const activeDurationPresets: readonly number[] =
+    kind === "audio" ? SOUND_DURATION_PRESETS : effectiveProvider === "gemini" ? GEMINI_VIDEO_DURATION_PRESETS : VIDEO_DURATION_PRESETS;
   const audioMaxSeconds = kind === "audio" ? activeModelObj?.capabilities.audioMaxSeconds : undefined;
   const showSpeechInstructions = isSpeechMode && activeModelObj?.capabilities.audioInstructions !== false;
   const speechInstructionsRequired = isSpeechMode && activeModelObj?.capabilities.audioInstructionsRequired === true;
   const musicInstructionsOptional = isMusicMode && activeModelObj?.capabilities.audioInstructionsRequired === false;
   const audioHasVoiceLibrary = isSpeechMode && Boolean(activeModelObj?.capabilities.audioVoiceLibrary);
-  const audioHasVoice = isSpeechMode && (Boolean(activeModelObj?.capabilities.audioVoice) || customModelMode);
+  const audioHasVoice = isSpeechMode && (Boolean(activeModelObj?.capabilities.audioVoice) || customModelMode || !activeModelObj);
   const showVoiceField = isSpeechMode && (audioHasVoiceLibrary || audioHasVoice);
-  const maxAudioRefs = isSpeechMode ? (activeModelObj?.capabilities.audioMaxReferences ?? (customModelMode ? 1 : 0)) : 0;
+  const maxAudioRefs = isSpeechMode ? (activeModelObj?.capabilities.audioMaxReferences ?? (customModelMode || !activeModelObj ? 1 : 0)) : 0;
   const showVoiceReferences = isSpeechMode && maxAudioRefs > 0;
   const cachedLibraryVoices = effectiveAudioModelId ? voicesByModel[effectiveAudioModelId] : undefined;
+
+  const voiceServerUrl = settings.server?.url;
+  useEffect(() => setVoicesByModel((known) => (Object.keys(known).length === 0 ? known : {})), [voiceServerUrl]);
 
   useEffect(() => {
     if (!audioHasVoiceLibrary || !effectiveAudioModelId) {
@@ -1727,15 +1816,15 @@ export function MediaStudio({
         setVoicesLoadingModel((current) => (current === targetModel ? null : current));
       }
     };
-  }, [audioHasVoiceLibrary, effectiveAudioModelId, voicesByModel, voicesRetryTick]);
+  }, [audioHasVoiceLibrary, effectiveAudioModelId, voicesByModel, voicesRetryTick, voiceServerUrl]);
 
   useEffect(() => {
     if (kind !== "audio" || audioMaxSeconds === undefined) return;
-    if (duration.trim() !== "" && Number.isFinite(Number(duration)) && Number(duration) > audioMaxSeconds) {
+    if (exceedsSeconds(duration, audioMaxSeconds)) {
       setDuration("");
       setCustomDurationMode(false);
     }
-  }, [kind, audioMaxSeconds, duration]);
+  }, [kind, audioMaxSeconds]);
 
   useEffect(() => {
     if (!isSpeechMode) return;
@@ -1811,23 +1900,10 @@ export function MediaStudio({
 
   useEffect(() => {
     if (!isShapeMode) return;
-    if (shapeFormats && shapeFormats.length > 0 && !shapeFormats.includes(shapeFormat)) {
-      setShapeFormat(shapeFormats[0]!);
-    }
-    if (octreeResolution.trim() !== "") {
-      const n = Number(octreeResolution);
-      const invalid =
-        !Number.isInteger(n) ||
-        n < 2 ||
-        (shapeResolutionBounds !== undefined && (n < shapeResolutionBounds[0] || n > shapeResolutionBounds[1]));
-      if (invalid) setOctreeResolution("");
-    }
-    if (steps.trim() !== "") {
-      const n = Number(steps);
-      const invalid = !Number.isInteger(n) || n < 2 || (shapeMaxSteps !== undefined && n > shapeMaxSteps);
-      if (invalid) setSteps("");
-    }
-  }, [isShapeMode, shapeFormats, shapeFormat, shapeResolutionBounds, octreeResolution, shapeMaxSteps, steps]);
+    setShapeFormat((chosen) => (shapeFormats && shapeFormats.length > 0 && !shapeFormats.includes(chosen) ? shapeFormats[0]! : chosen));
+    setOctreeResolution((typed) => (fitsShapeResolution(typed, shapeResolutionBounds) ? typed : ""));
+    setSteps((typed) => (fitsShapeSteps(typed, shapeMaxSteps) ? typed : ""));
+  }, [isShapeMode, shapeFormats, shapeResolutionBounds, shapeMaxSteps]);
 
   useEffect(() => {
     if (isUpscaleMode && creativity !== "" && !isValidCreativitySelection(creativity, activeModelObj?.capabilities.upscaleLevels)) {
@@ -1850,6 +1926,31 @@ export function MediaStudio({
       return [];
     });
   };
+
+  const keepFirstRefs = (setter: (updater: (prev: MultiRefItem[]) => MultiRefItem[]) => void, most: number) => {
+    setter((prev) => {
+      if (prev.length <= most) return prev;
+      for (const item of prev.slice(most)) releaseBlobUrl(item.previewUrl);
+      return prev.slice(0, most);
+    });
+  };
+
+  useEffect(() => {
+    if (!activeModelObj || customModelMode) return;
+    if (kind === "image") keepFirstRefs(setAdditionalRefs, Math.max(0, maxImageRefs - 1));
+    if (kind === "video") {
+      keepFirstRefs(setRef2vaImages, maxRef2vaImages);
+      keepFirstRefs(setRef2vaVideos, maxRef2vaVideos);
+      keepFirstRefs(setRef2vaAudios, maxRef2vaAudios);
+    }
+  }, [activeModelObj, customModelMode, kind, maxImageRefs, maxRef2vaImages, maxRef2vaVideos, maxRef2vaAudios]);
+
+  const showsVideoMenus = mode === "t2v" || mode === "i2v";
+  useEffect(() => {
+    if (!showsVideoMenus) return;
+    if (!customSizeMode && size !== "" && !activeVideoSizePresets.includes(size)) setSize("");
+    if (!customDurationMode && duration !== "" && duration !== "auto" && !activeDurationPresets.includes(Number(duration))) setDuration("");
+  }, [showsVideoMenus, effectiveProvider, size, customSizeMode, duration, customDurationMode]);
 
   const addMultiRefUpload = (
     file: File,
@@ -1912,6 +2013,7 @@ export function MediaStudio({
         },
       );
       if (snapshot.error) setComposerError(snapshot.error);
+      setVoicesByModel({});
     } catch (error) {
       setComposerError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -2007,18 +2109,35 @@ export function MediaStudio({
     if (nextKind === kind) return;
     let target = lastSubModeRef.current[nextKind];
     if (nextKind === "image") {
-      if (target === "generate" && !imageGenerateAvailable) {
-        target = imageUpscaleAvailable ? "upscale_image" : imageMaskAvailable ? "mask" : "generate";
-      } else if (target === "edit" && (!imageGenerateAvailable || editTabDisabled)) {
-        target = imageGenerateAvailable ? "generate" : imageUpscaleAvailable ? "upscale_image" : "mask";
-      } else if (target === "upscale_image" && !imageUpscaleAvailable) {
-        target = imageGenerateAvailable ? "generate" : "mask";
-      } else if (target === "mask" && !imageMaskAvailable) {
-        target = imageGenerateAvailable ? "generate" : "upscale_image";
+      if (imageGenerateAvailable || imageUpscaleAvailable || imageMaskAvailable) {
+        if (
+          (target === "generate" && !imageGenerateAvailable) ||
+          (target === "edit" && (!imageGenerateAvailable || editTabDisabled)) ||
+          (target === "upscale_image" && !imageUpscaleAvailable) ||
+          (target === "mask" && !imageMaskAvailable)
+        ) {
+          target = imageGenerateAvailable ? "generate" : imageUpscaleAvailable ? "upscale_image" : "mask";
+        }
+      } else if (target === "generate" && !showImageGenSubmodes) {
+        target = showImageUpscaleSubmode ? "upscale_image" : showImageMaskSubmode ? "mask" : "generate";
+      } else if (target === "edit" && (!showImageGenSubmodes || editTabDisabled)) {
+        target = showImageGenSubmodes ? "generate" : showImageUpscaleSubmode ? "upscale_image" : "mask";
+      } else if (target === "upscale_image" && !showImageUpscaleSubmode) {
+        target = showImageGenSubmodes ? "generate" : "mask";
+      } else if (target === "mask" && !showImageMaskSubmode) {
+        target = showImageGenSubmodes ? "generate" : "upscale_image";
       }
     }
     if (nextKind === "video") {
-      if (target === "upscale_video" && !videoUpscaleAvailable) {
+      if (videoGenerateAvailable || videoUpscaleAvailable) {
+        if (
+          (target === "t2v" && !videoGenerateAvailable) ||
+          (target === "i2v" && (!videoGenerateAvailable || i2vTabDisabled)) ||
+          (target === "upscale_video" && !videoUpscaleAvailable)
+        ) {
+          target = videoGenerateAvailable ? "t2v" : "upscale_video";
+        }
+      } else if (target === "upscale_video" && !showVideoUpscaleSubmode) {
         target = "t2v";
       } else if (target === "t2v" && !showVideoGenSubmodes) {
         target = "upscale_video";
@@ -2027,14 +2146,13 @@ export function MediaStudio({
       }
     }
     if (nextKind === "audio") {
-      target =
-        target === "speech" && showSpeechSubmode
-          ? "speech"
-          : (target === "music" || target === "t2a") && showMusicSubmode
-            ? "music"
-            : showMusicSubmode
-              ? "music"
-              : "speech";
+      if (target === "speech" && !speechAvailable && musicAvailable) {
+        target = "music";
+      } else if ((target === "music" || target === "t2a") && !musicAvailable && speechAvailable) {
+        target = "speech";
+      } else if (target !== "speech" && target !== "music") {
+        target = speechAvailable && !musicAvailable ? "speech" : "music";
+      }
     }
     switchMode(target);
   };
@@ -2436,18 +2554,31 @@ export function MediaStudio({
       gen.mode === "t2a"
         ? modelsForMediaKind(settings, models, "audio").find((model) => model.id === gen.model)
         : undefined;
+    const fallbackReuseVideoMode: MediaGenerationMode = showVideoGenSubmodes ? "t2v" : "upscale_video";
     const nextMode: MediaGenerationMode =
-      gen.kind === "image" && !imageTabAvailable
-        ? "t2v"
-        : gen.mode === "t2a"
-          ? legacyAudioModel?.capabilities.audioKind === "speech"
-            ? "speech"
-            : legacyAudioModel?.capabilities.audioKind === "music"
-              ? "music"
-              : musicAvailable
-                ? "music"
-                : "speech"
-          : gen.mode;
+      (gen.mode === "generate" || gen.mode === "edit") && !imageGenerateAvailable
+        ? videoGenerateAvailable
+          ? "t2v"
+          : (firstAvailableMode ?? "t2v")
+        : gen.mode === "upscale_image" && !showImageUpscaleSubmode
+          ? (firstAvailableMode ?? fallbackReuseVideoMode)
+          : gen.mode === "mask" && !showImageMaskSubmode
+            ? (firstAvailableMode ?? fallbackReuseVideoMode)
+            : gen.mode === "upscale_video" && !showVideoUpscaleSubmode
+              ? videoGenerateAvailable
+                ? "t2v"
+                : (firstAvailableMode ?? fallbackReuseVideoMode)
+              : gen.mode === "shape" && !showShapeTab
+                ? (firstAvailableMode ?? fallbackReuseVideoMode)
+                : gen.mode === "t2a"
+                  ? legacyAudioModel?.capabilities.audioKind === "speech"
+                    ? "speech"
+                    : legacyAudioModel?.capabilities.audioKind === "music"
+                      ? "music"
+                      : speechAvailable && !musicAvailable
+                        ? "speech"
+                        : "music"
+                  : gen.mode;
     const sameKind = mediaKindOfMode(nextMode) === gen.kind;
     setMode(nextMode);
     lastSubModeRef.current[mediaKindOfMode(nextMode)] = nextMode;
@@ -2593,8 +2724,10 @@ export function MediaStudio({
       const nextRebalance = rebalanceSelectValue(gen.rebalance);
       setRebalance(isValidRebalanceSelection(nextRebalance, targetModelObj?.capabilities.imageRebalance) ? nextRebalance : "");
     } else if (sameKind && gen.kind === "audio") {
-      setDuration(typeof gen.seconds === "number" ? String(gen.seconds) : "");
-      setCustomDurationMode(typeof gen.seconds === "number" && !(SOUND_DURATION_PRESETS as readonly number[]).includes(gen.seconds));
+      const maxSeconds = targetModelObj?.capabilities.audioMaxSeconds ?? audioMaxSeconds;
+      const reusedSeconds = typeof gen.seconds === "number" && (maxSeconds === undefined || gen.seconds <= maxSeconds) ? gen.seconds : null;
+      setDuration(reusedSeconds !== null ? String(reusedSeconds) : "");
+      setCustomDurationMode(reusedSeconds !== null && !(SOUND_DURATION_PRESETS as readonly number[]).includes(reusedSeconds));
     } else if (sameKind) {
       const targetSize = gen.size ?? gen.aspectRatio ?? "";
       setSize(targetSize);
@@ -2644,20 +2777,37 @@ export function MediaStudio({
     );
   }
 
-  const activeVideoSizePresets = effectiveProvider === "gemini" ? GEMINI_VIDEO_SIZE_PRESETS : VIDEO_SIZE_PRESETS;
-  const activeDurationPresets =
-    kind === "audio" ? SOUND_DURATION_PRESETS : effectiveProvider === "gemini" ? GEMINI_VIDEO_DURATION_PRESETS : VIDEO_DURATION_PRESETS;
   const galleryFilters: ("all" | MediaKind)[] = [
     "all",
     "image",
     "video",
     ...(audioAvailable || generations.some((gen) => gen.kind === "audio") ? (["audio"] as const) : []),
-    ...(shapeAvailable || generations.some((gen) => gen.kind === "shape") ? (["shape"] as const) : []),
+    ...(showShapeTab || generations.some((gen) => gen.kind === "shape") ? (["shape"] as const) : []),
   ];
   const selectModelValue = customModelMode ? "__custom__" : modelValue;
   const selectSizeValue = customSizeMode ? "__custom__" : size;
   const selectDurationValue = customDurationMode ? "__custom__" : duration;
   const modelPills = activeModelObj ? modelCapabilityPills(activeModelObj, mode) : [];
+  const undiscoveredModelHint =
+    modelsForKind.length === 0 && configuredDefaultModel === "" && !customModelMode
+      ? (mode === "generate" || mode === "edit") && models !== null && models.error === null
+        ? words.noImageModelHint
+        : mode === "upscale_image"
+          ? words.noImageUpscaleModelHint
+          : mode === "mask"
+            ? words.noMaskModelHint
+            : mode === "upscale_video"
+              ? words.noVideoUpscaleModelHint
+              : mode === "t2v" || mode === "i2v"
+                ? words.noVideoModelHint
+                : mode === "speech"
+                  ? words.noSpeechModelHint
+                  : mode === "music" || mode === "t2a"
+                    ? words.noSoundModelHint
+                    : mode === "shape"
+                      ? words.noShapeModelHint
+                      : null
+      : null;
 
   return (
     <div className="media-studio">
@@ -2695,7 +2845,7 @@ export function MediaStudio({
                 {words.modalities.audio}
               </button>
             )}
-            {shapeAvailable && (
+            {showShapeTab && (
               <button
                 type="button"
                 role="tab"
@@ -2724,7 +2874,7 @@ export function MediaStudio({
         <div className="media-studio-submodes" role="tablist" aria-label={words.modeGroup}>
           {kind === "image" && (
             <>
-              {imageGenerateAvailable &&
+              {showImageGenSubmodes &&
                 (["generate", "edit"] as const).map((each) => (
                   <button
                     key={each}
@@ -2738,7 +2888,7 @@ export function MediaStudio({
                     {words.modes[each]}
                   </button>
                 ))}
-              {imageUpscaleAvailable && (
+              {showImageUpscaleSubmode && (
                 <button
                   type="button"
                   role="tab"
@@ -2749,7 +2899,7 @@ export function MediaStudio({
                   {words.modes.upscale_image}
                 </button>
               )}
-              {imageMaskAvailable && (
+              {showImageMaskSubmode && (
                 <button
                   type="button"
                   role="tab"
@@ -2778,7 +2928,7 @@ export function MediaStudio({
                     {words.modes[each]}
                   </button>
                 ))}
-              {videoUpscaleAvailable && (
+              {showVideoUpscaleSubmode && (
                 <button
                   type="button"
                   role="tab"
@@ -2877,9 +3027,9 @@ export function MediaStudio({
           )}
         </div>
 
-        {kind !== "image" && kind !== "shape" && modelsForKind.length === 0 && (
+        {undiscoveredModelHint && (
           <div className="media-settings-hint-box media-studio-video-hint">
-            <span>{isSpeechMode ? words.noSpeechModelHint : kind === "audio" ? words.noSoundModelHint : words.noVideoModelHint}</span>{" "}
+            <span>{undiscoveredModelHint}</span>{" "}
             <button type="button" className="link" onClick={onOpenSettings}>
               {words.openSettings}
             </button>

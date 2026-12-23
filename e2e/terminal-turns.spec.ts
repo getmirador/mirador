@@ -37,6 +37,9 @@ function sessionIdTheAppRegistered(): string | undefined {
     .find(({ entrypoint, cwd }) => entrypoint === "sdk-ts" && realpathSync.native(cwd) === host.projectDirInTerminal)?.sessionId;
 }
 
+/** A message as it was typed: Claude Code puts its reminders, such as how to attribute commits, before it. */
+const withoutReminders = (message: string) => message.replace(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/g, "");
+
 /** What Claude Code writes for a session in a terminal; this test process stands in for the running terminal. */
 function openInTerminal(sessionId: string, status: string) {
   mkdirSync(sessionRegistry, { recursive: true });
@@ -96,7 +99,7 @@ test("turns taken in a terminal join the conversation once the terminal is idle,
   await sendMessage(page, "Mirador task");
   await waitForTurnToEnd(page);
   await expect(timeline).toContainText("Answered: Mirador task");
-  const miradorTurn = api.history.find((messages) => messages.includes("user: Mirador task"));
+  const miradorTurn = api.history.map((messages) => messages.map(withoutReminders)).find((messages) => messages.includes("user: Mirador task"));
   expect(miradorTurn).toContain("user: Terminal task");
   expect(miradorTurn).toContain("assistant: Answered: Terminal task");
 });

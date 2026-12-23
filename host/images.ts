@@ -3,7 +3,7 @@ import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { HostProblemError } from "../shared/host-problems.ts";
-import { extensionFor, isImageId, mimeTypeOf, type ImageExtension } from "../shared/images.ts";
+import { extensionFor, imageTypes, isImageId, mimeTypeOf, type ImageExtension } from "../shared/images.ts";
 
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
@@ -44,9 +44,11 @@ export class ImageStore {
   constructor(private readonly directory: string) {}
 
   async save(conversationId: string, mimeType: string, bytes: ArrayBuffer): Promise<string> {
-    const extension = extensionFor(mimeType);
-    if (!extension) throw new HostProblemError({ code: "image-type-unsupported", type: mimeType || "unknown" });
     if (bytes.byteLength > MAX_IMAGE_BYTES) throw new HostProblemError({ code: "image-at-most", megabytes: MAX_IMAGE_BYTES / 1024 / 1024 });
+    const extension = detectImageExtension(new Uint8Array(bytes));
+    if (!extension) {
+      throw new HostProblemError({ code: "image-type-unsupported", type: mimeType && !extensionFor(mimeType) ? mimeType : "unknown" });
+    }
     const imageId = `${crypto.randomUUID()}.${extension}`;
     mkdirSync(this.folder(conversationId), { recursive: true, mode: 0o700 });
     await Bun.write(join(this.folder(conversationId), imageId), bytes);
@@ -79,7 +81,9 @@ export class ImageStore {
   async contentBlock(conversationId: string, imageId: string): Promise<acp.ContentBlock> {
     const file = this.file(conversationId, imageId);
     if (!(await file.exists())) throw new HostProblemError({ code: "image-missing" });
-    return { type: "image", mimeType: mimeTypeOf(imageId), data: Buffer.from(await file.arrayBuffer()).toString("base64") };
+    const buffer = await file.arrayBuffer();
+    const detected = detectImageExtension(new Uint8Array(buffer));
+    return { type: "image", mimeType: detected ? imageTypes[detected] : mimeTypeOf(imageId), data: Buffer.from(buffer).toString("base64") };
   }
 
   delete(conversationId: string, imageId: string) {

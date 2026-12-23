@@ -4,6 +4,7 @@ import type { NewerVersion } from "../shared/newer-version.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import type { SystemNotification } from "../shared/system-notifications.ts";
 import type { WaitingSummary } from "../shared/waiting.ts";
+import { until } from "./until.ts";
 
 const notification: SystemNotification = { kind: "question", conversationId: "c1", title: "Fix the tray menu", workspace: "mirador", body: "Asks: Which layout?" };
 
@@ -93,7 +94,7 @@ describe("host notifications in the desktop app", () => {
     sockets[0]!.receive({ type: "running-turns.counted", count: 3 });
     sockets[0]!.hostGoesAway();
     expect(runningTurnsCounts).toEqual([3, 0]);
-    await Bun.sleep(20);
+    await until(() => sockets.length >= 2);
     sockets[1]!.receive({ type: "running-turns.counted", count: 1 });
     expect(runningTurnsCounts).toEqual([3, 0, 1]);
     notifications.stop();
@@ -108,7 +109,7 @@ describe("host notifications in the desktop app", () => {
       { count: 2, mostUrgent: "done", conversations: [] },
       { count: 0, mostUrgent: null, conversations: [] },
     ]);
-    await Bun.sleep(20);
+    await until(() => sockets.length >= 2);
     expect(sockets).toHaveLength(2);
     sockets[1]!.receive({ type: "waiting.counted", count: 1, mostUrgent: "decision", conversations: [] });
     expect(waitings.at(-1)).toEqual({ count: 1, mostUrgent: "decision", conversations: [] });
@@ -129,7 +130,7 @@ describe("host notifications in the desktop app", () => {
     const { notifications, sockets } = listen();
     notifications.start();
     sockets[0]!.hostGoesAway();
-    await Bun.sleep(20);
+    await until(() => sockets.length >= 2);
     expect(sockets).toHaveLength(2);
     notifications.stop();
     expect(sockets[1]!.closed).toBe(true);
@@ -145,7 +146,7 @@ describe("host notifications in the desktop app", () => {
     await Bun.sleep(20);
     expect(sockets).toHaveLength(0);
     token = "written";
-    await Bun.sleep(20);
+    await until(() => sockets.length >= 1);
     expect(sockets[0]?.headers.Cookie).toBe("mirador_token=written");
     notifications.stop();
   });

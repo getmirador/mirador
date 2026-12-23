@@ -39,7 +39,16 @@ const isRunnableFile = (path: string) => {
   }
 };
 
-export const foldersOnPath = () => (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+/** Where the opencode is that a Playwright project runs its specs on, as "old opencode" of playwright.config.ts does; empty for any other, and outside a test. */
+function opencodeFolderOfProject(): string[] {
+  try {
+    return [test.info().project.metadata.opencodeFolder ?? []].flat();
+  } catch {
+    return [];
+  }
+}
+
+export const foldersOnPath = () => [...opencodeFolderOfProject(), ...(process.env.PATH ?? "").split(delimiter).filter(Boolean)];
 
 /**
  * The first of `folders` that `name` runs from: Windows finds a program with an extension from PATHEXT. That lists them
@@ -304,7 +313,7 @@ export class TestHost {
    * that wants a tunnel sets its own.
    */
   private baseEnvironment(): NodeJS.ProcessEnv {
-    if (!process.env.MIRADOR_E2E_MINIMAL_ENV) return withoutOwnersSettings(process.env);
+    if (!process.env.MIRADOR_E2E_MINIMAL_ENV) return { ...withoutOwnersSettings(process.env), ...pathOf(foldersOnPath()) };
     const bunDir = dirname(programOnPath("bun"));
     return {
       HOME: homedir(),

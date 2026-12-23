@@ -8,6 +8,7 @@ import type { SandboxMembers } from "../host/sandbox/network-questions.ts";
 import { MOST_SANDBOX_CONNECTIONS_KEPT, Store } from "../host/store.ts";
 import { roomSandbox, workspaceSandbox, type SandboxOwner } from "../shared/sandbox.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
+import { until } from "./until.ts";
 
 const OWNER = workspaceSandbox("w1");
 const asked = (host: string, asker: string | null = "c1"): ConnectionAsked => ({ asker, method: "CONNECT", host, port: 443, path: null });
@@ -53,7 +54,7 @@ describe("what a sandbox's proxy tells of its connections", () => {
     const store = storeWithConversation();
     const log = new SandboxNetworkLog(store, membersOfW1, () => {}, Date.now, 10);
     log.watchOf(OWNER, null).refused(asked("a.test"), "closed", "a.test");
-    await Bun.sleep(100);
+    await until(() => hostsOf(store).length > 0);
     expect(hostsOf(store)).toEqual(["a.test"]);
     log.stop();
     log.watchOf(OWNER, null).refused(asked("b.test"), "closed", "b.test");

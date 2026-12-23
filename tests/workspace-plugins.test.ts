@@ -35,6 +35,7 @@ import type { ServerMessage } from "../shared/protocol.ts";
 import { type SandboxSetting } from "../shared/sandbox.ts";
 import { pluginRows } from "../web/plugin-rows.ts";
 import { aStore, bringInAll, exportOf, importInto, textOf } from "./settings-move.ts";
+import { until } from "./until.ts";
 
 const BOARD_FIXTURES = join(import.meta.dir, "fixtures", "canvas-plugins");
 const TALLY_FIXTURES = join(import.meta.dir, "fixtures", "workspace-tab-plugins");
@@ -483,7 +484,7 @@ describe("per-workspace plugin gating and API 36 scope enforcement", () => {
       expect(w2Tabs).toContainEqual(expect.objectContaining({ type: "plugin-tab.state", plugin: "tally", shown: true }));
 
       // Live tab state push fired for w1.
-      await Bun.sleep(10);
+      await until(() => h.publishedTabStates.some(({ workspaceId, message }) => workspaceId === "w1" && message.type === "plugin-tab.state" && message.plugin === "tally" && !message.shown));
       expect(h.publishedTabStates).toContainEqual({
         workspaceId: "w1",
         message: expect.objectContaining({ type: "plugin-tab.state", plugin: "tally", shown: false }),
@@ -612,7 +613,7 @@ describe("per-workspace plugin gating and API 36 scope enforcement", () => {
         // Declining keeps Preview off and notifies the agent.
         h.canvas.answer(firstAsk.id, { label: "Not now" });
       }
-      await Bun.sleep(10);
+      await until(() => !!h.sentMessages.at(-1)?.text.includes("Preview stays off in alpha."));
       expect(await h.toolNames("c1")).not.toContain("preview_snap");
       expect(h.sentMessages.at(-1)?.text).toContain("Preview stays off in alpha.");
 
@@ -621,7 +622,7 @@ describe("per-workspace plugin gating and API 36 scope enforcement", () => {
       const secondAsk = h.canvas.list("c1").at(-1);
       expect(secondAsk?.kind).toBe("ask");
       if (secondAsk?.kind === "ask") h.canvas.answer(secondAsk.id, { label: enableAnswerFor("alpha") });
-      await Bun.sleep(10);
+      await until(() => !!h.sentMessages.at(-1)?.text.includes("Preview is now enabled in alpha"));
 
       expect(h.store.findWorkspace("w1")?.plugins?.preview).toBe(true);
       expect(await h.toolNames("c1")).toContain("preview_snap");

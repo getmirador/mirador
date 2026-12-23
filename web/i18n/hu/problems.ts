@@ -96,6 +96,7 @@ export const problems: Messages["problems"] = {
     "profile-plugins-off-invalid": "A profilban kikapcsolt bővítmények bővítménynevek listája kell legyen.",
     "last-profile": "A Miradornak kell egy profil, amellyel beszélgetéseket indíthat: hozz létre egy másikat, mielőtt ezt törlöd.",
     "only-own-pages-set-up-voice": "Ezen a Macen csak a Mirador saját oldalai állíthatják be a hangot.",
+    "only-own-pages-set-up-computer": "Csak a Mirador saját oldalai állíthatják be a számítógép irányítását.",
     "voice-model-in-use": "A hangbeállítások ezt a modellt használják. Válassz másikat, és mentsd el, mielőtt eltávolítod.",
     "group-gone": "Ez a csoport már nincs meg",
     "lands-before-one-elsewhere": "Csak olyan munkaterület vagy csoport elé kerülhet, amely abban a csoportban van, ahová kerül",
@@ -437,6 +438,7 @@ export const problems: Messages["problems"] = {
   droppedFileNameUnusable: (name) => `Nem lehet átmásolni ezt a fájlt: ${name}.`,
   voiceEngineModelBeingRemoved: (model) => `Eltávolítása folyamatban van erről a Macről: ${model}.`,
   voiceEngineModelDownloading: (model) => `Letöltése még tart: ${model}. A Beállítások → Hang részben látod, hol tart.`,
+  noDesktopSession: "A Mirador nem ér el asztalt ezen a gépen. Jelentkezz be a gép képernyőjén, aztán indítsd onnan a Miradort, vagy ellenőrizd újra.",
   voiceEngineModelNotOnMac: (model) => `Nincs ezen a Macen: ${model}. A Beállítások → Hang részben letöltheted.`,
   voiceProfileHasNoKey: (profile) => `Ennek a profilnak a környezetében nincs ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN vagy OPENAI_API_KEY: ${profile}.`,
   speechServerTimedOut: (minutes) => `A beszédfelismerő szerver ${minutes} percen belül nem válaszolt.`,
@@ -473,6 +475,7 @@ export const problems: Messages["problems"] = {
   pluginWindowNeedsNewerApi: (brought, named) =>
     `a vászon host moduljának van ablaka, vagy figyeli a tevékenységet, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   workspaceTabNeedsNewerApi: (brought, named) => `a vászon host moduljának van munkaterület-lapja, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
+  tabPerConversationNeedsNewerApi: (brought, named) => `a vászon host moduljának beszélgetésenként külön állapotú munkaterület-lapja van, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   roomTabNeedsNewerApi: (brought, named) => `a vászon host moduljának van szobalapja vagy szobaválaszokat figyel, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginBackgroundNeedsNewerApi: (brought, named) => `a vászon host modulja a háttérben is dolgozik, ami a bővítmény-API ${brought}. változatával jelent meg; a plugin.json-ban megadott API: ${named}`,
   pluginTypedSettingsNeedNewerApi: (brought, named) =>

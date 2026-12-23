@@ -34,6 +34,14 @@ export function ScopeBadge({ scope }: { scope: SettingsScope }) {
   );
 }
 
+export function ExperimentalBadge() {
+  return (
+    <span className="settings-experimental" data-hint={t.settings.experimentalHint}>
+      {t.settings.experimental}
+    </span>
+  );
+}
+
 /** Whether what a search found shows this title already, as the name of the page it is on. */
 function useTitledByPage(title: string) {
   const { query, page } = useContext(SettingsSearchContext);
@@ -57,6 +65,8 @@ interface SettingsSectionProps extends Omit<HTMLAttributes<HTMLElement>, "title"
   title: string;
   /** Shown beside the title, in place of saying it in the hint. */
   scope: SettingsScope;
+  /** Shown beside the title when the feature is still experimental. */
+  experimental?: boolean;
   /** Under the title, and searched where it is text. */
   hint?: ReactNode;
   /** More of what finds the whole section, such as the words of a hint that isn't plain text. */
@@ -66,21 +76,29 @@ interface SettingsSectionProps extends Omit<HTMLAttributes<HTMLElement>, "title"
 }
 
 /** A heading of Settings and the settings under it, all of them shown where the search finds the section itself. */
-export function SettingsSection({ title, scope, hint, foundAlsoBy = [], heading, className, children, ...attributes }: SettingsSectionProps) {
+export function SettingsSection({ title, scope, experimental = false, hint, foundAlsoBy = [], heading, className, children, ...attributes }: SettingsSectionProps) {
   const found = useFoundBySearch();
   const titledByPage = useTitledByPage(title);
   return (
     <section
       className={className ? `settings-section ${className}` : "settings-section"}
-      data-found={found([title, ...(typeof hint === "string" ? [hint] : []), ...(scope ? [t.settings.scope[scope]] : []), ...foundAlsoBy])}
+      data-found={found([
+        title,
+        ...(typeof hint === "string" ? [hint] : []),
+        ...(scope ? [t.settings.scope[scope]] : []),
+        ...(experimental ? [t.settings.experimental] : []),
+        ...foundAlsoBy,
+      ])}
       {...attributes}
     >
       {heading ? (
         <div className="settings-section-heading">{heading}</div>
       ) : titledByPage ? (
-        scope && (
+        (scope || experimental) && (
           <div className="settings-section-heading">
-            <ScopeBadge scope={scope} />
+            {scope && <ScopeBadge scope={scope} />}
+            {scope && experimental && " "}
+            {experimental && <ExperimentalBadge />}
           </div>
         )
       ) : (
@@ -88,6 +106,8 @@ export function SettingsSection({ title, scope, hint, foundAlsoBy = [], heading,
           {title}
           {scope && " "}
           {scope && <ScopeBadge scope={scope} />}
+          {experimental && " "}
+          {experimental && <ExperimentalBadge />}
         </h3>
       )}
       {hint && <p className="hint settings-section-hint">{hint}</p>}

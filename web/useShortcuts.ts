@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { isCanvasFrameMessage } from "../shared/canvas-document.ts";
 import { focusedFrameSending } from "./focused-frame.ts";
-import { commandFor, repeatsWhenHeld, typingStateOf, type ShortcutCommand } from "./shortcuts.ts";
+import { commandFor, isRecordingShortcut, repeatsWhenHeld, typingStateOf, type ShortcutCommand } from "./shortcuts.ts";
 import { terminalKeyAction } from "./terminal-keys.ts";
 
 /** A terminal's find field is a text field for every other key, but its own find key selects its query again. */
@@ -20,6 +20,7 @@ export function useShortcuts(onCommand: (command: ShortcutCommand, fromCanvas: b
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isRecordingShortcut()) return;
       const command = commandFor(event, typingStateOf(document.activeElement));
       if (!command || !handled.current(command) || reselectsTerminalFind(event)) return;
       event.preventDefault();
@@ -27,6 +28,7 @@ export function useShortcuts(onCommand: (command: ShortcutCommand, fromCanvas: b
       latest.current(command, false);
     };
     const onFrameMessage = (event: MessageEvent) => {
+      if (isRecordingShortcut()) return;
       if (!focusedFrameSending(event) || !isCanvasFrameMessage(event.data) || event.data.kind !== "key") return;
       const command = commandFor(event.data, event.data.typing ? "typing" : "not-typing");
       if (command && handled.current(command) && (!event.data.repeat || repeatsWhenHeld(command))) latest.current(command, true);

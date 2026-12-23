@@ -139,8 +139,14 @@ test("a Claude Code conversation's statusline counts down its prompt cache, besi
   await expect(cache).toHaveAttribute("data-hint", /keeps this conversation so far for 1h after each request/);
 
   await test.step("where the command's output and the chips beside it don't fit one row, the chips move under the output rather than break its line, and the switch still closes the bar", async () => {
-    const viewport = page.viewportSize()!;
-    await page.setViewportSize({ width: 1280, height: viewport.height });
+    // How wide the output and the chips are depends on the platform's fonts, so the strip gets a width between the output's and both together.
+    await statusline.evaluate((strip) => {
+      const printed = document.createRange();
+      printed.selectNodeContents(strip.querySelector(".statusline-line")!);
+      const { paddingLeft, paddingRight } = getComputedStyle(strip.querySelector(".statusline-terminal")!);
+      const printedWidth = printed.getBoundingClientRect().width + parseFloat(paddingLeft) + parseFloat(paddingRight);
+      strip.style.width = `${printedWidth + strip.querySelector(".prompt-cache")!.getBoundingClientRect().width / 2}px`;
+    });
     const layout = () =>
       statusline.evaluate((strip) => {
         const box = (selector: string) => strip.querySelector(selector)!.getBoundingClientRect();
@@ -152,7 +158,7 @@ test("a Claude Code conversation's statusline counts down its prompt cache, besi
         };
       });
     await expect.poll(layout).toEqual({ printedLines: 1, chipsUnderPrinted: true, switchClosesBar: true });
-    await page.setViewportSize(viewport);
+    await statusline.evaluate((strip) => strip.style.removeProperty("width"));
   });
 
   await statusline.getByRole("button", { name: "Built-in" }).click();

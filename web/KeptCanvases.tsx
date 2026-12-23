@@ -19,13 +19,18 @@ interface AppsState {
   appDocuments: Record<string, AppDocumentState>;
   workspaceTabs: Record<string, string>;
   pluginTabs: Record<string, Record<string, PluginTabState>>;
+  conversationPluginTabs: Record<string, Record<string, PluginTabState>>;
 }
 
 /** The plugins' tabs a workspace gets, once their host code said so. */
-const tabsOfWorkspace = (titles: Record<string, string>, states: Record<string, PluginTabState> | undefined): WorkspacePluginTab[] =>
+const tabsOfWorkspace = (
+  titles: Record<string, string>,
+  ofWorkspace: Record<string, PluginTabState> = {},
+  ofConversation: Record<string, PluginTabState> = {},
+): WorkspacePluginTab[] =>
   Object.entries(titles).flatMap(([plugin, title]) => {
-    const tab = states?.[plugin];
-    return tab?.shown ? [{ plugin, title, state: tab.state, problem: tab.problem }] : [];
+    const tab = ofConversation[plugin] ?? ofWorkspace[plugin];
+    return tab?.shown ? [{ plugin, title, state: tab.state, problem: tab.problem, perConversation: plugin in ofConversation }] : [];
   });
 
 /** The conversations whose canvas was shown, the one shown now included. */
@@ -134,7 +139,7 @@ const KeptCanvas = memo(function KeptCanvas({
   shown,
   workspaceId,
   workingCopyId,
-  apps: { openApps, installedApps, appDocuments, workspaceTabs, pluginTabs },
+  apps: { openApps, installedApps, appDocuments, workspaceTabs, pluginTabs, conversationPluginTabs },
   editsInCanvas,
   assetsOrigin,
   homeDir,
@@ -197,7 +202,8 @@ const KeptCanvas = memo(function KeptCanvas({
     [openApps, installedApps, appDocuments, workingCopyId, open.conversationId],
   );
   const workspaceStates = workspaceId ? pluginTabs[workspaceId] : undefined;
-  const tabs = useMemo(() => tabsOfWorkspace(workspaceTabs, workspaceStates), [workspaceTabs, workspaceStates]);
+  const conversationStates = conversationPluginTabs[open.conversationId];
+  const tabs = useMemo(() => tabsOfWorkspace(workspaceTabs, workspaceStates, conversationStates), [workspaceTabs, workspaceStates, conversationStates]);
   return (
     <div className="kept-canvas" style={{ display: shown ? "contents" : "none" }}>
       <CanvasShown.Provider value={shown}>

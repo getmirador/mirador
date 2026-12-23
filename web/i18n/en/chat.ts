@@ -28,6 +28,8 @@ export const chat = {
     inTerminal: (activity: string) => `in a terminal · ${activity}`,
     find: "Find",
     fork: "Fork",
+    more: "More",
+    moreMenu: "More of the conversation bar",
     forkedFrom: "Forked from",
     showCanvas: "Show canvas",
     hideCanvas: "Hide canvas",
@@ -41,6 +43,7 @@ export const chat = {
     plugins: "Plugins",
     backToSettings: "Back to settings",
     resetToProfile: "Reset to profile",
+    saveAsDefault: "Save as default",
     overriddenCount: (count: number) => plural(count, "1 overridden", `${count} overridden`),
     closePluginSettings: "Close plugin settings",
     pluginSettingsOf: (plugin: string) => `${plugin} settings`,
@@ -61,6 +64,8 @@ export const chat = {
     stopped: "stopped",
     stop: "Stop",
     terminal: (id: string) => `(terminal ${id})`,
+    screenshot: "Screenshot",
+    screenshotDeleted: "The screenshot was deleted when the turn ended.",
   },
   commandDelivery: {
     sent: "Sent to the agent with your message",
@@ -174,6 +179,9 @@ export const chat = {
     showEarlier: "Show earlier entries",
     loadingEarlier: "Loading earlier entries…",
     working: "Working…",
+    step: (number: number, title: string) => `step ${number}: ${title}`,
+    foldedTurn: (steps: number, duration: string, filesEdited: number) =>
+      [plural(steps, "1 step", `${steps} steps`), duration, filesEdited > 0 && plural(filesEdited, "1 file edited", `${filesEdited} files edited`)].filter(Boolean).join(" · "),
     jumpToLatest: "Jump to the latest",
     openInTerminal: (activity: string) =>
       `This session is also open in Claude Code in a terminal (${activity} there). What happens there doesn't show up here, and a message sent from here splits the session's history: continue in the terminal, or quit it there first.`,

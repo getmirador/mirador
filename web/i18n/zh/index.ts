@@ -1,6 +1,7 @@
 import type { Messages } from "../en/index.ts";
 import { canvas } from "./canvas.ts";
 import { chat } from "./chat.ts";
+import { computer } from "./computer.ts";
 import { dictation } from "./dictation.ts";
 import { hints, statusHints, waitingHints } from "./hints.ts";
 import { labels } from "./labels.ts";
@@ -21,4 +22,4 @@ import { rooms } from "./rooms.ts";
 import { emojis } from "./emojis.ts";
 import { shares } from "./shares.ts";
 
-export const zh: Messages = { hints, waitingHints, statusHints, labels, settings, chat, revert, dictation, shell, canvas, terminals, devices, voice, media, profiles, plugins, desktop, problems, reminders, sideChat, rooms, emojis, shares };
+export const zh: Messages = { hints, waitingHints, statusHints, labels, settings, chat, computer, revert, dictation, shell, canvas, terminals, devices, voice, media, profiles, plugins, desktop, problems, reminders, sideChat, rooms, emojis, shares };

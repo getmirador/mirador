@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, openSettings, signIn, startConversation, workspaceCard } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, openConversationMore, openSettings, signIn, startConversation, workspaceCard } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -100,5 +100,50 @@ test("a narrow conversation pane keeps its title readable and moves the header's
   await dragSplitterBy(page, -5000);
   expect(await widthOf(page, ".chat-header")).toBeLessThan(400);
   expect(await widthOf(page, ".chat-header h2")).toBeGreaterThanOrEqual(120);
-  await expect(page.locator(".chat-header:visible .pane-fullscreen")).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".chat-header:visible .conversation-more")).toBeInViewport({ ratio: 1 });
+});
+
+test("a usual title shows whole in the header beside the canvas, and the bar's rarer actions are in its More menu", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page, host);
+  const addProject = page.getByRole("button", { name: "+ Add a project directory" });
+  await expect(addProject.or(workspaceCard(page, host.projectDir))).toBeVisible();
+  if (await addProject.isVisible()) await addWorkspace(page, host.projectDir);
+  await startConversation(page);
+  await page.locator(".chat-header:visible .conversation-name").click();
+  await page.getByLabel("Conversation name").fill("Fix the flaky login spec");
+  await page.keyboard.press("Enter");
+
+  const title = page.locator(".chat-header:visible h2");
+  await expect(title).toHaveText("Fix the flaky login spec");
+  expect(await title.evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)).toBeLessThanOrEqual(0);
+
+  const more = await openConversationMore(page);
+  await expect(more.getByRole("menuitemcheckbox")).toHaveText([/^Side chat/]);
+  await expect(more.getByRole("menuitem")).toHaveText([/^Fork/, /^Remind me later/, /^Add to favourites/, /^Fullscreen conversation/]);
+  await more.getByRole("menuitem", { name: "Fullscreen conversation" }).click();
+  await page.locator(".chat-header:visible").getByRole("button", { name: "Exit fullscreen" }).click();
+  await expect(page.locator(".chat-header:visible .pane-fullscreen")).toHaveCount(0);
+
+  await test.step("the menu goes by the keyboard: arrows move in it, Enter chooses, and Escape closes only the menu", async () => {
+    const button = page.locator(".chat-header:visible").getByRole("button", { name: "More", exact: true });
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await expect(more.getByRole("menuitemcheckbox", { name: /^Side chat/ })).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(more.getByRole("menuitem", { name: "Fullscreen conversation" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".chat-header:visible").getByRole("button", { name: "Exit fullscreen" })).toBeVisible();
+
+    await button.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("ArrowDown");
+    await expect(more.getByRole("menuitem", { name: /^Remind me later/ }), "past Fork, which waits for the agent's first turn").toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(more).toHaveCount(0);
+    await expect(button).toBeFocused();
+    await expect(page.locator(".chat-header:visible").getByRole("button", { name: "Exit fullscreen" }), "the conversation stays fullscreen").toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".chat-header:visible").getByRole("button", { name: "Exit fullscreen" })).toHaveCount(0);
+  });
 });

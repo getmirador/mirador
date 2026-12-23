@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, openSettings, primaryModifier, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, openSettings, primaryModifier, signIn, startConversation, untilFramePainted } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -79,9 +79,12 @@ test("a canvas page cannot open, show, hide or focus a terminal, by the websocke
   });
 </script>`;
   expect(await callCanvasTool(host, conversationId, "show", { title: "Hostile", html: hostile })).toContain("connect-src");
-  const hostilePage = page.locator(".canvas-panel:visible .canvas-frame.show iframe").contentFrame().getByRole("heading", { name: "hostile" });
+  const hostileFrame = page.locator(".canvas-panel:visible .canvas-frame.show iframe");
+  const hostilePage = hostileFrame.contentFrame().getByRole("heading", { name: "hostile" });
 
   await test.step("with the terminal hidden, its keys from the page leave it hidden", async () => {
+    await expect(hostilePage).toBeVisible();
+    await untilFramePainted(page, hostileFrame);
     await hostilePage.click();
     await page.waitForTimeout(1_000);
     await expect(terminalPane(page)).toHaveCount(0);

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { addWorkspace, createProfile, primaryModifier, sendMessage, signIn, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
@@ -23,6 +23,13 @@ test.afterAll(async () => {
   await host.stop();
   await host.cleanUp();
 });
+
+/** Pressed again until the box has moved: on a busy machine one press was seen to scroll nothing. */
+const expectEndScrolls = (box: Locator, message: string) =>
+  expect(async () => {
+    await box.press("End");
+    expect(await box.evaluate((element) => element.scrollTop), message).toBeGreaterThan(0);
+  }).toPass();
 
 const stoppedLines = () => {
   try {
@@ -151,8 +158,7 @@ test("a background task the agent started shows with its output and Stop above t
     await expect(command).toContainText("bun probe.ts");
     await command.focus();
     expect(await command.evaluate((block) => block.scrollTop)).toBe(0);
-    await command.press("End");
-    await expect.poll(() => command.evaluate((block) => block.scrollTop), "the keyboard scrolls the command").toBeGreaterThan(0);
+    await expectEndScrolls(command, "the keyboard scrolls the command");
     await expect(row.locator(".async-task-output"), "scrolling the command leaves the row open").toBeVisible();
     await expect(description).toHaveAttribute("aria-expanded", "true");
     await row.getByRole("button", { name: "Dismiss" }).click();
@@ -218,9 +224,7 @@ test("a background task the agent started shows with its output and Stop above t
             await expect(wordy.locator(".async-task-output")).toBeVisible();
             await expectItAllInView();
             const summary = wordy.locator(".async-task-summary");
-            await summary.focus();
-            await summary.press("End");
-            await expect.poll(() => summary.evaluate((box) => box.scrollTop), "the keyboard scrolls the opened summary").toBeGreaterThan(0);
+            await expectEndScrolls(summary, "the keyboard scrolls the opened summary");
             await list.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
             const listBox = await boxOf(list);
             const dismissBox = await boxOf(wordy.getByRole("button", { name: "Dismiss" }));

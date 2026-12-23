@@ -191,9 +191,11 @@ export function SessionsDialog({
 
   const adopt = (session: ExternalSession, mode: AdoptMode) => {
     const launch = session.launch ?? activeLaunch ?? workspace.defaultLaunch;
-    dispatch({ type: "awaiting-conversation", workspaceId: workspace.id });
+    const requestId = randomId();
+    dispatch({ type: "awaiting-conversation", workspaceId: workspace.id, requestId });
     connection.send({
       type: "conversation.adopt",
+      requestId,
       workspaceId: workspace.id,
       launch,
       session: { sessionId: session.sessionId, title: session.title, ...(session.inWorktree && { inWorktree: true }) },

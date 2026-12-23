@@ -1,7 +1,8 @@
 import { cpSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, findOnPageEntryText, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, chooseOtherCanvasTab, findOnPageEntryText, otherCanvasTabs, otherCanvasTabsMenu, signIn, startConversation } from "./helpers.ts";
+import { barState, canvasBar as bar, historyArrowShows, moveDividerBy } from "./canvas-bar.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -16,28 +17,8 @@ test.afterAll(async () => {
   await host.cleanUp();
 });
 
-const bar = (page: Page) => page.locator(".canvas-header:visible");
 const more = (page: Page) => bar(page).getByRole("button", { name: "More" });
 const moreMenu = (page: Page) => page.getByRole("menu", { name: "More of the canvas bar" });
-
-/** Whether every button shows inside the bar, Hide at its end included, and how much of it folded into More, once the bar has refolded for its width. */
-const barState = (page: Page) =>
-  bar(page).evaluate(async (element: HTMLElement) => {
-    await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
-    const hide = element.querySelector(".canvas-hide")!.getBoundingClientRect();
-    const fits = element.scrollWidth <= element.clientWidth && hide.right <= element.getBoundingClientRect().right;
-    return { width: element.clientWidth, fold: Number(element.dataset.fold), fits };
-  });
-
-/** Moves the divider between the chat and the canvas, which narrows the canvas pane as it moves right. */
-async function moveDividerBy(page: Page, deltaX: number) {
-  const box = (await page.getByRole("separator", { name: "Resize the left and right panes" }).boundingBox())!;
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + deltaX, y, { steps: 10 });
-  await page.mouse.up();
-}
 
 async function chooseFromMore(page: Page, entry: string) {
   await more(page).click();
@@ -124,19 +105,22 @@ test("the canvas bar holds what the canvas shows as tabs and what is done with a
     }
     expect(seen.filter(({ fits }) => !fits), JSON.stringify(seen)).toEqual([]);
     expect(seen.map(({ fold }) => fold)).toEqual([...seen.map(({ fold }) => fold)].sort());
-    expect(seen.map(({ fold }) => fold)).toEqual(expect.arrayContaining([2, 3]));
+    expect(seen.map(({ fold }) => fold)).toEqual(expect.arrayContaining([2, 4]));
     expect(seen.at(-1)!.width, "the pane went down to its least width").toBeLessThanOrEqual(260);
-    expect(seen.at(-1)!.fold).toBe(3);
+    expect(seen.at(-1)!.fold).toBe(4);
     await expect(more(page)).toBeVisible();
     await expect(pageTab).toBeVisible();
+    expect(await historyArrowShows(page), "the page's tab still shows it opens the history").toBe(true);
     await expect(bar(page).locator(".canvas-hide")).toBeVisible();
   });
 
-  await test.step("More holds every folded button, and they work from there", async () => {
+  await test.step("the menus hold every folded button, and they work from there", async () => {
+    await expect(otherCanvasTabs(page)).toHaveText("+2");
+    await otherCanvasTabs(page).click();
+    await expect(otherCanvasTabsMenu(page).locator("button")).toHaveText(["Changes", "Checklist 0/1"]);
+    await page.keyboard.press("Escape");
     await more(page).click();
     await expect(moreMenu(page).locator("button")).toHaveText([
-      "Changes",
-      "Checklist 0/1",
       "Point and ask",
       await findOnPageEntryText(page),
       "Copy as image",
@@ -172,26 +156,28 @@ test("the canvas bar holds what the canvas shows as tabs and what is done with a
     await expect(moreMenu(page).getByRole("menuitemcheckbox", { name: "Point and ask" })).toHaveAttribute("aria-checked", "false");
     await page.keyboard.press("Escape");
 
-    await chooseFromMore(page, "Checklist 0/1");
+    await chooseOtherCanvasTab(page, "Checklist 0/1");
     await expect(bar(page).locator(".canvas-title")).toHaveText("Release");
     await expect(pageTab).toHaveAttribute("aria-pressed", "false");
+    await otherCanvasTabs(page).click();
+    await expect(otherCanvasTabsMenu(page).getByRole("menuitemcheckbox", { name: "Checklist 0/1" })).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
     await more(page).click();
-    await expect(moreMenu(page).getByRole("menuitemcheckbox", { name: "Checklist 0/1" })).toHaveAttribute("aria-checked", "true");
     await expect(moreMenu(page).getByRole("menuitem", { name: "Dismiss" }), "with no room for the bar's Dismiss button, More holds it").toBeVisible();
     await page.keyboard.press("Escape");
-    expect(await barState(page)).toMatchObject({ fold: 3, fits: true });
+    expect(await barState(page)).toMatchObject({ fold: 4, fits: true });
   });
 
-  await test.step("with the checklist folded, the agent's tick flashes More", async () => {
-    await chooseFromMore(page, "Checklist 0/1");
+  await test.step("with the checklist folded, the agent's tick flashes the menu that holds it", async () => {
+    await chooseOtherCanvasTab(page, "Checklist 0/1");
     await callCanvasTool(host, conversationId, "finish_step", {});
-    await expect(more(page)).toHaveClass(/agent-edited/);
+    await expect(otherCanvasTabs(page)).toHaveClass(/agent-edited/);
   });
 
   await test.step("a waiting question's note shrinks to fit the narrowest bar too", async () => {
     void callCanvasTool(host, conversationId, "ask", { question: "Which chart should come next, the one by month or the one by product line?", options: [{ label: "By month" }, { label: "By product" }] }).catch(() => {});
     await expect(bar(page).locator(".canvas-outcome")).toHaveText("needs your answer");
-    expect(await barState(page)).toMatchObject({ fold: 3, fits: true });
+    expect(await barState(page)).toMatchObject({ fold: 4, fits: true });
   });
 
   await test.step("widening the pane again unfolds them", async () => {

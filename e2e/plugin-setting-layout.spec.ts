@@ -177,6 +177,7 @@ test("a plugin's switch comes first, says what happens, folds a role with no pro
     await chooseForThisConversation(panel.getByLabel("Scout · Takes", { exact: true }), "Any lookup");
     await expect(panel.locator(".conversation-plugin-follows")).toHaveText("Follows Main · 1 overridden");
     await segment(switchGroup, "When it helps").click();
+    await expect(segment(switchGroup, "When it helps")).toHaveAttribute("data-chosen", "true");
     await expect(panel.locator(".conversation-plugin-follows")).toHaveText("Follows Main · 1 overridden");
     const crewPluginRow = (await conversationSettings(page)).locator('.conversation-plugin-row[data-plugin="crew"]');
     await expect(crewPluginRow.locator(".conversation-plugin-override-badge"), "the hidden Takes isn't counted").toHaveText("1 overridden");

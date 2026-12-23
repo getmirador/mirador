@@ -42,10 +42,13 @@ export const hints: Messages["hints"] = {
   dictate: "用说话代替打字。点一下开始，停顿或再点一下即停止；也可以按住不放边说边录。你说的内容会插入光标处。",
   dictateOff: "听写需要语音识别。可以在设置 → 语音中打开。",
   yolo:
-    "不再询问，直接批准一切。\n\n当 Agent 请求运行某个工具的权限时，host 会立即用 Agent 自己的“allow”选项回应，而不是给你显示卡片。打开它也会批准已在等待的请求。没有提供 allow 选项的请求仍会询问你。\n\n这与 Agent 的模式无关：模式已允许的工具本来就不会询问。按对话保存。",
+    "不再询问，直接批准一切。\n\n当 Agent 请求运行某个工具的权限时，host 会立即用 Agent 自己的“allow”选项回应，而不是给你显示卡片。打开它也会批准已在等待的请求。没有提供 allow 选项的请求仍会询问你，控制这台电脑上应用的请求也一样。\n\n这与 Agent 的模式无关：模式已允许的工具本来就不会询问。按对话保存。",
   conversationSettings:
     "此对话的配置、Agent、模型及其他设置。\n\n配置只提供它们的初始值：在这里更改不会改动配置本身。",
   yoloOn: "YOLO 已打开：Agent 的工具调用不经询问直接批准。可在此对话的设置中关闭。",
+  computerYolo:
+    "让 Agent 不经询问就能控制这台电脑上的任何应用。\n\n打开它也会批准已在等待的此类请求。接管你的鼠标和键盘时仍会询问你，其他请求也一样：YOLO 是单独的开关。按对话保存。",
+  computerYoloOn: "电脑 YOLO 已打开：Agent 不经询问就能控制这台电脑上的任何应用。可在此对话的设置中关闭。",
   profile:
     "Agent 运行时使用的配置（环境变量和启动前命令）。\n\n每个配置运行各自的 Agent 进程。切换时会在当前进程上关闭这个会话，并在新进程上恢复，因此 Agent 会保留整个对话，除非新配置把该 Agent 的会话存放在另一个文件夹。模型会回到新配置的默认值。\n\n在 Agent 工作时切换，会中止它的当前轮次、迁移会话，并请 Agent 从中断处继续；你排队的消息随后发出。\n\n把该 Agent 的会话存放在另一个文件夹的配置会开启一个全新的会话，其他 Agent 的配置也一样（pi 即使使用另一个 PI_CODING_AGENT_DIR，也会继续同一个会话）。对话开始后，Agent 无法继续之前的会话，因此会随下一条消息以文本形式收到此前的对话，被切换中止的轮次也会重新发出。旁聊和为房间工作的对话会留在自己的 Agent 上。",
   questions:
@@ -53,6 +56,7 @@ export const hints: Messages["hints"] = {
   pluginTextSetting: "写 $NAME 即可使用此配置环境中的变量，例如 $LLM_GATEWAY_KEY。",
   conversationPluginSetting: "仅对这个对话生效。“来自配置”沿用配置在“配置”中的设置。“仅这个对话”下的选择会一直保留，直到你切换配置或按下 ×。",
   conversationPluginSwitch: "仅对这个对话生效。选择配置在“配置”中的设置，就会重新沿用配置。其他选择会一直保留，直到你切换配置或按下 ×。",
+  saveConversationPluginSettings: "将这个对话对此插件的选择保存到它的配置中。使用该配置的其他对话也会采用这些选择，除非它们自己另有选择。",
   configOption:
     "Agent 为这个会话提供的设置。更改它会把新值发送给 Agent（ACP session/set_config_option），由 Agent 应用到这个对话。",
   dismissNewerVersion: "隐藏此提示，直到出现更新的版本。设置 › 关于 仍会继续显示它。",
@@ -92,6 +96,7 @@ export const hints: Messages["hints"] = {
   thisComputer: "这台电脑自己的工作区和对话",
   manageMachines: "添加或移除机器",
   machineColor: "给这台机器设置一个颜色，以便区分。保存在这台电脑上。",
+  machineGrip: "拖动可改变机器在这里和机器栏中的顺序。",
   machineEditor: "设置“在编辑器中打开”如何在这台电脑上打开这台机器的文件：通过 SSH 或使用自定义命令。",
   machineColorStyle:
     "你给机器设置的颜色显示在哪里：仅在其机器栏按钮上，或者也作为其视图顶部的一条色带，让你一眼看出自己在哪台机器上工作。在“机器…”中给机器设置颜色。",
@@ -172,6 +177,7 @@ export const hints: Messages["hints"] = {
     "Agent 启动的、仍在工作的子 Agent，也列在消息框上方；点击可打开第一个。在后台启动的子 Agent 会一直计入，直到启动它的轮次结束，因为在此之前没有任何信号表明它何时完成。",
   find: "在这个对话的任何位置查找文本：包括尚未加载的较早条目，以及已折叠的卡片，找到时会展开。",
   findInRoom: "在这个房间的任何位置查找文本，包括其中的话题，找到时会打开。",
+  conversationMore: "在旁聊中询问这个对话、Fork 它、稍后收到提醒，或让它占满工作区。",
   fork: "把这个对话复制成同一配置下的新对话，这个对话保持不变。这里正在进行的轮次会继续；副本包含 Agent 目前已保存的内容。Agent 在这里处理过一条消息后才能使用。",
   forkThroughTurn: "把这个对话截至这一轮及其回复复制成同一配置下的新对话，并带上画布到那时为止显示的内容，这个对话保持不变。副本使用同一批文件，保持它们现在的样子。",
   forkFromSummary:
@@ -206,6 +212,10 @@ export const hints: Messages["hints"] = {
   shellFontSize: "shell 块中文字的大小，相对于应用的文字大小。",
   timestamps: "关闭：时间显示在每位作者名字旁边，鼠标指向时也会显示在后续行上。\n开启：每一行都显示时间。",
   codeWrap: "关闭：代码块中的长行可横向滚动。\n开启：长行会换行以适应宽度。“复制”和复制选中的文字仍按原样复制每一行。\n每个代码块自己的“换行”按钮只改变该代码块。",
+  foldFinishedTurns: "关闭：已完成的轮次仍显示所有步骤。\n开启：轮次完成后，你的消息与回答之间的步骤会合并成一行，例如“28 步 · 6 分钟 · 编辑了 4 个文件”。点击这一行即可查看。正在进行的轮次始终显示其步骤。",
+  foldTurn: "把这一轮的步骤重新折叠成这一行。",
+  unfoldTurn: "显示 Agent 在这一轮回答之前做了什么。",
+  turnHeldOpen: "查找在这一轮中有匹配项，因此在关闭查找栏之前，其步骤会一直展开。",
   wrapCodeBlock: "让此代码块的长行换行以适应宽度。“复制”仍按原样复制每一行。",
   unwrapCodeBlock: "让此代码块的长行横向滚动。",
   pulses:
@@ -427,6 +437,7 @@ export const hints: Messages["hints"] = {
   canvasNewer: "显示下一个画布项目。",
   canvasHistory: "Agent 在这个对话中绘制或询问的一切，最新的在前。",
   canvasPageTab: "回到 Agent 在画布上显示的内容。",
+  canvasOtherTabs: "栏中放不下的标签页。加宽画布即可让它们回到栏中。",
   canvasMore:
     "对画布所显示内容的操作：在页面里查找文字、复制或保存页面、在单独的窗口中打开、切换到更早或更新的项目，或清空画布（不会删除任何内容：它仍保留在历史中）。窗格较窄时，栏中的其他按钮也在这里，还有这个工作区其他对话所用的应用。",
   canvasPoint:
@@ -442,6 +453,7 @@ export const hints: Messages["hints"] = {
   shownFileDownload: "把文件从 host 的机器下载到这台设备。",
   canvasApp: "此对话打开的应用，你和它的 Agent 一起修改。工作区的另一个对话有自己的文档。",
   canvasWorkspaceTab: "插件为这个工作区提供的标签页，在工作区的每个对话中都相同。",
+  canvasConversationTab: "插件为这个对话提供的标签页：工作区的其他对话各有自己的标签页。",
   canvasRoomTab: "插件为这个房间提供的标签页，房间里的成员共享查看。",
   canvasMedia: "在对话旁生成、编辑和浏览图像与视频。",
   canvasChecklist:

@@ -114,6 +114,8 @@ const settled = async (holds: () => boolean) => {
   for (const started = Date.now(); Date.now() - started < 10_000 && !holds(); ) await Bun.sleep(20);
   return holds();
 };
+const agentsVmOf = (sandboxes: Sandboxes, owner: SandboxOwner) =>
+  (sandboxes as unknown as { agentsVm(owner: SandboxOwner): { stoppedAs?: unknown } | undefined }).agentsVm(owner);
 
 describe("the VMs of sandboxes that work in one folder", () => {
   test.skipIf(!RUNS_SANDBOXES)("guard it as the first of them does, whoever's they are, and mount nothing made there since", async () => {
@@ -238,7 +240,7 @@ describe("the VMs of sandboxes that work in one folder", () => {
       () => "started",
       () => "refused",
     );
-    await Bun.sleep(200);
+    expect(await settled(() => agentsVmOf(sandboxes, ROOM) !== undefined)).toBe(true);
     const stopped = sandboxes.stop(ROOM);
     firstStarts.resolve();
     await Promise.all([first, stopped]);
@@ -576,7 +578,6 @@ describe("the held files of a folder several sandboxes work in", () => {
 describe("once git reads or runs more of a folder than the guards of the VMs that work there keep as it is", () => {
   const LOOKED_AT_MS = 30;
   const afterSomeLooks = () => Bun.sleep(LOOKED_AT_MS * 20);
-  const afterManyLooks = () => Bun.sleep(LOOKED_AT_MS * 100);
   const git = (folder: string, ...args: string[]) => {
     const ran = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", folder, ...args]);
     if (ran.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${ran.stderr}`);
@@ -685,8 +686,9 @@ describe("once git reads or runs more of a folder than the guards of the VMs tha
     };
     const starting = launch(ROOM, workspace);
     expect(await settled(() => asked > 0)).toBe(true);
+    const startingVm = agentsVmOf(sandboxes, ROOM)!;
     git(added, "config", "include.path", "../team.cfg");
-    await afterManyLooks();
+    expect(await settled(() => startingVm.stoppedAs !== undefined)).toBe(true);
     starts.resolve();
     await expect(starting).rejects.toMatchObject(notReady({ kind: "could-not-start" }));
     expect(await settled(() => launcher.running().length === 0)).toBe(true);

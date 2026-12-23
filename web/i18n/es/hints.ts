@@ -45,10 +45,13 @@ export const hints: Messages["hints"] = {
     "Habla en lugar de escribir. Toca para empezar y se detiene cuando haces una pausa o tocas de nuevo; o mantenlo pulsado mientras hablas. Lo que dijiste entra donde está el cursor.",
   dictateOff: "Para dictar hace falta el reconocimiento de voz. Puedes activarlo en Configuración → Voz.",
   yolo:
-    "Aprueba todo sin preguntar.\n\nCuando el agente pide permiso para ejecutar una herramienta, el host responde de inmediato con la opción “allow” del propio agente en lugar de mostrarte una tarjeta. Al activarlo también se aprueba una solicitud que ya estaba esperando. Las solicitudes que no ofrecen una opción de permitir siguen preguntándote.\n\nEsto es independiente del Modo del agente: las herramientas que el Modo ya permite nunca preguntan. Se guarda por conversación.",
+    "Aprueba todo sin preguntar.\n\nCuando el agente pide permiso para ejecutar una herramienta, el host responde de inmediato con la opción “allow” del propio agente en lugar de mostrarte una tarjeta. Al activarlo también se aprueba una solicitud que ya estaba esperando. Las solicitudes que no ofrecen una opción de permitir siguen preguntándote, igual que las de controlar una aplicación en este equipo.\n\nEsto es independiente del Modo del agente: las herramientas que el Modo ya permite nunca preguntan. Se guarda por conversación.",
   conversationSettings:
     "Perfil, agente, modelo y el resto de la configuración de esta conversación.\n\nEl perfil solo les da sus valores iniciales: cambiarlos aquí no modifica el perfil.",
   yoloOn: "YOLO está activado: las llamadas a herramientas del agente se aprueban sin preguntar. Desactívalo en la configuración de esta conversación.",
+  computerYolo:
+    "Permite que el agente controle cualquier aplicación de este equipo sin preguntar.\n\nAl activarlo también se aprueba una solicitud de este tipo que ya estaba esperando. Para usar tu ratón y tu teclado sigue preguntándote, igual que para todo lo demás: YOLO es un interruptor aparte. Se guarda por conversación.",
+  computerYoloOn: "YOLO del equipo está activado: el agente controla cualquier aplicación de este equipo sin preguntar. Desactívalo en la configuración de esta conversación.",
   profile:
     "El perfil (variables de entorno y comando previo al inicio) con el que se ejecuta el agente.\n\nCada perfil ejecuta su propio proceso de agente. Cambiar cierra esta sesión en el proceso actual y la reanuda en el nuevo, así que el agente conserva toda la conversación, salvo que el nuevo perfil guarde las sesiones del agente en otra carpeta. El modelo vuelve al predeterminado del nuevo perfil.\n\nSi cambias mientras el agente trabaja, se detiene su turno, se mueve la sesión y se le pide al agente que continúe donde se quedó; los mensajes que pusiste en cola salen después.\n\nUn perfil que guarda las sesiones del agente en otra carpeta inicia una sesión nueva, igual que un perfil de otro agente (pi continúa en la misma sesión incluso con otro PI_CODING_AGENT_DIR). Una vez empezada la conversación, el agente no puede continuar la sesión anterior, así que recibe la conversación hasta ahora como texto con el siguiente mensaje, y el turno que el cambio detuvo vuelve a salir. Un chat lateral y una conversación que trabaja para una sala se quedan en su agente.",
   questions:
@@ -58,6 +61,8 @@ export const hints: Messages["hints"] = {
     "Solo para esta conversación. “Del perfil” sigue lo que el perfil define en Perfiles. Lo elegido en “Solo esta conversación” se mantiene hasta que cambies de perfil o pulses ×.",
   conversationPluginSwitch:
     "Solo para esta conversación. Elegir lo que el perfil define en Perfiles vuelve a seguir al perfil. Otra opción se mantiene hasta que cambies de perfil o pulses ×.",
+  saveConversationPluginSettings:
+    "Guarda en el perfil lo que esta conversación eligió para este plugin. Las demás conversaciones del perfil también lo adoptan, salvo donde eligieron algo propio.",
   configOption:
     "El agente ofrece este ajuste para la sesión. Cambiarlo envía el nuevo valor al agente (ACP session/set_config_option), que lo aplica a esta conversación.",
   dismissNewerVersion: "Lo oculta hasta que haya algo aún más nuevo. Configuración › Acerca de lo sigue mostrando.",
@@ -99,6 +104,7 @@ export const hints: Messages["hints"] = {
   thisComputer: "Los espacios de trabajo y conversaciones de este equipo",
   manageMachines: "Agregar o quitar máquinas",
   machineColor: "Dale un color a esta máquina para distinguirla. Se guarda en este equipo.",
+  machineGrip: "Arrastra para cambiar el orden de las máquinas, aquí y en la barra.",
   machineEditor: "Elige cómo Abrir en el editor abre los archivos de esta máquina en este equipo, por SSH o con un comando propio.",
   machineColorStyle:
     "Dónde muestra su color una máquina a la que se lo diste: solo en su botón de la barra, o también como una franja en la parte superior de su vista, para ver de un vistazo en qué máquina trabajas. Dale un color a una máquina en Máquinas….",
@@ -192,6 +198,7 @@ export const hints: Messages["hints"] = {
     "Subagentes que el agente inició y que siguen trabajando, también enumerados sobre el cuadro de mensaje; haz clic para abrir el primero. Uno iniciado en segundo plano cuenta hasta que termina el turno que lo inició, ya que nada avisa de cuándo acabó antes.",
   find: "Busca texto en cualquier parte de esta conversación: en entradas anteriores que aún no se han cargado y en tarjetas contraídas, que se expanden donde se encuentra.",
   findInRoom: "Busca texto en cualquier parte de esta sala, incluidos sus hilos, que se abren donde se encuentra.",
+  conversationMore: "Pregunta sobre esta conversación en un chat lateral, haz un fork, pide que se te recuerde más tarde o haz que llene el espacio de trabajo.",
   fork: "Copia esta conversación en una nueva con el mismo perfil y deja esta como está. Un turno en curso aquí sigue; la copia tiene lo que el agente ha guardado de él hasta ahora. Disponible cuando el agente ya ha trabajado en un mensaje aquí.",
   forkThroughTurn: "Copia esta conversación, hasta este turno y su respuesta, en una nueva con el mismo perfil, con lo que el lienzo mostraba hasta entonces, y deja esta como está. La copia trabaja con los mismos archivos, tal como están ahora.",
   forkFromSummary:
@@ -228,6 +235,10 @@ export const hints: Messages["hints"] = {
   shellFontSize: "El tamaño del texto de los bloques de shell, respecto al tamaño del texto de la aplicación.",
   timestamps: "Desactivado: la hora se muestra junto al nombre de cada autor, y en una línea posterior mientras la señalas.\nActivado: cada línea muestra su hora.",
   codeWrap: "Desactivado: las líneas largas de un bloque de código se desplazan horizontalmente.\nActivado: se ajustan al ancho disponible. Copiar, y copiar una selección, siguen tomando cada línea tal como está escrita.\nEl botón Ajustar de cada bloque de código cambia solo ese bloque.",
+  foldFinishedTurns: "Desactivado: un turno terminado sigue mostrando todos sus pasos.\nActivado: cuando un turno termina, una sola línea sustituye a sus pasos entre tu mensaje y la respuesta, como «28 pasos · 6 min · 4 archivos editados». Haz clic en la línea para verlos. Un turno en curso siempre muestra sus pasos.",
+  foldTurn: "Vuelve a contraer los pasos de este turno en esta línea.",
+  unfoldTurn: "Muestra lo que hizo el agente en este turno antes de su respuesta.",
+  turnHeldOpen: "La búsqueda tiene una coincidencia en este turno, así que sus pasos siguen visibles hasta que cierres la barra de búsqueda.",
   wrapCodeBlock: "Ajusta las líneas largas de este bloque al ancho. Copiar sigue tomando cada línea tal como está escrita.",
   unwrapCodeBlock: "Las líneas largas de este bloque se desplazan horizontalmente.",
   pulses:
@@ -466,6 +477,7 @@ export const hints: Messages["hints"] = {
   canvasNewer: "Muestra el elemento siguiente del lienzo.",
   canvasHistory: "Todo lo que el agente dibujó o preguntó en esta conversación, lo más reciente primero.",
   canvasPageTab: "Vuelve a lo que el agente mostró en el lienzo.",
+  canvasOtherTabs: "Pestañas que no caben en la barra. Ensancha el lienzo para que vuelvan.",
   canvasMore:
     "Lo que puedes hacer con lo que muestra el lienzo: buscar texto en la página, copiarla o guardarla, abrirla en una ventana propia, pasar al elemento anterior o siguiente, o vaciar el lienzo (no se elimina nada: se queda en el historial). En un panel estrecho también están aquí los otros botones de la barra, y las aplicaciones que usan otras conversaciones de este espacio de trabajo.",
   canvasPoint:
@@ -481,6 +493,7 @@ export const hints: Messages["hints"] = {
   shownFileDownload: "Descarga el archivo de la máquina del host a este dispositivo.",
   canvasApp: "La aplicación que esta conversación tiene abierta, que tú y su agente cambian juntos. Otra conversación del espacio de trabajo tiene su propio documento.",
   canvasWorkspaceTab: "La pestaña de un plugin para este espacio de trabajo, la misma en cada una de sus conversaciones.",
+  canvasConversationTab: "La pestaña de un plugin para esta conversación: las demás conversaciones del espacio de trabajo tienen la suya.",
   canvasRoomTab: "La pestaña de un plugin para esta sala, compartida por todos en ella.",
   canvasMedia: "Genera, edita y explora imágenes y video junto a tu conversación.",
   canvasChecklist:

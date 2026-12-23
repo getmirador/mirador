@@ -6,6 +6,11 @@ export const shell: Messages["shell"] = {
   close: "Bezárás",
   confirmLabel: (label) => `Megerősítés: ${label}`,
   pageBroke: { title: "Hiba történt ezen az oldalon", detail: "A hiba a host naplójában van.", reload: "Újratöltés" },
+  home: {
+    atWork: "Folyamatban",
+    recent: "Legutóbbiak",
+    nothingWaits: "Semmi sem vár rád.",
+  },
   sidebar: {
     hideSidebar: "Oldalsáv elrejtése",
     showSidebar: "Oldalsáv megjelenítése",
@@ -260,6 +265,9 @@ export const shell: Messages["shell"] = {
     placeholder: "Ugrás egy beszélgetésre, vagy írj be egy műveletet (új, folytatás, profilok, vászon)…",
     results: "Eredmények",
     nothingMatches: "Nincs egyezés.",
+    recent: "Legutóbbiak",
+    actions: "Műveletek",
+    startedByAgents: "Ágensek által indított feladatok",
     moveToGroup: (workspace, group) => `Áthelyezés csoportba: ${workspace} → ${group}`,
     takeOutOfGroup: (workspace, group) => `Kivétel a csoportból: ${workspace} ← ${group}`,
     moveGroupToGroup: (group, into) => `Csoport áthelyezése csoportba: ${group} → ${into}`,
@@ -309,6 +317,16 @@ export const shell: Messages["shell"] = {
     title: "Billentyűparancsok",
     workInCanvas: "Akkor is működnek, ha egy vászonoldalon van a fókusz, kivéve azokat, amelyek valamit létrehoznak.",
     chromeKeeps: "Chrome-ban a ⌘T, ⌘W, ⌘⇧[ ⌘⇧] és ⌥⌘← ⌥⌘→ a Chrome-é marad.",
+    filter: "Billentyűparancsok szűrése",
+    noMatch: (query) => `Nincs ilyen billentyűparancs: „${query}”.`,
+    customize: "Testreszabás a Beállításokban",
+    groups: {
+      gettingAround: "Navigáció",
+      conversation: "Beszélgetésben",
+      messageBox: "Az üzenetmezőben",
+      window: "Ablak és alkalmazás",
+      terminal: "Terminálban",
+    },
     help: {
       palette: "Paletta: ugrás egy beszélgetésre, új indítása, egy párbeszédablak megnyitása (terminálban ehelyett a terminált törli)",
       conversations: "Előző / következő beszélgetés",

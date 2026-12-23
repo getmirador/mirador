@@ -2,7 +2,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, r
 import { join } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type FrameLocator, type Page } from "@playwright/test";
 import { MAX_SHOWN_TEXT_BYTES } from "../shared/shown-file.ts";
-import { addWorkspace, callCanvasTool, chooseFromCanvasMore, createProfile, openSettings, primaryModifier, sendMessage, signIn, untilFramePainted, untilPagePainted, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, chooseFromCanvasMore, chooseOtherCanvasTab, createProfile, openSettings, primaryModifier, sendMessage, signIn, untilFramePainted, untilPagePainted, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram, writeCompiledBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -253,10 +253,10 @@ test("a file opened on an empty canvas leaves Changes in reach, also in the fold
   await page.setViewportSize({ width: 390, height: 780 });
   await follow(page, "notes.txt");
   await expect(changesToggle).toBeHidden();
-  await chooseFromCanvasMore(page, "Changes");
+  await chooseOtherCanvasTab(page, "Changes");
   await expect(changes).toBeVisible();
   await expect(shownFile(page)).toHaveCount(0);
-  await chooseFromCanvasMore(page, "notes.txt");
+  await chooseOtherCanvasTab(page, "notes.txt");
   await shownFile(page).getByRole("button", { name: "Close" }).click();
   await expect(page.locator('.pane[data-pane="canvas"]'), "a phone's full screen goes with the file").not.toHaveClass(/fullscreen/);
   await page.close();

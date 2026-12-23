@@ -96,6 +96,7 @@ export const problems: Messages["problems"] = {
     "profile-plugins-off-invalid": "Los plugins que un perfil desactiva deben ser una lista de nombres de plugin.",
     "last-profile": "Mirador necesita un perfil con el que empezar conversaciones: crea otro antes de eliminar este.",
     "only-own-pages-set-up-voice": "Solo las páginas propias de Mirador configuran la voz en este Mac.",
+    "only-own-pages-set-up-computer": "Solo las páginas propias de Mirador configuran el control del equipo.",
     "voice-model-in-use": "Los ajustes de voz usan este modelo. Elige otro y guarda antes de quitarlo.",
     "group-gone": "Ese grupo ya no existe",
     "lands-before-one-elsewhere": "Solo puede ir delante de un espacio de trabajo o un grupo del grupo al que va",
@@ -437,6 +438,7 @@ export const problems: Messages["problems"] = {
   droppedFileNameUnusable: (name) => `No se puede copiar un archivo llamado ${name}.`,
   voiceEngineModelBeingRemoved: (model) => `Se está quitando ${model} de este Mac.`,
   voiceEngineModelDownloading: (model) => `${model} aún se está descargando. Configuración → Voz muestra cuánto falta.`,
+  noDesktopSession: "Mirador no encuentra un escritorio en este equipo. Inicia sesión en su pantalla y abre Mirador desde allí, o vuelve a comprobarlo.",
   voiceEngineModelNotOnMac: (model) => `${model} no está en este Mac. Puedes descargarlo en Configuración → Voz.`,
   voiceProfileHasNoKey: (profile) => `El perfil ${profile} no tiene ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN ni OPENAI_API_KEY en su entorno.`,
   speechServerTimedOut: (minutes) => `El servidor de reconocimiento de voz no respondió en ${minutes} minutos.`,
@@ -473,6 +475,7 @@ export const problems: Messages["problems"] = {
   pluginWindowNeedsNewerApi: (brought, named) =>
     `el módulo del host del lienzo tiene una ventana o escucha la actividad, que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   workspaceTabNeedsNewerApi: (brought, named) => `el módulo del host del lienzo tiene una pestaña del espacio de trabajo, que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
+  tabPerConversationNeedsNewerApi: (brought, named) => `el módulo del host del lienzo tiene una pestaña del espacio de trabajo con un estado por conversación, que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   roomTabNeedsNewerApi: (brought, named) => `el módulo del host del lienzo tiene una pestaña de sala o escucha respuestas de sala, que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   pluginBackgroundNeedsNewerApi: (brought, named) => `el módulo del host del lienzo trabaja en segundo plano, lo que llegó con la API de plugins ${brought}; plugin.json indica la API ${named}`,
   pluginTypedSettingsNeedNewerApi: (brought, named) =>

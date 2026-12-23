@@ -5,7 +5,7 @@ import { HostProblemError } from "../../shared/host-problems.ts";
 import type { UpdatableHarness } from "../../shared/agent-updates.ts";
 import { harnessIds, harnessLabels, type CanvasUse, type HarnessId, type Profile } from "../../shared/model.ts";
 import { canvasInstructions, canvasPluginInstructions, canvasUseGuidance, NO_CANVAS_PLUGINS, titleGuidance, type CanvasPluginGuidance } from "../canvas/guidance.ts";
-import { PRE_ALLOWED_CANVAS_TOOLS, ROOM_CANVAS_TOOLS, ROOMS_WORKSPACE_CANVAS_TOOLS } from "../canvas/tool-names.ts";
+import { ROOM_CANVAS_TOOLS, ROOMS_WORKSPACE_CANVAS_TOOLS, UNPROMPTED_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { antigravityJobWaitGuidance, jobWaitGuidance } from "../job-waits.ts";
 import { sandboxGuidance, type SessionInSandbox } from "../sandbox/agent-guidance.ts";
 import { sessionProxyEnvironment } from "../sandbox/agent-environment.ts";
@@ -67,7 +67,7 @@ const copilotCommand = (environment: Record<string, string>): string[] => [
   environment.COPILOT_PATH!,
   "--acp",
   "--allow-all-mcp-server-instructions",
-  ...PRE_ALLOWED_CANVAS_TOOLS.flatMap((tool) => ["--allow-tool", `${CANVAS_SERVER_NAME}(${tool})`]),
+  ...UNPROMPTED_CANVAS_TOOLS.flatMap((tool) => ["--allow-tool", `${CANVAS_SERVER_NAME}(${tool})`]),
 ];
 
 /** The agents this machine has a program for. */
@@ -523,7 +523,7 @@ export function claudeSessionMeta(
         ...(withoutUserSettings && { settingSources: ["project", "local"] }),
         ...(Object.keys(settings).length > 0 && { settings }),
         env: { CLAUDE_NOTIFIER: "0", ...sandboxSessionEnvironment(sandbox) },
-        allowedTools: [...PRE_ALLOWED_CANVAS_TOOLS, ...canvasPlugins.toolNames].map((tool) => `mcp__${CANVAS_SERVER_NAME}__${tool}`),
+        allowedTools: [...UNPROMPTED_CANVAS_TOOLS, ...canvasPlugins.toolNames].map((tool) => `mcp__${CANVAS_SERVER_NAME}__${tool}`),
         disallowedTools: ["AskUserQuestion"],
       },
     },

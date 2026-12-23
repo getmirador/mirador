@@ -11,7 +11,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 
 /** codesign takes any identity whose name contains this, and refuses when two do. */
-const SIGNING_IDENTITY = "Developer ID Application";
+export const SIGNING_IDENTITY = "Developer ID Application";
 export const NOTARY_PROFILE = "mirador-notary";
 /** Unlike the data-protection keychain notarytool uses by default, it stays readable while the Mac's screen is locked. */
 export const LOGIN_KEYCHAIN = join(homedir(), "Library", "Keychains", "login.keychain-db");
@@ -122,7 +122,7 @@ function waitForApple(id: string) {
   spawnSync(program!, [...before, "wait", id, ...NOTARY_CREDENTIALS, "--timeout", NOTARY_TIMEOUT], { stdio: "inherit" });
 }
 
-function notarize(app: string) {
+export function notarize(app: string) {
   const id = submit(app);
   waitForApple(id);
   const { status } = JSON.parse(notarytool(["info", id, "--output-format", "json"])) as { status: string };
@@ -138,7 +138,7 @@ function notarize(app: string) {
   }
 }
 
-function staple(app: string) {
+export function staple(app: string) {
   run("xcrun", ["stapler", "staple", app]);
   run("xcrun", ["stapler", "validate", app]);
   run("spctl", ["--assess", "--type", "execute", "--verbose=4", app]);

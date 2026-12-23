@@ -18,7 +18,7 @@
   function Fail([string]$reason) { throw $reason }
 
   function Get-AppProcesses {
-    @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$app\", [StringComparison]::OrdinalIgnoreCase) })
+    @(Get-Process | Where-Object { ([string]$_.Path).StartsWith("$app\", [StringComparison]::OrdinalIgnoreCase) })
   }
 
   function Get-ReleaseFile([string]$name, [string]$path) {

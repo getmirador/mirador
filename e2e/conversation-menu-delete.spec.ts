@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { basename } from "node:path";
-import { addWorkspace, signIn, startConversation } from "./helpers.ts";
+import { addWorkspace, conversationsAtRest, signIn, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -19,6 +19,7 @@ test("A conversation's right-click menu deletes it, the conversations below it, 
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
   for (let started = 0; started < 5; started++) await startConversation(page);
+  await conversationsAtRest(page, 5);
   const rows = page.locator(".workspace li[data-reorder-id]");
   const rowIds = () => rows.evaluateAll((listed) => listed.map((row) => row.getAttribute("data-reorder-id")!));
   const row = (conversationId: string) => page.locator(`.workspace li[data-reorder-id="${conversationId}"]`);
@@ -89,6 +90,7 @@ test("A conversation's right-click menu deletes it, the conversations below it, 
 
   await test.step("the prompt goes away once those it lists are deleted in another tab", async () => {
     const [kept, ...others] = [await startConversation(page), await startConversation(page), await startConversation(page)];
+    await conversationsAtRest(page, 3);
     await row(kept!).click({ button: "right" });
     await menuEntry("Delete other conversations…").click();
     await expect(prompt.getByRole("listitem")).toHaveCount(2);
@@ -111,6 +113,7 @@ test("A conversation's right-click menu deletes it, the conversations below it, 
 
   await test.step("a favourite stays when the other conversations go, and the prompt doesn't count it as staying", async () => {
     const [asking, favourite, other] = [await startConversation(page), await startConversation(page), await startConversation(page)];
+    await conversationsAtRest(page, 3);
     await row(favourite!).hover();
     await row(favourite!).getByRole("button", { name: "Add to favourites" }).click();
     await expect(row(favourite!).getByRole("button", { name: "Remove from favourites" })).toHaveAttribute("aria-pressed", "true");
@@ -132,8 +135,10 @@ test("A conversation's right-click menu deletes it, the conversations below it, 
   await test.step("a week on, Delete conversations below reaches those folded under Older", async () => {
     const kept = await startConversation(page);
     const folding = [await startConversation(page), await startConversation(page)];
+    await conversationsAtRest(page, 3);
     await row(kept).hover();
     await row(kept).getByRole("button", { name: "Add to favourites" }).click();
+    await expect(row(kept).getByRole("button", { name: "Remove from favourites" })).toHaveAttribute("aria-pressed", "true");
     await page.clock.setFixedTime(Date.now() + 8 * DAY_MS);
     await row(folding[0]!).click();
     const older = page.locator(".workspace .older-group");

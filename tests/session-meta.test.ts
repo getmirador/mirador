@@ -20,6 +20,10 @@ test("Claude Code runs every tool of the canvas's own without a permission promp
     "mcp__canvas__room_canvas",
     "mcp__canvas__room_tag",
     "mcp__canvas__room_react",
+    "mcp__canvas__computer_apps",
+    "mcp__canvas__computer_open",
+    "mcp__canvas__computer_look",
+    "mcp__canvas__computer_act",
   ]);
 });
 

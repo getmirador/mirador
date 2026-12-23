@@ -1,5 +1,6 @@
 import { createMcpHandler, McpServer, type McpHttpHandler, type RegisteredTool, type ServerContext } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
+import type { ComputerControl } from "../computer/computer-control.ts";
 import type { ConversationService } from "../conversations.ts";
 import { CANVAS_SERVER_NAME } from "../acp/harnesses.ts";
 import { BACKGROUNDED_COMMAND_NEEDS_NO_WAIT, JobWaitRefused, jobWaitToolDescription, jobWaitToolRequest } from "../job-waits.ts";
@@ -37,6 +38,7 @@ import { registerPlanUsageAlertTool } from "./plan-usage-alert-tool.ts";
 import { registerPlanUsageTool } from "./plan-usage-tool.ts";
 import { registerProfilesTool } from "./profiles-tool.ts";
 import { registerLandTool } from "./land-tool.ts";
+import { registerComputerTools } from "./computer-tools.ts";
 import { registerMediaTools } from "./media-tools.ts";
 import type { MediaGenService } from "../media-gen.ts";
 import { registerRoomTools, type RoomTools } from "./room-tools.ts";
@@ -257,6 +259,7 @@ export interface CanvasServerParts {
   broughtPlugins?: BroughtRoomPlugins | null;
   approveHostAction?: ApproveHostAction | null;
   mediaGen?: MediaGenService | null;
+  computer?: ComputerControl | null;
   antigravityAskWaitMs?: number;
   deepseekAskWaitMs?: number;
   keepWarmAskWaitMs?: number;
@@ -280,6 +283,13 @@ const runsInASandboxHere = (store: Store | null, conversationId: string) => {
 /** Where a canvas request came from: this computer, or a sandbox's VM through its canvas socket. */
 export type CanvasRequestFrom = "this-computer" | "sandbox";
 
+/** How long a tool may wait for the user before the agent that called it gives up on the call; undefined where agents wait as long as it takes. */
+function toolWaitOf(harness: HarnessId | undefined, { antigravityAskWaitMs = ANTIGRAVITY_ASK_WAIT_MS, deepseekAskWaitMs = DEEPSEEK_ASK_WAIT_MS }: CanvasServerParts) {
+  if (harness === "antigravity") return antigravityAskWaitMs;
+  if (harness === "deepseek") return deepseekAskWaitMs;
+  return undefined;
+}
+
 function registerShowAndAskTools(
   server: McpServer,
   parts: CanvasServerParts,
@@ -299,8 +309,6 @@ function registerShowAndAskTools(
     conversations,
     store = null,
     broughtCanvas = null,
-    antigravityAskWaitMs = ANTIGRAVITY_ASK_WAIT_MS,
-    deepseekAskWaitMs = DEEPSEEK_ASK_WAIT_MS,
     keepWarmAskWaitMs: warmAskWaitMs = keepWarmAskWaitMs(),
   } = parts;
 
@@ -363,11 +371,8 @@ function registerShowAndAskTools(
         const pageErrors = await canvas.errorsOfOpeningPages(item);
         return { content: [{ type: "text", text: noteTakenBack(describeAsk(pageErrors, canvas.takeAskSpills(item.id)), true) }] };
       }
-      const askLimits = [
-        ...(harness === "antigravity" ? [antigravityAskWaitMs] : []),
-        ...(harness === "deepseek" ? [deepseekAskWaitMs] : []),
-        ...(conversations.keepsCacheWarm?.(caller) ? [warmAskWaitMs] : []),
-      ];
+      const toolWaitMs = toolWaitOf(harness, parts);
+      const askLimits = [...(toolWaitMs === undefined ? [] : [toolWaitMs]), ...(conversations.keepsCacheWarm?.(caller) ? [warmAskWaitMs] : [])];
       const askWaitLimitMs = askLimits.length > 0 ? Math.min(...askLimits) : null;
       const toolUseId = reportedToolCallOf(ctx);
       const answer = await withProgressHeartbeat(ctx, "Waiting for the user's choice", () => canvas.waitForAnswerDuringTurn(item, ctx.mcpReq.signal, askWaitLimitMs, toolUseId));
@@ -386,6 +391,7 @@ function registerOwnerTools(
   parts: CanvasServerParts,
   callingConversation: (ctx: ServerContext) => Promise<string>,
   {
+    harness,
     reviewFree,
     registerPlugins,
     includeLand,
@@ -393,6 +399,7 @@ function registerOwnerTools(
     enableableFor,
     includePluginEnable = false,
   }: {
+    harness: HarnessId | undefined;
     reviewFree: ReturnType<typeof reviewFreeFor>;
     registerPlugins: () => void;
     includeLand: boolean;
@@ -463,6 +470,7 @@ function registerOwnerTools(
   if (store) registerProfilesTool(server, store, conversations, callingConversation, reviewFree);
   if (includeLand) registerLandTool(server, conversations, callingConversation, loadedUpFront);
   if (parts.mediaGen) registerMediaTools(server, parts.mediaGen, store, callingConversation, { _meta: loadedUpFront });
+  if (parts.computer?.isOn()) registerComputerTools(server, parts.computer, callingConversation, { _meta: loadedUpFront, limits: { askWaitMs: toolWaitOf(harness, parts) } });
 }
 
 function buildOpencodeProfileCanvasServer(profileId: string, worktree: boolean, parts: CanvasServerParts, cutInstructionsWarning: CutInstructionsWarning) {
@@ -494,6 +502,7 @@ function buildOpencodeProfileCanvasServer(profileId: string, worktree: boolean, 
   const enableableOf = (callerId: string) =>
     canvasPlugins?.enableableFor(callerId) ?? (apps && typeof apps.enableableFor === "function" ? apps.enableableFor(callerId) : []);
   registerOwnerTools(server, parts, callingConversation, {
+    harness: "opencode",
     reviewFree: {},
     registerPlugins: () => canvasPlugins?.registerToolsForProfile(server, profileId, callingConversation),
     includeLand: worktree,
@@ -602,6 +611,7 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
   const enableableOf = (callerId: string) =>
     canvasPlugins?.enableableFor(callerId) ?? (apps && typeof apps.enableableFor === "function" ? apps.enableableFor(callerId) : []);
   registerOwnerTools(server, parts, callingConversation, {
+    harness,
     reviewFree,
     registerPlugins: () => canvasPlugins?.registerTools(server, conversationId, callingConversation, reviewFree),
     includeLand: Boolean(store?.findConversation(conversationId)?.worktree),

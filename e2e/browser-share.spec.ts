@@ -377,3 +377,53 @@ test("turning on 'Anyone with the link' puts a secret in the link so browsers re
     await pageContext.close();
   });
 });
+
+test("shared with everything shown, a reader still gets only which step used an app on the owner's computer, not what the agent typed into it or read there", async ({ page, browser }) => {
+  await signIn(page, owners);
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, "SAY Hello, apps.");
+  await waitForTurnToEnd(page);
+  await startSharing(page, "SAY Hello, apps.");
+  await shareDialog(page).getByRole("radio", { name: "Everything" }).click();
+  await expect(shareDialog(page).getByRole("radio", { name: "Everything" })).toBeChecked();
+  const link = (await browserLinkIn(shareDialog(page)).locator("code").textContent())!;
+  await shareDialog(page).getByRole("button", { name: "Close" }).click();
+
+  const readersBrowser = await browser.newContext();
+  const reader = await readersBrowser.newPage();
+  await reader.goto(link);
+  const number = await askToRead(reader, "Cleo");
+  const prompt = page.getByRole("alertdialog", { name: "Cleo asks to read in a browser" });
+  await prompt.getByLabel("Number").fill(number);
+  await prompt.getByRole("button", { name: "Let in" }).click();
+  const shared = reader.locator(".shared-conversation");
+  await expect(shared.locator(".message.agent")).toHaveText(["Hello, apps."]);
+
+  const showing = (text: string) => [{ type: "content", content: { type: "text", text } }];
+  const steps = [
+    { title: "canvas_computer_act", kind: "other", rawInput: { window: 1, action: "type", text: "typed into the app" }, content: showing("read in the app") },
+    { title: "weather_today", kind: "other", rawInput: { city: "Szeged" }, content: showing("sunny all day") },
+  ];
+  await sendMessage(page, `RUN TOOLS ${JSON.stringify(steps)}`);
+  await waitForTurnToEnd(page);
+
+  const openedStep = async (of: Page, title: string) => {
+    const step = of.locator(".tool:visible", { hasText: title });
+    await step.locator("summary").first().click();
+    return step;
+  };
+  await expect(await openedStep(page, "computer_act")).toContainText("read in the app");
+  await expect(await openedStep(reader, "weather_today")).toContainText("sunny all day");
+
+  const appStep = shared.locator(".tool", { hasText: "computer_act" });
+  const expectOnlyItsTitle = async () => {
+    await expect(appStep).toHaveCount(1);
+    await expect(appStep).not.toContainText("typed into the app");
+    await expect(appStep).not.toContainText("read in the app");
+  };
+  await expectOnlyItsTitle();
+  await reader.reload();
+  await expect(shared.locator(".message.agent").first()).toHaveText("Hello, apps.");
+  await expectOnlyItsTitle();
+  await readersBrowser.close();
+});

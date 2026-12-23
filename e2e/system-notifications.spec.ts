@@ -213,3 +213,60 @@ test("a conversation started by a plugin that doesn't say it tells its caller no
     await expect.poll(waitingInTitle).toBe(waitingBefore - 1);
   });
 });
+
+test("a caller stays quiet and shows working until all parallel tellsCaller delegates finish, then notifies Done", async ({ page }) => {
+  await allowNotifications(page);
+  await signIn(page, host);
+  const caller = await startConversation(page);
+  const callerRow = page.locator(`.sidebar li[data-reorder-id="${caller}"]`);
+  const waitingInTitle = async () => Number((await page.title()).match(/^\((\d+)\) Mirador$/)?.[1] ?? 0);
+  const waitingBefore = await waitingInTitle();
+
+  const firstTask = "First parallel task";
+  const secondTask = "Second parallel task";
+  api.holdMatching(firstTask);
+  api.holdMatching(secondTask);
+
+  await sendMessage(
+    page,
+    `CALL mcp__canvas__hand_over ${JSON.stringify({ profile: "local", task: firstTask })}\nCALL mcp__canvas__hand_over ${JSON.stringify({ profile: "local", task: secondTask })}`,
+  );
+  // Look at another conversation so any premature turn end on caller would notify and mark it Done.
+  await startConversation(page);
+
+  await expect.poll(() => api.held.includes(firstTask) && api.held.includes(secondTask)).toBe(true);
+  await expect.poll(() => api.callResults.some((result) => result.includes("Handed over to"))).toBe(true);
+  await page.waitForTimeout(500);
+
+  await test.step("while both delegates are running, caller does not notify or show Done", async () => {
+    await expect(callerRow.locator(".dot")).toHaveAttribute("data-hint", /delegated task is still running/);
+    expect(await notificationBodiesAbout(page, caller)).toEqual([]);
+    await expect(callerRow.locator(".waiting-pill")).toHaveCount(0);
+    await expect(callerRow.locator(".dot")).toHaveClass(/status-running/);
+    await expect(callerRow.locator(".dot")).not.toHaveClass(/tone-done/);
+    expect(await waitingInTitle()).toBe(waitingBefore);
+  });
+
+  await test.step("after the first delegate finishes while the second still runs, caller still stays quiet", async () => {
+    api.answerMatching(firstTask);
+    await expect.poll(() => api.answered.some((text) => text.includes(`The handed-over task finished: Answered: ${firstTask}`))).toBe(true);
+    await expect(callerRow.locator(".dot")).toHaveAttribute("data-hint", /delegated task is still running/);
+    await page.waitForTimeout(500);
+
+    expect(await notificationBodiesAbout(page, caller)).toEqual([]);
+    await expect(callerRow.locator(".waiting-pill")).toHaveCount(0);
+    await expect(callerRow.locator(".dot")).toHaveClass(/status-running/);
+    await expect(callerRow.locator(".dot")).not.toHaveClass(/tone-done/);
+    expect(await waitingInTitle()).toBe(waitingBefore);
+  });
+
+  await test.step("once the last delegate finishes, caller notifies and shows the green Done pill", async () => {
+    api.answerMatching(secondTask);
+    await expect.poll(() => notificationBodiesAbout(page, caller)).toEqual([
+      expect.stringMatching(/^project · Finished: Answered: The handed-over task finished: Answered: Second parallel task/),
+    ]);
+    await expect(callerRow.locator(".waiting-pill")).toHaveText("Done");
+    await expect(callerRow.locator(".waiting-pill")).toHaveClass(/tone-done/);
+    await expect.poll(waitingInTitle).toBe(waitingBefore + 1);
+  });
+});

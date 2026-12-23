@@ -204,6 +204,49 @@ describe("media-gen-client security & validation", () => {
     ).rejects.toThrow(/redirect/i);
   });
 
+  test("a download announced as too large is closed, not left open", async () => {
+    let closed = false;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(new ReadableStream({ cancel: () => void (closed = true) }), { headers: { "Content-Length": "2048" } })) as unknown as typeof fetch;
+    try {
+      await expect(
+        safeFetchDownload("http://127.0.0.1:9/big", { authHeaders: {}, endpointOrigin: "http://127.0.0.1:9", maxBytes: 100 }),
+      ).rejects.toThrow(/maximum allowed size/i);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(closed).toBe(true);
+  });
+
+  test("an event stream is read right however its chunks are cut", async () => {
+    const partial = `event: image_generation.partial_image\r\ndata: ${JSON.stringify({ b64_json: b64(PNG_BYTES), partial_image_index: 1 })}\r\n\r\n`;
+    const completed = `event: image_generation.completed\ndata: ${JSON.stringify({ b64_json: b64(PNG_BYTES), seed: 7 })}\n\n`;
+    const letters = [...new TextEncoder().encode(partial + completed)];
+    const server = serve(() =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            const next = letters.shift();
+            if (next === undefined) return controller.close();
+            controller.enqueue(new Uint8Array([next]));
+            await Bun.sleep(0);
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+    );
+    const partials: number[] = [];
+    const image = await generateOpenAIImage(
+      { provider: "openai", url: `http://127.0.0.1:${server.port}`, apiKey: "" },
+      { model: "m", prompt: "p" },
+      { onPartial: (_url, index) => void partials.push(index) },
+    );
+    expect(partials).toEqual([1]);
+    expect(image.seed).toBe(7);
+    expect(image.bytes).toEqual(PNG_BYTES);
+  });
+
   test("assertSafeGeminiOperationName rejects traversal and injection", () => {
     expect(assertSafeGeminiOperationName("models/veo-2/operations/abc-123.xyz")).toBe("models/veo-2/operations/abc-123.xyz");
     expect(assertSafeGeminiOperationName("operations/abc_123")).toBe("operations/abc_123");

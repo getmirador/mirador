@@ -31,7 +31,10 @@ const host: AppHost<Counter> = {
     if (op === "crash") return (undefined as unknown as { boom: () => never }).boom();
     throw new Error('Unknown operation; use { op: "add", by: <number> }.');
   },
-  describe: (counter) => `The count is ${counter.count}.${counter.startedFor ? ` Started for ${counter.startedFor}.` : ""}`,
+  describe: (counter, asked) => {
+    if (asked?.part) return `Asked for ${asked.part}, of a count of ${counter.count}.`;
+    return `The count is ${counter.count}.${counter.startedFor ? ` Started for ${counter.startedFor}.` : ""}`;
+  },
   documentFor: (file) => (file.endsWith(".tally") ? file.replace(/\.tally$/, ".json") : null),
   create: (openedFile) => (openedFile ? { count: 0, startedFor: openedFile } : { count: 0 }),
   tasks: {

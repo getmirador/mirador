@@ -28,6 +28,7 @@ import type { HarnessId, PluginCanvasItem, Profile } from "../shared/model.ts";
 import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { agentStandIn } from "../shared/rooms.ts";
 import { storeWithConversation } from "./canvas-plugin-host.ts";
+import { until } from "./until.ts";
 
 /** An agent kind whose own config reads no key values. */
 const kindOf = (harness: HarnessId): RoomAgentKind => ({ harness, keyValues: [] });
@@ -531,7 +532,7 @@ describe("room plugin approver gates (slice 3)", () => {
 
       // 1. app_run waits for approver; member cannot approve; deny blocks execution.
       const deniedRun = callTool("app_run", { app: "counter", task: "count-up" });
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => rooms.approvals(room.id).length >= 1);
       const waiting1 = rooms.approvals(room.id);
       expect(waiting1).toHaveLength(1);
       expect(waiting1[0]!.request.title).toContain("Count up");
@@ -541,7 +542,7 @@ describe("room plugin approver gates (slice 3)", () => {
 
       // 2. allow-for-task runs the task and skips asking a second time in the same turn, until turnEnded resets it.
       const allowedRun = callTool("app_run", { app: "counter", task: "count-up" });
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => rooms.approvals(room.id).length >= 1);
       const waiting2 = rooms.approvals(room.id);
       expect(waiting2).toHaveLength(1);
       rooms.approve(room.id, "p1", waiting2[0]!.request.permissionId, "allow-for-task", "ava");
@@ -554,7 +555,7 @@ describe("room plugin approver gates (slice 3)", () => {
       store.setRoomPermissions(room.id, "never-asks");
       store.setRoomSandbox(room.id, SANDBOX_ON);
       const sandboxRun = callTool("app_run", { app: "counter", task: "count-up" }, "sandbox");
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => rooms.approvals(room.id).length >= 1);
       const waitingSandbox = rooms.approvals(room.id);
       expect(waitingSandbox).toHaveLength(1);
       rooms.approve(room.id, "p1", waitingSandbox[0]!.request.permissionId, "allow", "ava");
@@ -565,7 +566,7 @@ describe("room plugin approver gates (slice 3)", () => {
 
       // Opening a new file in a sandboxed room waits for approver; deny blocks without creating it; allow opens it.
       const deniedOpen = callTool("app_open", { app: "counter", file: "new-sandbox.counter.json" }, "sandbox");
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => rooms.approvals(room.id).length >= 1);
       const waitingOpen1 = rooms.approvals(room.id);
       expect(waitingOpen1).toHaveLength(1);
       expect(waitingOpen1[0]!.request.title).toContain("Open Counter on new-sandbox.counter.json");
@@ -573,7 +574,7 @@ describe("room plugin approver gates (slice 3)", () => {
       expect(await deniedOpen).toEqual({ isError: true, text: "Whoever approves in the room said no." });
 
       const allowedOpen = callTool("app_open", { app: "counter", file: "new-sandbox.counter.json" }, "sandbox");
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => rooms.approvals(room.id).length >= 1);
       const waitingOpen2 = rooms.approvals(room.id);
       expect(waitingOpen2).toHaveLength(1);
       rooms.approve(room.id, "p1", waitingOpen2[0]!.request.permissionId, "allow", "ava");
@@ -583,7 +584,7 @@ describe("room plugin approver gates (slice 3)", () => {
       store.setRoomSandbox(room.id, NO_SANDBOX);
       store.setRoomPermissions(room.id, "ask-everything");
       const askOpen = callTool("app_open", { app: "counter", file: "ask-all.counter.json" });
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => rooms.approvals(room.id).length >= 1);
       const waitingAskOpen = rooms.approvals(room.id);
       expect(waitingAskOpen).toHaveLength(1);
       rooms.approve(room.id, "p1", waitingAskOpen[0]!.request.permissionId, "deny", "ava");
@@ -597,7 +598,7 @@ describe("room plugin approver gates (slice 3)", () => {
 
       // 4. Canvas plugin tool calling startConversation (hand_over) waits for approver too.
       const handOver = callTool("hand_over", { profile: "Builder", task: "Inspect build" });
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => rooms.approvals(room.id).length >= 1);
       const waitingStart = rooms.approvals(room.id);
       expect(waitingStart).toHaveLength(1);
       expect(waitingStart[0]!.request.title).toContain("start a conversation on Builder");
@@ -792,11 +793,11 @@ describe("brought agent plugin proxying (slice 4)", () => {
 
       // 3. Tag the brought agent to start an active task.
       rooms.write(room.id, hostStore.ownerId(), "Check status", [broughtAgentId], null);
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => activeBroughtTaskLocalId !== "");
 
       // 4. Mutating canvas plugin call waits for approver; once approved, publishes under agentStandIn and supports member interaction.
       const cardCall = callTool("show_card", { title: "Brought Card", text: "From Mia's Coder" });
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => rooms.approvals(room.id).length >= 1);
       const waitingCard = rooms.approvals(room.id);
       expect(waitingCard).toHaveLength(1);
       expect(waitingCard[0]!.profileId).toBe(broughtAgentId);
@@ -811,13 +812,13 @@ describe("brought agent plugin proxying (slice 4)", () => {
 
       // 5. Brought agent cannot start conversations on the room host via plugin tools.
       const handOver = callTool("hand_over", { profile: "Builder", task: "Do stuff" });
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => rooms.approvals(room.id).length >= 1);
       rooms.approve(room.id, broughtAgentId, rooms.approvals(room.id)[0]!.request.permissionId, "allow", "ava");
       expect(await handOver).toEqual({ isError: true, text: "Brought agents cannot start conversations on the room's machine." });
 
       // 6. Brought agent opens Counter app (gated), reads app_state directly (no approval!), and applies a change (gated).
       const openCall = callTool("app_open", { app: "counter", file: "brought.counter.json" });
-      await new Promise((r) => setTimeout(r, 20));
+      await until(() => rooms.approvals(room.id).length >= 1);
       rooms.approve(room.id, broughtAgentId, rooms.approvals(room.id)[0]!.request.permissionId, "allow", "ava");
       expect((await openCall).text).toContain("Counter is open on brought.counter.json");
       const openDoc = hostApps.openApps().find(({ file }) => file === "brought.counter.json")!;
@@ -828,6 +829,7 @@ describe("brought agent plugin proxying (slice 4)", () => {
       const stateCall = await callTool("app_state", { app: "counter" });
       expect(stateCall.isError).toBe(false);
       expect(stateCall.text).toContain("Counter on brought.counter.json");
+      expect((await callTool("app_state", { app: "counter", part: "tens" })).text).toContain("Asked for tens, of a count of 0.");
       expect(rooms.approvals(room.id)).toHaveLength(0);
 
       // Taking out the brought agent forgets its open app pointer.
@@ -1034,8 +1036,9 @@ describe("room tabs and room posting (API 28)", () => {
     expect(answers).toEqual([{ roomId: "r1", messageId: "m-1", agentId: "p1", ended: "finished" }]);
 
     // Debounced state push after changed()
-    await new Promise((r) => setTimeout(r, 140));
-    expect(tabPublished.some((m) => m.type === "room-tab.state" && m.plugin === "sched" && (m.state as { count: number }).count === 1)).toBe(true);
+    const countWasPublished = () => tabPublished.some((m) => m.type === "room-tab.state" && m.plugin === "sched" && (m.state as { count: number }).count === 1);
+    await until(countWasPublished);
+    expect(countWasPublished()).toBe(true);
   });
 
   test("person admission and person view let approvers act on room tabs, let members view read-only, and hide room tabs from guests", () => {

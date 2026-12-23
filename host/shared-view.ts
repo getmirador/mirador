@@ -1,4 +1,5 @@
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
+import { isComputerToolReport } from "../shared/computer.ts";
 import type { AskItem, CanvasItem, ConversationEvent, ShowItem, StoredEvent } from "../shared/model.ts";
 import { replaceAssetsOrigins } from "../shared/brought-canvas.ts";
 import { isRawOutputOnHost } from "../shared/low-data.ts";
@@ -174,7 +175,10 @@ const isToolUpdate = (update: SessionUpdate): update is ToolUpdate => update.ses
 /** A whole file the agent or a prompt embedded in a message, which only readers who see everything get. */
 const embedsAFile = (update: SessionUpdate) => "content" in update && typeof update.content === "object" && update.content !== null && "type" in update.content && update.content.type === "resource";
 
-/** A step as its title alone: which tool, how far along, and nothing of what it was given or gave back. */
+/**
+ * A step as its title alone: which tool, how far along, and nothing of what it was given or gave back. All that anyone
+ * but the owner ever gets of an agent's work in the apps on the owner's computer.
+ */
 function stepTitleOnly(update: ToolUpdate, scrubbing: Scrubbing): ToolUpdate {
   const { sessionUpdate, toolCallId, title, kind, status } = update;
   const { name } = update as { name?: unknown };
@@ -190,12 +194,13 @@ function stepTitleOnly(update: ToolUpdate, scrubbing: Scrubbing): ToolUpdate {
 }
 
 function updateShared(update: SessionUpdate, visibility: ShareVisibility, scrubbing: Scrubbing): SessionUpdate {
-  if (isToolUpdate(update) && visibility === "steps") return stepTitleOnly(update, scrubbing);
+  if (isToolUpdate(update) && (visibility === "steps" || isComputerToolReport(update))) return stepTitleOnly(update, scrubbing);
   const meta = "_meta" in update ? update._meta : undefined;
   return { ...(scrubbedDeep(update, scrubbing) as SessionUpdate), ...layoutMeta(meta, scrubbing, isToolUpdate(update)) } as SessionUpdate;
 }
 
 function scrubbedToolUpdate(update: ToolUpdate, scrubbing: Scrubbing): ToolUpdate {
+  if (isComputerToolReport(update)) return stepTitleOnly(update, scrubbing);
   const rawOutput =
     update.rawOutput === undefined
       ? undefined

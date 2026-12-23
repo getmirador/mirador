@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { isInviteCodeAlone, isRoomInviteCodeAlone, LONGEST_MACHINE_NAME, machineAddress, networkAddressFor, USUAL_NETWORK_PORT, type MachineToJoin } from "../shared/machines.ts";
 import { markInitials } from "../shared/marks.ts";
 import type { Machine, Pastel } from "../shared/model.ts";
@@ -6,6 +6,7 @@ import { tunnelOrigin } from "../shared/tunnel.ts";
 import { ColorSwatches } from "./ColorSwatches.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { connection } from "./connection.ts";
+import { useDragToReorder } from "./drag-to-reorder.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { machineRemovalAsked, removeMachine } from "./machine-removal.ts";
@@ -134,7 +135,17 @@ function AddMachine({
   );
 }
 
-function MachineRow({ machine, onOpen }: { machine: Machine; onOpen: (machine: Machine) => void }) {
+function MachineRow({
+  machine,
+  dragClasses,
+  onStartDrag,
+  onOpen,
+}: {
+  machine: Machine;
+  dragClasses: string[];
+  onStartDrag: ((event: PointerEvent<HTMLElement>) => void) | null;
+  onOpen: (machine: Machine) => void;
+}) {
   const [pickingColor, setPickingColor] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [editingEditor, setEditingEditor] = useState(false);
@@ -143,7 +154,12 @@ function MachineRow({ machine, onOpen }: { machine: Machine; onOpen: (machine: M
     setPickingColor(false);
   };
   return (
-    <li>
+    <li data-reorder-id={machine.id} className={dragClasses.join(" ")}>
+      {onStartDrag && (
+        <span className="machine-grip" data-hint={hints.machineGrip} onPointerDown={onStartDrag}>
+          ⋮⋮
+        </span>
+      )}
       <button
         type="button"
         className="machine-mark"
@@ -229,6 +245,8 @@ export function MachinesDialog({
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [onClose]);
+  const list = useRef<HTMLUListElement>(null);
+  const drag = useDragToReorder((machineId, beforeMachineId) => connection.send({ type: "machine.move", machineId, beforeMachineId }));
 
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
@@ -243,9 +261,15 @@ export function MachinesDialog({
           {words.about} <code>mirador invite</code>
           {words.aboutAfterCommand}
         </p>
-        <ul className="machine-list" aria-label={words.title}>
-          {machines.map((machine) => (
-            <MachineRow key={machine.id} machine={machine} onOpen={onOpen} />
+        <ul ref={list} className="machine-list" aria-label={words.title}>
+          {machines.map((machine, index) => (
+            <MachineRow
+              key={machine.id}
+              machine={machine}
+              dragClasses={drag.classesOf(machine.id, index === machines.length - 1)}
+              onStartDrag={machines.length > 1 ? (event) => drag.startDrag(machine.id, list.current, event) : null}
+              onOpen={onOpen}
+            />
           ))}
           {machines.length === 0 && <li className="machine-none">{words.noneYet}</li>}
         </ul>

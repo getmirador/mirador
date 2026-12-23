@@ -13,7 +13,7 @@ import { insertAtCaret } from "./insert-at-caret.ts";
 import { pauseWatch, type PauseWatch, type SpeechSpan } from "./pause-watch.ts";
 import { startRecording, type Recording } from "./recorder.ts";
 import { allowReplyAudio, chime, quietWhileListening, stopReading } from "./reply-player.ts";
-import { dictates, shortcutKeys } from "./shortcuts.ts";
+import { dictates, isRecordingShortcut, releasesDictation, terminalKeepsKey, typingStateOf, useShortcutKeys } from "./shortcuts.ts";
 import { lendMicrophone, spokenConversationIn } from "./spoken-conversation.ts";
 
 const words = t.dictation;
@@ -21,7 +21,6 @@ const RECOGNITION_OFF = words.recognitionOff;
 const NOTHING_HEARD = words.nothingHeard;
 const NO_WORDS = words.noWords;
 
-const releasingKeys = ["Meta", "Control", "Shift"];
 const aDialogIsOpen = () => document.querySelector(".modal-backdrop") !== null;
 const problemOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -281,22 +280,26 @@ export function useDictation({
       latest.current.onRelease(at);
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (isRecordingShortcut()) return;
       if (event.key === "Escape" && (listening.current || transcribing.current)) {
         event.preventDefault();
         event.stopPropagation();
         return latest.current.escape();
       }
+      if (typingStateOf(document.activeElement) === "terminal" && terminalKeepsKey(event)) return;
       if (!dictates(event)) return;
       event.preventDefault();
       if (!event.repeat && !aDialogIsOpen()) pressFromKeys(event.timeStamp);
     };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.code === "Space" || releasingKeys.includes(event.key)) latest.current.onRelease(event.timeStamp);
+      if (isRecordingShortcut()) return;
+      if (releasesDictation(event)) latest.current.onRelease(event.timeStamp);
     };
     const onBlur = () => latest.current.onRelease();
     const onHidden = () => document.hidden && latest.current.onRelease();
     /** Trusted plugin/app frames forward presses without letting go; untrusted canvas pages must not trigger the microphone via postMessage. */
     const onFrameMessage = (event: MessageEvent) => {
+      if (isRecordingShortcut()) return;
       const frame = focusedFrameSending(event);
       if (!frame || !isTrustedPluginFrame(frame)) return;
       if (isCanvasFrameMessage(event.data) && event.data.kind === "key" && dictates(event.data) && !aDialogIsOpen()) tapFromKeys();
@@ -355,6 +358,7 @@ function MicIcon() {
 /** Keeps the message box focused, so what was said goes in at its caret; Enter or Space on the button taps it. */
 export function DictateButton({ dictation }: { dictation: DictationControls }) {
   const { phase, available, onPress, onRelease } = dictation;
+  const shortcuts = useShortcutKeys();
   return (
     <button
       type="button"
@@ -363,7 +367,7 @@ export function DictateButton({ dictation }: { dictation: DictationControls }) {
       aria-pressed={phase === "starting" || phase === "listening"}
       aria-disabled={!available || undefined}
       data-hint={available ? hints.dictate : hints.dictateOff}
-      data-shortcut={shortcutKeys().dictate}
+      data-shortcut={shortcuts.dictate || undefined}
       onMouseDown={(event) => event.preventDefault()}
       onPointerDown={(event) => {
         if (event.button !== 0) return;

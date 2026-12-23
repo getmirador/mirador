@@ -10,6 +10,7 @@ import type { Room } from "../shared/rooms.ts";
 import { LONGEST_PERSON_NAME, personName } from "../shared/person-names.ts";
 import type { VoiceSettings as VoiceSettingsValue } from "../shared/voice.ts";
 import type { VoiceEngineStatus } from "../shared/voice-engine.ts";
+import type { ComputerStatus } from "../shared/computer-setup.ts";
 import { defaultMediaGenSettings, type MediaGenSettings as MediaGenSettingsValue, type MediaModelsSnapshot } from "../shared/media-gen.ts";
 import type { NewerVersion } from "../shared/newer-version.ts";
 import type { ConfigFileStatus } from "../shared/settings-file.ts";
@@ -53,6 +54,7 @@ import {
   type ShellFontSize,
 } from "./shell-look.ts";
 import { SettingsTransfer } from "./SettingsTransfer.tsx";
+import { ShortcutSettings } from "./ShortcutSettings.tsx";
 import { setShellOutputStyle, useShellOutputStyle } from "./shell-output.ts";
 import { sideChatAccessLabels } from "./SideChat.tsx";
 import { isMac } from "./shortcuts.ts";
@@ -77,9 +79,11 @@ import {
 import { themeLabels, useTheme } from "./theme.ts";
 import { usePulsesOn } from "./pulses.ts";
 import { VoiceSettings } from "./VoiceSettings.tsx";
+import { ComputerSettings } from "./ComputerSettings.tsx";
 import { MediaGenSettings } from "./MediaGenSettings.tsx";
 import { useTimestampsShown } from "./timestamps.ts";
 import { setCodeWrap, useCodeWrap } from "./code-wrap.ts";
+import { setFoldFinishedTurns, useFoldFinishedTurns } from "./turn-folds.ts";
 import { NAME_FIELD_ATTRIBUTES, setTypingAids, useTypingAids, type TypingAids } from "./typing-aids.ts";
 import { SettingsPageList, settingsPanel } from "./SettingsPages.tsx";
 import { sandboxUnavailableText } from "./problem-text.ts";
@@ -148,6 +152,7 @@ export function SettingsDialog({
   ownerId,
   voiceSettings,
   voiceEngine,
+  computerStatus,
   mediaGenSettings = defaultMediaGenSettings,
   mediaModels = null,
   profiles,
@@ -190,6 +195,7 @@ export function SettingsDialog({
   ownerId: string | null;
   voiceSettings: VoiceSettingsValue;
   voiceEngine: VoiceEngineStatus;
+  computerStatus: ComputerStatus;
   mediaGenSettings?: MediaGenSettingsValue;
   mediaModels?: MediaModelsSnapshot | null;
   profiles: Profile[];
@@ -253,6 +259,7 @@ export function SettingsDialog({
         <SandboxDiskSettings workspaces={workspaces} rooms={rooms} profiles={profiles} />
       </>
     ),
+    computer: () => <ComputerSettings status={computerStatus} />,
     voice: () => <VoiceSettings settings={voiceSettings} engine={voiceEngine} profiles={profiles} />,
     media: () => <MediaGenSettings settings={mediaGenSettings} models={mediaModels} />,
     terminal: () => (
@@ -269,6 +276,7 @@ export function SettingsDialog({
       </>
     ),
     layout: () => <LayoutSettings layoutDefault={layoutDefault} onChange={onChange} />,
+    shortcuts: () => <ShortcutSettings />,
     devices: () => (
       <>
         <MachineNameSettings machineName={machineName} computerName={computerName} />
@@ -582,10 +590,11 @@ function AppearanceSettings() {
   );
 }
 
-/** How the messages of a conversation look: the shell commands in them, their times, and their code blocks' long lines. */
+/** How the messages of a conversation look: the shell commands in them, their times, their code blocks' long lines, and the steps of finished turns. */
 function TranscriptSettings() {
   const [timestampsShown, setTimestampsShown] = useTimestampsShown();
   const codeWrap = useCodeWrap();
+  const foldsFinishedTurns = useFoldFinishedTurns();
   const shellOutputStyle = useShellOutputStyle();
   const shellAppearance = useShellAppearance();
   const row = useSettingRow();
@@ -617,6 +626,10 @@ function TranscriptSettings() {
         <label {...row(text.appearance.wrapCodeLines, hints.codeWrap)}>
           <input type="checkbox" checked={codeWrap === "wrap"} onChange={(event) => setCodeWrap(event.target.checked ? "wrap" : "scroll")} />
           {text.appearance.wrapCodeLines}
+        </label>
+        <label {...row(text.appearance.foldFinishedTurns, hints.foldFinishedTurns)}>
+          <input type="checkbox" checked={foldsFinishedTurns} onChange={(event) => setFoldFinishedTurns(event.target.checked)} />
+          {text.appearance.foldFinishedTurns}
         </label>
       </div>
     </SettingsSection>

@@ -188,16 +188,32 @@ describe("a Git Bash pid", () => {
 
   /** Its fake Git Bash is a shell script, which Windows does not run; there the last test asks the real one. */
   test.skipIf(process.platform === "win32")("becomes the Windows pid Git Bash knows behind it; one no MSYS process has, or one without Git Bash, stays", () => {
-    const gitBash = fakeGitBash('[ "$2" = "cat /proc/495/winpid" ] && echo 10948 && exit 0\necho "cat: $2: No such file or directory" >&2; exit 1\n');
+    const gitBash = fakeGitBash('case "$2" in "cat /proc/495/winpid "*) printf "10948\\n/c/bun/bun.exe" ;; *) echo "cat: $2: No such file or directory" >&2; exit 1 ;; esac\n');
     expect(windowsPidOf(495, gitBash)).toBe(10948);
     expect(windowsPidOf(496, gitBash)).toBe(496);
     expect(windowsPidOf(495, null)).toBe(495);
   });
 
-  test.skipIf(process.platform === "win32")("becomes the Windows pid it settles on, not the bash or nohup in between", () => {
+  /** Answers each read with the next of `programs`, and every read after them with the last, each program on a pid of its own. */
+  const gitBashStartingAJobThrough = (programs: string[]) => {
     const reads = join(mkdtempSync(join(tmpdir(), "winpid-reads-")), "count");
-    const gitBash = fakeGitBash(`echo x >> "${reads}"\n[ "$(wc -l < "${reads}")" -le 1 ] && echo 7001 || echo 7002\n`);
-    expect(windowsPidOf(495, gitBash)).toBe(7002);
+    const answers = programs.map((program, index) => `[ "$read" -le ${index + 1} ] && printf "${7001 + programs.indexOf(program)}\\n${program}" && exit 0`);
+    const last = programs.at(-1)!;
+    return fakeGitBash(`echo x >> "${reads}"\nread=$(wc -l < "${reads}")\n${answers.join("\n")}\nprintf "${7001 + programs.indexOf(last)}\\n${last}"\n`);
+  };
+
+  test.skipIf(process.platform === "win32")(
+    "becomes the Windows pid it settles on, not the bash or nohup in between, even one a busy machine keeps for a few reads",
+    () => {
+      expect(windowsPidOf(495, gitBashStartingAJobThrough(["/usr/bin/bash", "/c/bun/bun.exe"]))).toBe(7002);
+      expect(windowsPidOf(495, gitBashStartingAJobThrough(["/usr/bin/BASH.EXE", "/usr/bin/Nohup.exe", "/usr/bin/Nohup.exe", "/usr/bin/Nohup.exe", "/c/bun/bun.exe"]))).toBe(7005);
+      expect(windowsPidOf(495, fakeGitBash('printf "10948\\n"; exit 1\n'))).toBe(495);
+    },
+    15_000,
+  );
+
+  test.skipIf(process.platform === "win32")("becomes the Windows pid of a bash that stays, a script of the job's own", () => {
+    expect(windowsPidOf(495, gitBashStartingAJobThrough(["/usr/bin/bash"]))).toBe(7001);
   });
 
   test.if(process.platform === "win32")("is the Windows pid of the job Git Bash started, read right after that Git Bash has exited", () => {

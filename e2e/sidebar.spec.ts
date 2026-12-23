@@ -421,7 +421,7 @@ test("the rooms scroll with the workspaces as one list, each section's heading s
   const scrollListTo = (top: number) => list.evaluate((element, to) => element.scrollTo({ top: to }), top);
   const scrolled = () => list.evaluate((element) => element.scrollTop);
 
-  await test.step("at the top, the list starts with the Rooms section, its rooms between its heading and the Workspaces heading", async () => {
+  await test.step("at the top, the Rooms section comes under Tools, its rooms between its heading and the Workspaces heading", async () => {
     await scrollListTo(0);
     expect((await boxOf(roomsHeading)).y).toBeGreaterThan(await listTop());
     const lastRoom = await boxOf(roomCard(page, "Eaves"));
@@ -431,8 +431,10 @@ test("the rooms scroll with the workspaces as one list, each section's heading s
     expect((await boxOf(roomsSection)).width).toBe(workspace.width);
   });
 
+  const intoTheRooms = (await boxOf(roomsSection)).y - (await listTop()) + 60;
+
   await test.step("scrolled into the rooms, the Rooms heading stays at the top while the first rooms scroll away under it", async () => {
-    await scrollListTo(60);
+    await scrollListTo(intoTheRooms);
     expect((await boxOf(roomsHeading)).y).toBe(await listTop());
     const heading = await boxOf(roomsHeading);
     expect((await boxOf(roomCard(page, "Atrium"))).y).toBeLessThan(heading.y + heading.height);
@@ -458,7 +460,7 @@ test("the rooms scroll with the workspaces as one list, each section's heading s
   });
 
   await test.step("opening a room leaves the list where it was scrolled", async () => {
-    await scrollListTo(60);
+    await scrollListTo(intoTheRooms);
     const at = await scrolled();
     await roomCard(page, "Den").click();
     await expect(page.getByRole("heading", { name: "# Den" })).toBeVisible();

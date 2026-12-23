@@ -18,6 +18,16 @@ afterEach(async () => {
   for (const folder of folders.splice(0)) await removeOnceFree(folder);
 });
 
+/**
+ * Runs `script` in place of the host once whoever started it listens to it: GitHub's busy Macs lose the words of a
+ * child that ends as it starts, and that it ended.
+ */
+function standInHost(script: string, environment: NodeJS.ProcessEnv) {
+  const child = spawn(process.execPath, ["-e", `await Bun.stdin.text(); ${script}`], { env: environment, stdio: ["pipe", "pipe", "pipe"] });
+  setTimeout(() => child.stdin.end());
+  return child;
+}
+
 describe("unit test host", () => {
   test("turns off sandbox probes and config files, strips inherited MIRADOR_ vars, and replaces Path case-insensitively", () => {
     const environment = unitTestHostEnvironment(
@@ -55,7 +65,7 @@ describe("unit test host", () => {
           tries === 1
             ? 'console.error("Failed to start server. Is port 24100 in use?"); process.exitCode = 1;'
             : 'console.log("Mirador is running at http://127.0.0.1:" + process.env.MIRADOR_PORT); await Bun.sleep(60_000);';
-        return spawn(process.execPath, ["-e", script], { env: environment, stdio: ["ignore", "pipe", "pipe"] });
+        return standInHost(script, environment);
       },
     });
     try {
@@ -79,11 +89,7 @@ describe("unit test host", () => {
       pollEveryMs: 10,
       takePorts: async () => 24300,
       spawnHost: (environment) =>
-        spawn(
-          process.execPath,
-          ["-e", 'process.stdout.write("http://127.0.0.1:24300/auth?token=supersecret\\n"); process.stderr.write("boom\\n"); process.exitCode = 2;'],
-          { env: environment, stdio: ["ignore", "pipe", "pipe"] },
-        ),
+        standInHost('process.stdout.write("http://127.0.0.1:24300/auth?token=supersecret\\n"); process.stderr.write("boom\\n"); process.exitCode = 2;', environment),
     }).catch((error: unknown) => error as Error);
 
     expect(failure).toBeInstanceOf(Error);

@@ -57,6 +57,8 @@ export const canvas: Messages["canvas"] = {
     questionsWaiting: (count) => plural(count, "1 Frage wartet", `${count} Fragen warten`),
     more: "Mehr",
     moreMenu: "Mehr aus der Canvas-Leiste",
+    otherTabs: (count: number) => plural(count, "1 weiterer Tab", `${count} weitere Tabs`),
+    otherTabsMenu: "Weitere Tabs",
     hide: "Ausblenden",
     dock: "Zurückholen",
     moveToWindow: "Canvas in eigenes Fenster verschieben",

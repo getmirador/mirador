@@ -133,6 +133,18 @@ describe("menu in the window", () => {
     for (const path of ["", 7, null, undefined]) expect(pageRequest({ type: "desktop-open-workspace", nonce: "n-1", path }, "n-1")).toBeNull();
   });
 
+  test("starts a native file drag only when asked with the nonce and at least one non-empty path", () => {
+    expect(pageRequest({ type: "desktop-start-file-drag", nonce: "n-1", paths: ["/tmp/a.txt", "", 42, "/tmp/b.txt"] }, "n-1")).toEqual({
+      type: "start-file-drag",
+      paths: ["/tmp/a.txt", "/tmp/b.txt"],
+    });
+    expect(pageRequest({ type: "desktop-start-file-drag", nonce: "guess", paths: ["/tmp/a.txt"] }, "n-1")).toBeNull();
+    expect(pageRequest({ type: "desktop-start-file-drag", paths: ["/tmp/a.txt"] }, "n-1")).toBeNull();
+    for (const paths of [[], ["", null], "/tmp/a.txt", null]) {
+      expect(pageRequest({ type: "desktop-start-file-drag", nonce: "n-1", paths }, "n-1")).toBeNull();
+    }
+  });
+
   test("opens, closes and syncs the separate canvas window only when asked with the nonce", () => {
     expect(pageRequest({ type: "desktop-open-canvas-window", nonce: "n-1" }, "n-1")).toEqual({ type: "open-canvas-window" });
     expect(pageRequest({ type: "desktop-open-canvas-window", nonce: "n-1", at: { screenX: 1900, screenY: 140 } }, "n-1")).toEqual({

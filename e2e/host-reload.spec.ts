@@ -138,8 +138,11 @@ test("a turn waiting on a question when the host restarts keeps the question ope
   await test.step("the restart stops the turn, and Claude Code's failed call leaves the question open", async () => {
     const hostStarts = () => host.log.match(/Mirador is running/g)?.length ?? 0;
     const startsBefore = hostStarts();
+    // Wait for the page to reload from the new host: the cancelled turn and open question already show before it does.
+    const reloaded = page.waitForEvent("load", { timeout: 60_000 });
     await page.keyboard.press(`${await primaryModifier(page)}+Shift+R`);
     await expect.poll(hostStarts, { timeout: 60_000 }).toBe(startsBefore + 1);
+    await reloaded;
     await expect(page.locator(".timeline:visible")).toContainText("Turn ended: cancelled", { timeout: 60_000 });
     await expect(outcome).toHaveText("needs your answer");
   });

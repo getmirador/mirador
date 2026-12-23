@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { FakeClaudeApi, fakeClaudeEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, createProfile, eventsInOrderOn, lastAgentMessage, openSettings, pasteImage, sendMessage, sendWhileSessionOpens, signIn, startConversation, waitForTurnToEnd, turnOnYolo } from "./helpers.ts";
+import { addWorkspace, createProfile, eventsInOrderOn, lastAgentMessage, openSettings, pasteImage, pressEnterOnceUploaded, sendMessage, sendWhileSessionOpens, signIn, startConversation, waitForTurnToEnd, turnOnYolo } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const api = new FakeClaudeApi();
@@ -48,7 +48,7 @@ test("a message sent with Enter while Claude Code runs a tool joins the turn onc
   await page.keyboard.type("- answer with the colour's name.");
   await expect(composer).toHaveValue(QUEUED);
   await expect(page.locator(".pasted-images img")).toHaveJSProperty("naturalWidth", 64);
-  await composer.press("Enter");
+  await pressEnterOnceUploaded(composer);
   await expect(page.locator(".queue .queued-text")).toHaveText([QUEUED]);
   await expect(page.locator(".queued-delivery")).toHaveText(["joins the turn"]);
   await test.step("the host log says once what keeps it out of the turn, naming the tool call by its id and kind rather than its command", async () => {

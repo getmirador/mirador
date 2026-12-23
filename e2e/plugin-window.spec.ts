@@ -1,7 +1,7 @@
 import { cpSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, primaryModifier, sendMessage, signIn } from "./helpers.ts";
+import { addWorkspace, createProfile, primaryModifier, sendMessage, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 import type { DesktopMenuMessage } from "../shared/desktop-menu.ts";
 
@@ -22,7 +22,8 @@ test.afterAll(async () => {
   await host.cleanUp();
 });
 
-const windowView = (page: Page) => page.frameLocator(".item-window .canvas-frame.plugin iframe");
+const windowFrame = (page: Page) => page.locator(".item-window .canvas-frame.plugin iframe");
+const windowView = (page: Page) => windowFrame(page).contentFrame();
 
 async function chooseInPalette(page: Page, entry: string) {
   await page.keyboard.press(`${await primaryModifier(page)}+KeyK`);
@@ -64,6 +65,7 @@ test("a plugin's own window hears every conversation's activity, takes the user'
   });
 
   await test.step("the user's action in the window reaches the plugin, whose reply comes back", async () => {
+    await untilFramePainted(boardWindow, windowFrame(boardWindow));
     await windowView(boardWindow).getByRole("button", { name: "Forget" }).click();
     await expect(windowView(boardWindow).locator("#reply")).toHaveText("Forgot");
     await expect(windowView(boardWindow).locator("#heard")).toHaveText("user-message: 0, turn-started: 0, turn-ended: 0, tool-started: 0, tool-ended: 0");

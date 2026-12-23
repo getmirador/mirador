@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { createServer, type Server } from "node:net";
 import { freePorts } from "../e2e/free-ports.ts";
+import { relayPorts } from "../shared/relay-ports.ts";
 
 const listening: Server[] = [];
 const listenOn = (port: number, host: string) =>
@@ -28,4 +29,14 @@ test("passes over ports something listens on, on 127.0.0.1 or on every network",
   await listenOn(range.lowest + 3, "0.0.0.0");
   await expect(freePorts(4, range, 3)).rejects.toThrow("No 4 free ports in a row");
   expect(await freePorts(3, range)).toBe(range.lowest);
+});
+
+test("says so when no place in the range is long enough and clear of the relays", async () => {
+  await expect(freePorts(4, { lowest: 32_010, highest: 32_030 })).rejects.toThrow("No 4 free ports in a row between 32010 and 32030");
+});
+
+test("gives a host no port that another host's relays of its other machines may take", async () => {
+  const hosts = await Promise.all(Array.from({ length: 60 }, () => freePorts(4, { lowest: 32_000, highest: 32_759 })));
+  const relays = new Set(hosts.flatMap((host) => relayPorts(host).slice(0, 12)));
+  expect(hosts.flatMap((host) => [host, host + 1, host + 2, host + 3]).filter((port) => relays.has(port))).toEqual([]);
 });

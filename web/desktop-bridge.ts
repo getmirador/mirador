@@ -17,6 +17,10 @@ const desktopAppListeners = new Set<() => void>();
 /** Electrobun gives the desktop app's top window its bridge to the app; rail frames hear from that window that they are inside it. */
 export const inDesktopApp = () => (typeof window !== "undefined" && typeof window.__electrobunSendToHost === "function") || shownInDesktopAppRail;
 
+/** Only the desktop app's own top window holds the nonce and can drive this computer's native OS file drag; browser tabs and remote rail frames cannot. */
+export const canStartNativeFileDrag = () =>
+  typeof window !== "undefined" && typeof window.__electrobunSendToHost === "function" && window.parent === window;
+
 function subscribeToDesktopApp(listener: () => void) {
   desktopAppListeners.add(listener);
   return () => void desktopAppListeners.delete(listener);
@@ -94,6 +98,26 @@ export function askDesktopAppForNonce() {
 }
 
 export const desktopNonce = () => nonce;
+
+const MAX_NATIVE_DRAG_PATHS = 500;
+
+/** Asks the desktop app to start a native OS file drag for existing local paths from a trusted plugin frame. */
+export function startNativeFileDrag(paths: readonly unknown[]): boolean {
+  if (!canStartNativeFileDrag()) return false;
+  const currentNonce = desktopNonce();
+  if (!currentNonce) return false;
+  const clean: string[] = [];
+  const seen = new Set<string>();
+  for (const path of paths) {
+    if (typeof path !== "string" || path.length === 0 || seen.has(path)) continue;
+    seen.add(path);
+    clean.push(path);
+    if (clean.length >= MAX_NATIVE_DRAG_PATHS) break;
+  }
+  if (clean.length === 0) return false;
+  sendToDesktopApp({ type: "desktop-start-file-drag", nonce: currentNonce, paths: clean });
+  return true;
+}
 
 /** The app draws its tray, menus and dialogs in Mirador's language; choosing another reloads the page, which tells it again. */
 export function giveLanguageToDesktopApp() {

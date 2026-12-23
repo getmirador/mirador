@@ -41,10 +41,13 @@ export const hints = {
   dictate: "Speak instead of typing. Tap to start, and it stops when you pause or tap again; or hold it while you talk. What you said goes in at the caret.",
   dictateOff: "Dictating needs speech recognition. Settings → Voice can turn it on.",
   yolo:
-    "Approve everything without asking.\n\nWhen the agent asks for permission to run a tool, the host answers with the agent's own \"allow\" option at once instead of showing you a card. Switching it on also approves a request that is already waiting. Requests that offer no allow option still ask you.\n\nThis is separate from the agent's Mode: tools that the Mode already allows never ask at all. Saved per conversation.",
+    "Approve everything without asking.\n\nWhen the agent asks for permission to run a tool, the host answers with the agent's own \"allow\" option at once instead of showing you a card. Switching it on also approves a request that is already waiting. Requests that offer no allow option still ask you, and so do requests to control an app on this computer.\n\nThis is separate from the agent's Mode: tools that the Mode already allows never ask at all. Saved per conversation.",
   conversationSettings:
     "Profile, agent, model and the rest of this conversation's settings.\n\nThe profile only gives them their first values: changing them here leaves the profile as it is.",
   yoloOn: "YOLO is on: the agent's tool calls are approved without asking. Turn it off in this conversation's settings.",
+  computerYolo:
+    "Let the agent control any app on this computer without asking.\n\nSwitching it on also approves such a request that is already waiting. Taking over your mouse and keyboard still asks you, and so does everything else: YOLO itself is a separate switch. Saved per conversation.",
+  computerYoloOn: "Computer YOLO is on: the agent controls any app on this computer without asking. Turn it off in this conversation's settings.",
   profile:
     "The profile (environment variables and pre-launch command) the agent runs with.\n\nEach profile runs its own agent process. Switching closes this session on the current process and resumes it on the new one, so the agent keeps the whole conversation, unless the new profile keeps the agent's sessions in another folder. The model goes back to the new profile's default.\n\nSwitching while the agent works stops its turn, moves the session, and asks the agent to continue where it left off; messages you queued go out after that.\n\nA profile that keeps the agent's sessions in another folder starts a fresh session, as does a profile of another agent (pi goes on in the same session even with another PI_CODING_AGENT_DIR). Once the conversation has begun, the agent can't continue the earlier session, so it gets the conversation so far as text with the next message, and the turn the switch stopped goes out again. A side chat, and a conversation that works for a room, stay on their agent.",
   questions:
@@ -54,6 +57,8 @@ export const hints = {
     "For this conversation only. “From the profile” follows what the profile sets in Profiles. A choice under “This conversation only” holds until you switch profile or press ×.",
   conversationPluginSwitch:
     "For this conversation only. Picking what the profile sets in Profiles follows the profile again. Another choice holds until you switch profile or press ×.",
+  saveConversationPluginSettings:
+    "Saves this conversation's choices for this plugin in its profile. The profile's other conversations get them too, except where they made their own choice.",
   configOption:
     "The agent offers this setting for the session. Changing it sends the new value to the agent (ACP session/set_config_option), which applies it to this conversation.",
   dismissNewerVersion: "Hides this until there is something newer still. Settings › About keeps showing it.",
@@ -93,6 +98,7 @@ export const hints = {
   thisComputer: "This computer's own workspaces and conversations",
   manageMachines: "Add or remove machines",
   machineColor: "Give this machine a colour, to tell it apart. Kept on this computer.",
+  machineGrip: "Drag to change the order machines are listed in, here and in the rail.",
   machineEditor: "Choose how Open in editor opens this machine's files on this computer, over SSH or with a command of your own.",
   machineColorStyle:
     "Where a machine you gave a colour shows it: on its rail button only, or also as a strip along the top of its view, so you can tell at a glance which machine you work on. Give a machine a colour in Machines….",
@@ -175,6 +181,7 @@ export const hints = {
     "Subagents the agent started that are still at work, also listed above the message box; click to open the first one. One started in the background counts until the turn that started it ends, since nothing tells when it finished before that.",
   find: "Find text anywhere in this conversation: in earlier entries not loaded yet, and in folded cards, which unfold where it is found.",
   findInRoom: "Find text anywhere in this room, including its threads, which open where it is found.",
+  conversationMore: "Ask about this conversation in a side chat, fork it, be reminded of it later, or fill the workspace with it.",
   fork: "Copy this conversation into a new one on the same profile and leave this one as it is. A turn running here goes on; the copy holds what the agent has saved of it so far. Possible once the agent has worked on a message here.",
   forkThroughTurn: "Copy this conversation, through this turn and its reply, into a new one on the same profile, with what the canvas showed until then, and leave this one as it is. The copy works on the same files, as they are now.",
   forkFromSummary:
@@ -209,6 +216,10 @@ export const hints = {
   shellFontSize: "The size of shell blocks' text, against the app's text size.",
   timestamps: "Off: the time shows next to each author's name, and on a later line while you point at it.\nOn: every line shows its time.",
   codeWrap: "Off: a code block's long lines scroll sideways.\nOn: they break to fit the width. Copy, and copying a selection, still take each line as written.\nEach code block's own Wrap button changes just that block.",
+  foldFinishedTurns: "Off: a finished turn keeps showing all its steps.\nOn: once a turn is finished, one line stands for its steps between your message and the answer, such as “28 steps · 6 min · 4 files edited”. Click the line to see them. A running turn always shows its steps.",
+  foldTurn: "Fold this turn's steps into this line again.",
+  unfoldTurn: "Show what the agent did in this turn before its answer.",
+  turnHeldOpen: "Find shows a match in this turn, so its steps stay open until you close the find bar.",
   wrapCodeBlock: "Break this block's long lines to fit. Copy still takes each line as written.",
   unwrapCodeBlock: "Let this block's long lines scroll sideways.",
   pulses:
@@ -435,6 +446,7 @@ export const hints = {
   canvasNewer: "Show the next canvas item.",
   canvasHistory: "Everything the agent drew or asked in this conversation, newest first.",
   canvasPageTab: "Back to what the agent showed on the canvas.",
+  canvasOtherTabs: "Tabs that don't fit on the bar. Widen the canvas to bring them back.",
   canvasMore:
     "What you can do with what the canvas shows: find text on the page, copy or save it, open it in a window of its own, step to the older or newer item, or clear the canvas (nothing is deleted: it stays in the history). In a narrow pane the bar's other buttons are here too, and so are the apps other conversations of this workspace use.",
   canvasPoint:
@@ -450,6 +462,7 @@ export const hints = {
   shownFileDownload: "Downloads the file from the host's machine to this device.",
   canvasApp: "The app this conversation has open, which you and its agent change together. Another conversation of the workspace has a document of its own.",
   canvasWorkspaceTab: "A plugin's tab for this workspace, the same in each of its conversations.",
+  canvasConversationTab: "A plugin's tab for this conversation: the workspace's other conversations have their own.",
   canvasRoomTab: "A plugin's tab for this room, shared by everyone in it.",
   canvasMedia: "Generate, edit, and browse images and video beside your conversation.",
   canvasChecklist:

@@ -1,7 +1,7 @@
 import { isAbsolute, relative, sep } from "node:path";
 import type * as acp from "@agentclientprotocol/sdk/unstable";
 import { questionsOf } from "../shared/ask.ts";
-import type { AskItem, PendingAsk, PendingPermissionRequest } from "../shared/model.ts";
+import type { AskItem, ComputerRequest, PendingAsk, PendingPermissionRequest } from "../shared/model.ts";
 import type { AskedPermission } from "../shared/room-permissions.ts";
 import { notificationBody, titleIncludesDetail } from "../shared/system-notifications.ts";
 import { cutWithEllipsis } from "../shared/text-cut.ts";
@@ -34,7 +34,7 @@ export function askedPermissionOf(toolCall: acp.ToolCallUpdate, kindSeenBefore: 
 export function pendingPermission(
   permissionId: string,
   { toolKind, title, command }: AskedPermission,
-  { toolCall, options }: Pick<acp.RequestPermissionRequest, "toolCall" | "options">,
+  { toolCall, options, computer }: Pick<acp.RequestPermissionRequest, "toolCall" | "options"> & { computer?: ComputerRequest },
 ): PendingPermissionRequest {
   return {
     kind: "permission",
@@ -44,6 +44,7 @@ export function pendingPermission(
     command: command === null ? null : shortened(command),
     description: command === null ? null : (stringField(toolCall.rawInput, "description") ?? stringField(toolCall.rawInput, "toolSummary")),
     options,
+    ...(computer && { computer }),
   };
 }
 

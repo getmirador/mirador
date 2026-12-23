@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { agentEnvironment } from "../host/acp/environment.ts";
 import type { UsageReport } from "../host/usage-stats.ts";
 import { applyEnvironment, parseEnvironment } from "../shared/profile-environment.ts";
-import { addWorkspace, answerCanvasQuestion, clickWorkspaceButton, conversationSettings, createProfile, eventsInOrderOn, lastAgentMessage, pasteImage, reloadFromRestartedHost, sendMessage, signIn, startConversation, stopWithEsc, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, answerCanvasQuestion, clickWorkspaceButton, conversationSettings, createProfile, eventsInOrderOn, lastAgentMessage, pasteImage, pressEnterOnceUploaded, reloadFromRestartedHost, sendMessage, signIn, startConversation, stopWithEsc, waitForTurnToEnd } from "./helpers.ts";
 import { SCRIPTED_COMPLETION_TOKENS, SCRIPTED_PROMPT_TOKENS, ScriptedModel, forgetPiAcpSessionsUnder, piProgram, piSessionIdsUnder, scriptedPiEnvironment } from "./scripted-model.ts";
 import { PS_MAX_BUFFER } from "./process-tree.ts";
 import { TestHost } from "./test-host.ts";
@@ -302,7 +302,7 @@ test("an image pasted into a pi conversation reaches the model with its message"
   await composer.fill("Say which colour this is");
   await pasteImage(composer, { width: 64, height: 64, color: "#e11d1d" });
   await expect(page.locator(".pasted-images img")).toHaveJSProperty("naturalWidth", 64);
-  await composer.press("Enter");
+  await pressEnterOnceUploaded(composer);
   await expect(lastAgentMessage(page)).toContainText("Echo: Say which colour this is", { timeout: 60_000 });
   await waitForTurnToEnd(page);
   const sent = page.locator(".timeline:visible .message.user", { hasText: "Say which colour this is" });

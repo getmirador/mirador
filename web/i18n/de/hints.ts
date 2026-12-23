@@ -45,10 +45,13 @@ export const hints: Messages["hints"] = {
     "Sprechen statt tippen. Tippe darauf, um zu starten; es stoppt, wenn du eine Pause machst oder erneut darauf tippst. Oder halte es gedrückt, während du sprichst. Was du gesagt hast, kommt an die Cursorposition.",
   dictateOff: "Zum Diktieren braucht es die Spracherkennung. Du kannst sie unter Einstellungen → Stimme einschalten.",
   yolo:
-    "Alles ohne Nachfrage genehmigen.\n\nWenn der Agent um Erlaubnis bittet, ein Tool auszuführen, antwortet der Host sofort mit der eigenen „allow“-Option des Agenten, statt dir eine Karte zu zeigen. Das Einschalten genehmigt auch eine Anfrage, die schon wartet. Anfragen ohne „allow“-Option fragen dich weiterhin.\n\nDas ist unabhängig vom Modus des Agenten: Tools, die der Modus schon erlaubt, fragen gar nicht erst. Wird pro Unterhaltung gespeichert.",
+    "Alles ohne Nachfrage genehmigen.\n\nWenn der Agent um Erlaubnis bittet, ein Tool auszuführen, antwortet der Host sofort mit der eigenen „allow“-Option des Agenten, statt dir eine Karte zu zeigen. Das Einschalten genehmigt auch eine Anfrage, die schon wartet. Anfragen ohne „allow“-Option fragen dich weiterhin, ebenso Anfragen, eine App auf diesem Computer zu steuern.\n\nDas ist unabhängig vom Modus des Agenten: Tools, die der Modus schon erlaubt, fragen gar nicht erst. Wird pro Unterhaltung gespeichert.",
   conversationSettings:
     "Profil, Agent, Modell und die übrigen Einstellungen dieser Unterhaltung.\n\nDas Profil gibt nur ihre Anfangswerte vor: Wenn du sie hier änderst, bleibt das Profil, wie es ist.",
   yoloOn: "YOLO ist an: Tool-Aufrufe des Agenten werden ohne Nachfrage genehmigt. Schalte es in den Einstellungen dieser Unterhaltung aus.",
+  computerYolo:
+    "Der Agent darf jede App auf diesem Computer ohne Nachfrage steuern.\n\nDas Einschalten genehmigt auch eine solche Anfrage, die schon wartet. Bevor er deine Maus und Tastatur übernimmt, fragt er dich weiterhin, ebenso bei allem anderen: YOLO ist ein eigener Schalter. Wird pro Unterhaltung gespeichert.",
+  computerYoloOn: "Computer-YOLO ist an: Der Agent steuert jede App auf diesem Computer ohne Nachfrage. Schalte es in den Einstellungen dieser Unterhaltung aus.",
   profile:
     "Das Profil (Umgebungsvariablen und Befehl vor dem Start), mit dem der Agent läuft.\n\nJedes Profil führt seinen eigenen Agent-Prozess aus. Ein Wechsel schließt diese Sitzung auf dem aktuellen Prozess und setzt sie auf dem neuen fort, sodass der Agent die ganze Unterhaltung behält, außer das neue Profil legt die Sitzungen des Agenten in einem anderen Ordner ab. Das Modell geht auf den Standard des neuen Profils zurück.\n\nEin Wechsel, während der Agent arbeitet, stoppt seine Runde, verschiebt die Sitzung und bittet den Agenten, dort weiterzumachen, wo er aufgehört hat; Nachrichten in der Warteschlange gehen danach raus.\n\nEin Profil, das die Sitzungen des Agenten in einem anderen Ordner ablegt, startet eine neue Sitzung, ebenso ein Profil eines anderen Agenten (pi führt dieselbe Sitzung fort, auch mit einem anderen PI_CODING_AGENT_DIR). Hat die Unterhaltung schon begonnen, kann der Agent die frühere Sitzung nicht fortsetzen und bekommt die bisherige Unterhaltung deshalb mit der nächsten Nachricht als Text; die Runde, die der Wechsel gestoppt hat, geht erneut raus. Ein Nebenchat und eine Unterhaltung, die für einen Raum arbeitet, bleiben bei ihrem Agenten.",
   questions:
@@ -58,6 +61,8 @@ export const hints: Messages["hints"] = {
     "Nur für diese Unterhaltung. „Vom Profil“ folgt dem, was das Profil unter Profile einstellt. Eine Wahl unter „Nur diese Unterhaltung“ gilt, bis du das Profil wechselst oder × drückst.",
   conversationPluginSwitch:
     "Nur für diese Unterhaltung. Wählst du, was das Profil unter Profile einstellt, folgt die Einstellung wieder dem Profil. Eine andere Wahl gilt, bis du das Profil wechselst oder × drückst.",
+  saveConversationPluginSettings:
+    "Speichert die Auswahl dieser Unterhaltung für dieses Plugin in ihrem Profil. Die anderen Unterhaltungen des Profils übernehmen sie auch, außer wo sie selbst etwas gewählt haben.",
   configOption:
     "Der Agent bietet diese Einstellung für die Sitzung an. Eine Änderung schickt den neuen Wert an den Agenten (ACP session/set_config_option), der ihn auf diese Unterhaltung anwendet.",
   dismissNewerVersion: "Blendet das aus, bis es etwas noch Neueres gibt. Unter Einstellungen › Über bleibt es sichtbar.",
@@ -99,6 +104,7 @@ export const hints: Messages["hints"] = {
   thisComputer: "Die eigenen Arbeitsbereiche und Unterhaltungen dieses Computers",
   manageMachines: "Rechner hinzufügen oder entfernen",
   machineColor: "Gib diesem Rechner eine Farbe, um ihn zu unterscheiden. Wird auf diesem Computer gespeichert.",
+  machineGrip: "Ziehe, um die Reihenfolge der Rechner zu ändern, hier und in der Rechnerleiste.",
   machineEditor: "Lege fest, wie „Im Editor öffnen“ Dateien dieses Rechners auf diesem Computer öffnet: über SSH oder mit einem eigenen Befehl.",
   machineColorStyle:
     "Wo ein Rechner, dem du eine Farbe gegeben hast, sie zeigt: nur an seinem Button in der Rechnerleiste, oder auch als Streifen oben über seiner Ansicht, damit du auf einen Blick siehst, auf welchem Rechner du arbeitest. Eine Farbe gibst du einem Rechner unter Rechner….",
@@ -192,6 +198,7 @@ export const hints: Messages["hints"] = {
     "Subagenten, die der Agent gestartet hat und die noch arbeiten, auch über dem Nachrichtenfeld aufgelistet; klicke, um den ersten zu öffnen. Einer, der im Hintergrund gestartet wurde, zählt, bis die Runde endet, die ihn gestartet hat, weil vorher nichts meldet, wann er fertig war.",
   find: "Sucht Text überall in dieser Unterhaltung: in früheren Einträgen, die noch nicht geladen sind, und in eingeklappten Karten, die sich dort aufklappen, wo er gefunden wird.",
   findInRoom: "Sucht Text überall in diesem Raum, auch in seinen Threads, die sich dort öffnen, wo er gefunden wird.",
+  conversationMore: "Frag in einem Nebenchat zu dieser Unterhaltung, forke sie, lass dich später an sie erinnern oder lass sie den ganzen Platz einnehmen.",
   fork: "Kopiert diese Unterhaltung in eine neue mit demselben Profil und lässt diese, wie sie ist. Eine Runde, die hier läuft, geht weiter; die Kopie enthält, was der Agent bisher davon gespeichert hat. Möglich, sobald der Agent hier an einer Nachricht gearbeitet hat.",
   forkThroughTurn: "Kopiert diese Unterhaltung bis zu dieser Runde samt Antwort in eine neue mit demselben Profil, mit dem, was der Canvas bis dahin zeigte, und lässt diese, wie sie ist. Die Kopie arbeitet mit denselben Dateien, so wie sie jetzt sind.",
   forkFromSummary:
@@ -228,6 +235,10 @@ export const hints: Messages["hints"] = {
   shellFontSize: "Die Textgröße in Shell-Blöcken, im Verhältnis zur Textgröße der App.",
   timestamps: "Aus: Die Uhrzeit steht neben dem Namen jedes Autors und in einer späteren Zeile, solange du darauf zeigst.\nAn: Jede Zeile zeigt ihre Uhrzeit.",
   codeWrap: "Aus: Lange Zeilen eines Codeblocks scrollen seitlich.\nAn: Sie werden umbrochen, damit sie in die Breite passen. Kopieren und das Kopieren einer Auswahl übernehmen jede Zeile weiterhin so, wie sie geschrieben ist.\nDie Schaltfläche Umbrechen eines Codeblocks ändert nur diesen Block.",
+  foldFinishedTurns: "Aus: Eine fertige Runde zeigt weiterhin alle ihre Schritte.\nAn: Sobald eine Runde fertig ist, steht zwischen deiner Nachricht und der Antwort eine einzige Zeile für ihre Schritte, etwa „28 Schritte · 6 min · 4 Dateien bearbeitet“. Klicke auf die Zeile, um sie zu sehen. Eine laufende Runde zeigt ihre Schritte immer.",
+  foldTurn: "Klappt die Schritte dieser Runde wieder in diese Zeile ein.",
+  unfoldTurn: "Zeigt, was der Agent in dieser Runde vor seiner Antwort getan hat.",
+  turnHeldOpen: "Die Suche hat in dieser Runde einen Treffer, deshalb bleiben ihre Schritte offen, bis du die Suchleiste schließt.",
   wrapCodeBlock: "Bricht die langen Zeilen dieses Blocks um, damit sie passen. Kopieren übernimmt jede Zeile weiterhin so, wie sie geschrieben ist.",
   unwrapCodeBlock: "Die langen Zeilen dieses Blocks scrollen seitlich.",
   pulses:
@@ -468,6 +479,7 @@ export const hints: Messages["hints"] = {
   canvasNewer: "Zeige das nächste Canvas-Element.",
   canvasHistory: "Alles, was der Agent in dieser Unterhaltung gezeichnet oder gefragt hat, das Neueste zuerst.",
   canvasPageTab: "Zurück zu dem, was der Agent auf dem Canvas gezeigt hat.",
+  canvasOtherTabs: "Tabs, die nicht in die Leiste passen. Mach den Canvas breiter, um sie zurückzuholen.",
   canvasMore:
     "Was du mit dem tun kannst, was der Canvas zeigt: Text auf der Seite suchen, sie kopieren oder speichern, sie in einem eigenen Fenster öffnen, zum älteren oder neueren Element gehen oder den Canvas leeren (nichts wird gelöscht: Es bleibt im Verlauf). In einem schmalen Bereich stehen hier auch die übrigen Buttons der Leiste und die Apps, die andere Unterhaltungen dieses Arbeitsbereichs nutzen.",
   canvasPoint:
@@ -483,6 +495,7 @@ export const hints: Messages["hints"] = {
   shownFileDownload: "Lädt die Datei vom Rechner des Hosts auf dieses Gerät.",
   canvasApp: "Die App, die diese Unterhaltung offen hat und die du und ihr Agent gemeinsam ändert. Eine andere Unterhaltung des Arbeitsbereichs hat ein eigenes Dokument.",
   canvasWorkspaceTab: "Der Tab eines Plugins für diesen Arbeitsbereich, in jeder seiner Unterhaltungen derselbe.",
+  canvasConversationTab: "Der Tab eines Plugins für diese Unterhaltung: Die anderen Unterhaltungen des Arbeitsbereichs haben ihren eigenen.",
   canvasRoomTab: "Der Tab eines Plugins für diesen Raum, den alle im Raum teilen.",
   canvasMedia: "Erzeuge, bearbeite und durchstöbere Bilder und Videos neben deiner Unterhaltung.",
   canvasChecklist:

@@ -26,6 +26,10 @@ function changesOrder(list: HTMLElement, id: string, beforeId: string | null) {
   return movedBefore(ids, id, beforeId).join() !== ids.join();
 }
 
+export const isReordering = () => document.body.classList.contains("reordering");
+
+const holdsMainButton = ({ buttons }: PointerEvent) => (buttons & 1) === 1;
+
 const preventTextSelection = (event: Event) => event.preventDefault();
 
 /** The pointer ends a drag with a click on whatever it was over, which is not meant to open or rename that. */
@@ -38,6 +42,17 @@ function swallowNextClick() {
   setTimeout(() => window.removeEventListener("click", swallow, { capture: true }));
 }
 
+/** Esc ends a drag with the button still down, so its click comes only with the release, which a frame under the pointer may keep to itself. */
+function swallowClickOfRelease() {
+  const waiting = new AbortController();
+  const swallowIt = () => {
+    waiting.abort();
+    swallowNextClick();
+  };
+  window.addEventListener("pointerup", swallowIt, { capture: true, signal: waiting.signal });
+  window.addEventListener("pointerdown", () => waiting.abort(), { capture: true, signal: waiting.signal });
+}
+
 /**
  * Drags an item with the pointer to where `placeAt` says it would land at the pointer's height. Dragging starts only
  * once the pointer moves a few pixels, so clicks and double-clicks keep working, and Esc cancels it.
@@ -46,11 +61,14 @@ export function usePointerDrag<Target>(onDrop: (id: string, target: Target) => v
   const [drag, setDrag] = useState<Drag<Target> | null>(null);
 
   const startDrag = (id: string, event: ReactPointerEvent<HTMLElement>, placeAt: (y: number) => Omit<Drag<Target>, "id">) => {
-    if (event.button !== 0 || (event.target as Element).closest(NOT_A_DRAG_HANDLE)) return;
+    const control = (event.target as Element).closest(NOT_A_DRAG_HANDLE);
+    if (event.button !== 0 || (control && control !== event.currentTarget)) return;
     const start = { x: event.clientX, y: event.clientY };
     let latest: Drag<Target> | null = null;
     document.addEventListener("selectstart", preventTextSelection);
     const follow = (move: PointerEvent) => {
+      const releasedInAFrame = !holdsMainButton(move);
+      if (releasedInAFrame) return cancel();
       if (!latest && Math.hypot(move.clientX - start.x, move.clientY - start.y) < DRAG_AFTER_PX) return;
       if (!latest) {
         document.body.classList.add("reordering");
@@ -78,6 +96,7 @@ export function usePointerDrag<Target>(onDrop: (id: string, target: Target) => v
       key.preventDefault();
       key.stopPropagation();
       cancel();
+      swallowClickOfRelease();
     };
     window.addEventListener("pointermove", follow);
     window.addEventListener("pointerup", dropHere);

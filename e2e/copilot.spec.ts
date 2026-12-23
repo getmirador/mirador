@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { chmodSync, cpSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { addWorkspace, createProfile, lastAgentMessage, openSettings, pasteImage, sendMessage, signIn, startConversation, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
+import { addWorkspace, createProfile, lastAgentMessage, openSettings, pasteImage, pressEnterOnceUploaded, sendMessage, signIn, startConversation, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
 import { ScriptedModel, copilotProgram, scriptedCopilotEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -66,9 +66,9 @@ test("an image pasted into a Copilot conversation reaches the model", async () =
   await pasteImage(composer, { width: 300, height: 200 });
   await expect(composer).toHaveValue("what is in [Image #1] ");
   await page.keyboard.type("this picture");
-  await composer.press("Enter");
-  await waitForTurnToEnd(page);
+  await pressEnterOnceUploaded(composer);
   await expect(lastAgentMessage(page)).toContainText("what is in", { timeout: 60_000 });
+  await waitForTurnToEnd(page);
   expect(JSON.stringify(model.requests.at(-1))).toContain("data:image/png;base64,");
 });
 

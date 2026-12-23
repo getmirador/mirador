@@ -8,7 +8,7 @@ import { codexRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-codex.ts";
 import { copilotRoomsWorkspaceCommand, copilotRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-copilot.ts";
 import { dshHomeOf } from "./acp/deepseek-program.ts";
 import { deepseekRoomsWorkspaceCommand, prepareDeepseekRoomsWorkspaceDir, verifyDeepseekRoomsWorkspaceConfinement } from "./acp/rooms-workspace-deepseek.ts";
-import { assertOpencodeModelAvailable, OPENCODE_EXPECTED_MODEL_ENV, opencodeRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-opencode.ts";
+import { OPENCODE_EXPECTED_MODEL_ENV, opencodeRoomsWorkspaceEnvironment, opencodeSessionOnModel, type OpenedOpencodeSession } from "./acp/rooms-workspace-opencode.ts";
 import { piRoomsWorkspaceEnvironment } from "./acp/rooms-workspace-pi.ts";
 import type { PluginActivity } from "../shared/canvas-plugins.ts";
 import { activityOf, turnEndedAs } from "../shared/plugin-activity.ts";
@@ -32,6 +32,7 @@ import {
   type AskItem,
   type AskMode,
   type BusyWith,
+  type ComputerRequest,
   type ContextUsage,
   type Conversation,
   type ConversationEvent,
@@ -67,6 +68,8 @@ import {
   type WaitingFor,
   type Workspace,
 } from "../shared/model.ts";
+import { COMPUTER_TOOL_META_KEY, computerShotPath, computerYoloCovers } from "../shared/computer.ts";
+import type { EditDiff } from "../shared/review.ts";
 import { categoryChoices, chosenEffort, chosenModel, flatSelectOptions, offersValue, ranOnOf } from "../shared/config-options.ts";
 import { MIN_SEARCH_LENGTH } from "../shared/find.ts";
 import { causeOf, englishProblem, HostProblemError, problemOf, type AgentGone, type HostProblem } from "../shared/host-problems.ts";
@@ -104,6 +107,7 @@ import { allowsMode, askingDefaultModeOf, permissionsRuledByRoom, presetModeOf, 
 import { END_OF_OTHERS_WORDS, PROFILES_MODEL, type Room, type RoomAgentModel } from "../shared/rooms.ts";
 import { newestWaitingAsk, writtenPast, wroteInChatAt } from "../shared/ask.ts";
 import { launchEditor } from "./editor.ts";
+import { masked } from "./secret-masking.ts";
 import { openAsText, openWithSystemDefault } from "./system-open.ts";
 import { mentionSuggestions } from "./mentions.ts";
 import { AntigravityQuotaReader, readAntigravityQuotas, type ModelIdentity } from "./antigravity-quotas.ts";
@@ -164,8 +168,12 @@ import { environmentForSandbox, modelInSandbox } from "./sandbox/sandbox-control
 import { SANDBOX_SIGN_IN_COLUMNS, SANDBOX_SIGN_IN_KEY, sandboxSignInCommand, setupTokenCaught } from "./sandbox/sandbox-sign-in.ts";
 import { NO_SANDBOX, ownerKey, runsInSandbox, type SandboxOwner } from "../shared/sandbox.ts";
 import { awaitsItsInput, ToolCallReportsHeard, withReportedToolCall } from "./acp/reported-tool-call.ts";
-import { canvasToolAskedFor, isPreAllowedCanvasTool } from "./canvas/permission.ts";
-import { ROOM_CANVAS_TOOLS, ROOMS_WORKSPACE_CANVAS_TOOLS } from "./canvas/tool-names.ts";
+import { canvasToolAskedFor, canvasToolTitled, isPreAllowedCanvasTool } from "./canvas/permission.ts";
+import { COMPUTER_CANVAS_TOOLS, ROOM_CANVAS_TOOLS, ROOMS_WORKSPACE_CANVAS_TOOLS } from "./canvas/tool-names.ts";
+import { computerAnswerOf, computerPermissionOptions, computerToolCall, isSameComputerRequest } from "./computer-permission.ts";
+import { holdsPictures, withPicturesLinked } from "./computer-pictures.ts";
+import type { ComputerAnswer } from "./computer/computer-control.ts";
+import { ComputerShots, type Picture } from "./computer/computer-shots.ts";
 import { agentLogsDirectory, type HostConfig } from "./config.ts";
 import type { Hub } from "./hub.ts";
 import type { DroppedFiles } from "./dropped-files.ts";
@@ -207,6 +215,13 @@ import { holdsAFavourite, restsWithAllItHolds } from "../shared/deleting-togethe
 /** How a turn's end is told to the user: it finished, or failed. */
 type TurnEndNotice = Extract<NotificationReason, { kind: "finished" | "error" }>;
 
+function turnEndNoticeOf(turn: StoredEvent[]): TurnEndNotice | null {
+  const ended = turn.map(({ event }) => event).findLast(endsTurnWithSpend);
+  if (!ended) return null;
+  if (ended.type === "error") return { kind: "error", message: ended.message, ...(ended.problem && { problem: ended.problem }) };
+  return ended.stopReason === "cancelled" ? null : finishedReasonOf(turn);
+}
+
 /** The plugin that starts a conversation of its own, and the sidebar fold it keeps it in, if any. */
 export interface PluginOwner {
   plugin: string;
@@ -225,6 +240,7 @@ const CONTINUE_AFTER_INTERRUPTION = "Continue where you left off.";
 const NO_FILES_KEPT: HostProblem = { code: "no-files-kept" };
 const FILES_NO_LONGER_KEPT: HostProblem = { code: "files-no-longer-kept", turns: SNAPSHOTS_KEPT };
 const TURN_STOP_TIMEOUT_MS = 10_000;
+const TURNS_END_AFTER_THEIR_AGENT_WITHIN_MS = 1_000;
 /** A keep-alive goes from the conversation's requests of this long back: the hour it is kept warm, and an hour to spare. */
 const RECENT_REQUESTS_FOR_KEEP_ALIVES_MS = 2 * 60 * 60_000;
 /** A keep-alive is a short answer, and a compaction a longer one: either still unanswered after this long is stopped, so messages queued behind it go on. */
@@ -271,9 +287,11 @@ type PermissionResolver = (optionId: string | null) => void;
 export interface DeleteOptions {
   keepsUncommittedWork?: boolean;
   keepsUnmergedBranch?: boolean;
+  /** Settled once anything still holding the conversation's worktree open, such as its terminals, has gone. */
+  beforeRemovingWorktree?: Promise<void>;
 }
 
-export type HearReply = (started: StartedConversation, startedBy: StartedBy, reply: ConversationReply) => void | Promise<void>;
+export type HearReply = (started: StartedConversation, startedBy: StartedBy, reply: ConversationReply, onPrompted?: () => void) => void | Promise<void>;
 
 interface NotesForAgent {
   commands: UserCommand[];
@@ -315,14 +333,33 @@ const NO_NOTES: NotesForAgent = { commands: [], reverts: [], canvas: [] };
 const withNotes = ({ commands, reverts, canvas }: NotesForAgent, text: string) =>
   withCanvasNotes(canvas, withCommandOutputs(commands, withRevertNotes(reverts, text)));
 
+function namesComputerTool(reports: acp.ToolCallUpdate[]) {
+  const tool = canvasToolTitled(reports);
+  return tool !== null && COMPUTER_CANVAS_TOOLS.includes(tool);
+}
+
+/** The switch of a conversation that answers a waiting request without the user. */
+type ApprovalSwitch = "yolo" | "computer-yolo";
+
 interface PendingPermission {
   settle: PermissionResolver;
   allowOptionId: string | null;
+  /** The only switch that may allow it once turned on; null when none may. */
+  approvedBy: ApprovalSwitch | null;
+  /** What a computer request asked again while this one waits is answered with. */
+  computerAnswer?: Promise<ComputerAnswer>;
   request: PendingPermissionRequest;
   asked: AskedPermission;
   /** When it began waiting. */
   at: number;
 }
+
+type PermissionToAsk = Pick<PendingPermission, "allowOptionId" | "approvedBy" | "computerAnswer" | "asked"> & {
+  toolCall: acp.ToolCallUpdate;
+  options: acp.PermissionOption[];
+  edits?: EditDiff[];
+  computer?: ComputerRequest;
+};
 
 export type WaitingPermission = Pick<PendingPermission, "request" | "asked" | "at">;
 
@@ -413,6 +450,8 @@ interface TurnInProgress {
   lastRequestAt?: number;
   /** The task of a room of another machine it works on. */
   broughtTaskId?: string;
+  /** The turn was told to stop; until the agent ends it, it can still ask for the computer. */
+  stopping?: boolean;
   /** The user stopped the turn before its prompt went out, as while the turn's files are kept. */
   stoppedBeforePrompt?: boolean;
   /**
@@ -527,6 +566,8 @@ interface Runtime {
   steerInFlight?: boolean;
   openToolCalls: OpenToolCalls;
   toolCallReportsHeard: ToolCallReportsHeard;
+  /** Whether each tool call reported in this turn is of a computer tool. */
+  computerToolCalls: Map<string, boolean>;
   antigravitySubagents?: AntigravitySubagentLinks;
   usageLimit?: { wait: UsageLimitWait; timer?: ReturnType<typeof setTimeout> };
   /** How often in a row the agent continued by itself after a usage limit's reset, without a turn that succeeded. */
@@ -541,6 +582,8 @@ interface Runtime {
   setupCommandId?: string;
   /** What a plugin chose for the conversation it started, until a session opens on them: a failed open's retry takes them too. */
   startChoices?: ConversationChoices;
+  /** Its first message goes once its worktree is made. */
+  waitsForItsWorktree?: boolean;
   /** The plugin that started it stopped it while its worktree was being made, so its first message never goes. */
   stoppedBeforeItsFirstTurn?: boolean;
   /** The reply the last stopped turn still owes: its late chunks are dropped, or held back until another reply's id or the next turn's end tells whether they were the orphan or that turn's answer. */
@@ -701,6 +744,8 @@ export class ConversationService {
     }
   });
   private readonly unseenTurnEnds: Map<string, UnseenTurnEnd>;
+  /** Conversations whose finished turn end was held back while a tellsCaller delegated task ran or reported back. */
+  private readonly heldTurnEnds: Set<string>;
   private readonly lastWords = new Map<string, string>();
   /** Each conversation's newest open question while it holds the agent up, as `syncAskWaitedOn` keeps it. */
   private readonly asksWaitedOn = new Map<string, PendingAsk>();
@@ -714,12 +759,16 @@ export class ConversationService {
   private readonly jobWaits: JobWaits;
   private readonly planUsageAlerts: PlanUsageAlerts;
   private readonly asyncTasks = new AsyncTasks();
+  readonly computerShots = new ComputerShots();
+  private hearComputerWorkOver: (conversationId: string) => void = () => {};
   private readonly checkpoints: Checkpoints;
   private readonly worktrees: Worktrees;
   /** What each agent's feed last said its newest release is, for conversations' notices and Settings alike. */
   readonly agentReleases: AgentReleases;
   private readonly worktreesBeingMade = new Map<string, Promise<void>>();
   private readonly worktreeSetupCommands = new Map<string, string>();
+  /** Closing terminals of conversations deleted from a worktree, awaited once the last conversation in it leaves. */
+  private readonly worktreeCloses = new Map<string, Promise<void>[]>();
   readonly changes: Changes;
   private readonly keepingFilesOfTurn = new Map<string, Promise<void>>();
   /** While the host stops or restarts, messages wait in the queue for the next host, and turns it ends are not the agent's failures. */
@@ -737,6 +786,8 @@ export class ConversationService {
   private toolCallFinished: (conversationId: string, toolCallId: string, ending: { cutShortByStop: boolean }) => void = () => {};
   private hearReply: HearReply = () => {};
   private pluginTellsItsCaller: (plugin: string) => boolean = () => false;
+  /** Delegated replies already recorded in SQLite whose `hearReply` has not yet prompted the caller. */
+  private readonly repliesBeingDelivered = new Map<string, Set<string>>();
   private hearActivity: (conversationId: string, activity: PluginActivity) => void = () => {};
   private turnsHeard: TurnListener = { turnStarted: () => {}, turnEnded: () => {} };
   private broughtTasks = NO_BROUGHT_TASKS;
@@ -783,6 +834,7 @@ export class ConversationService {
     this.contextUsage = new Map(store.listContextUsages());
     this.unseenTurnEnds = new Map(store.listUnseenTurnEnds());
     this.unseenTurnEnds.forEach((_, conversationId) => this.keepLastWords(conversationId));
+    this.heldTurnEnds = new Set(store.listHeldTurnEnds());
     new Set(store.listCanvasItemsWithStatus("waiting").flatMap((item) => (item.kind === "ask" ? [item.conversationId] : []))).forEach((conversationId) => this.syncAskWaitedOn(conversationId));
     this.jobWaits = new JobWaits(store, {
       changed: (conversationId) => {
@@ -1082,13 +1134,24 @@ export class ConversationService {
     opened.then(() => this.idleUnlessBusyByNow(conversation.id)).catch(() => {});
     if (prompt?.trim()) {
       const startTurn = () => this.prompt(conversation.id, prompt, { startsTurn: true, ...writtenBy });
-      if (worktree) opened.then(startTurn).catch(() => {});
+      if (worktree) this.startOnceInItsWorktree(conversation.id, opened, startTurn).catch(() => {});
       else {
         opened.catch(() => {});
         startTurn().catch(() => {});
       }
     } else opened.catch(() => {});
     return conversation;
+  }
+
+  /** The plugin that started it of its own hears its work end when its first turn never begins, as no turn's end tells it. */
+  private async startOnceInItsWorktree(conversationId: string, opened: Promise<unknown>, startTurn: () => Promise<unknown>) {
+    const runtime = this.runtime(conversationId);
+    runtime.waitsForItsWorktree = true;
+    const couldOpen = await opened.then(() => true, () => false);
+    runtime.waitsForItsWorktree = false;
+    if (couldOpen && !runtime.stoppedBeforeItsFirstTurn) return void (await startTurn());
+    if (!this.store.findConversation(conversationId)?.ownedByPlugin) return;
+    this.hearActivity(conversationId, { kind: "turn-ended", ended: runtime.stoppedBeforeItsFirstTurn ? "stopped" : "failed" });
   }
 
   /** A new conversation whose session opened goes idle, unless a turn or other work that says so itself began meanwhile. */
@@ -1169,7 +1232,7 @@ export class ConversationService {
     this.ensureSession(conversation.id)
       .then(
         () => (this.runtime(conversation.id).stoppedBeforeItsFirstTurn ? this.deliverOwedReply(conversation.id, "stopped") : this.prompt(conversation.id, prompt, { startsTurn: true })),
-        () => this.deliverOwedReply(conversation.id, "failed"),
+        (error: unknown) => this.deliverOwedReply(conversation.id, "failed", error),
       )
       .catch(() => {});
     return this.startedOf(conversation);
@@ -1211,7 +1274,7 @@ export class ConversationService {
   /**
    * For a plugin's own work: moves a conversation it keeps in a sidebar fold of the workspace into the list, and tells
    * the user its last turn ended, as that turn's end would have, when it ended to wait for the user; one still at work, or
-   * that a job will resume, tells the user when its turn ends. One already in the list is let be.
+   * that a job or delegated task will resume, tells the user when its turn ends. One already in the list is let be.
    */
   bringUpForPlugin(workspaceId: string, plugin: string, conversationId: string) {
     const conversation = this.store.findConversation(conversationId);
@@ -1219,9 +1282,60 @@ export class ConversationService {
     if (conversation.ownedByPlugin !== plugin) throw new Error(`Conversation ${conversationId} wasn't started by the ${plugin} plugin, so it can't bring it up.`);
     if (!conversation.pluginFold) return;
     this.store.setPluginFold(conversationId, null);
-    const reason = this.runtime(conversationId).running || this.resumedByAJob(conversationId) ? null : this.howLastTurnEnded(conversationId);
-    if (reason) this.tellTurnEnded(conversationId, reason);
+    if (!this.runtime(conversationId).running && !this.resumedByAJob(conversationId)) {
+      const reason = this.howLastTurnEnded(conversationId);
+      if (reason) {
+        if (reason.kind === "finished" && this.resumedByADelegation(conversationId)) {
+          if (!this.hub.isWatched(conversationId)) this.holdTurnEnd(conversationId);
+        } else {
+          this.tellTurnEnded(conversationId, reason);
+        }
+      }
+    }
     this.republish(conversationId);
+  }
+
+  /**
+   * For a plugin's own work: stops the turn of a conversation it started in the workspace, or keeps it from its first
+   * turn while its worktree is being made. Resolves to whether it stops: not once its work ended, nor once the user wrote
+   * there, which makes it theirs.
+   */
+  async stopForPlugin(workspaceId: string, plugin: string, conversationId: string): Promise<boolean> {
+    if (!this.startedForPlugin(workspaceId, plugin, conversationId)) return false;
+    const { running, waitsForItsWorktree } = this.runtime(conversationId);
+    if (!running && waitsForItsWorktree) {
+      this.stopBeforeItsFirstTurn(conversationId);
+      return true;
+    }
+    if (!running || this.userWroteIn(conversationId)) return false;
+    await this.stopForGood(conversationId);
+    return true;
+  }
+
+  /** Its worktree's setup command is cut short, and its first message never goes. */
+  private stopBeforeItsFirstTurn(conversationId: string) {
+    const runtime = this.runtime(conversationId);
+    runtime.stoppedBeforeItsFirstTurn = true;
+    if (runtime.setupCommandId) this.commands.stop(runtime.setupCommandId);
+  }
+
+  private userWroteIn(conversationId: string): boolean {
+    const queuedByUser = this.runtime(conversationId).queuedMessages.some(({ fromScript, fromMirador, fromPlugin }) => !fromScript && !fromMirador && !fromPlugin);
+    return queuedByUser || !this.lastWrittenInByAPlugin(conversationId);
+  }
+
+  /** For a plugin's own work: the tokens and cost so far of a conversation it started in the workspace; null once it was deleted. */
+  usageForPlugin(workspaceId: string, plugin: string, conversationId: string): ConversationUsage | null {
+    return this.startedForPlugin(workspaceId, plugin, conversationId) ? this.usageSoFar(conversationId) : null;
+  }
+
+  /** A conversation the plugin started for its own work in the workspace, undefined once deleted; any other throws. */
+  private startedForPlugin(workspaceId: string, plugin: string, conversationId: string): Conversation | undefined {
+    const conversation = this.store.findConversation(conversationId);
+    if (conversation && (conversation.workspaceId !== workspaceId || conversation.ownedByPlugin !== plugin)) {
+      throw new Error(`Conversation ${conversationId} wasn't started by the ${plugin} plugin in this workspace.`);
+    }
+    return conversation;
   }
 
   /** The user wrote in a conversation a plugin kept in a fold, which makes it theirs: it stands in the list, and its turn ends tell them. */
@@ -1232,11 +1346,22 @@ export class ConversationService {
 
   /** How the latest turn ended, as its end would have told the user: null for one not ended yet, or that the user stopped. */
   private howLastTurnEnded(conversationId: string): TurnEndNotice | null {
-    const turn = this.store.listEventsFrom(conversationId, this.store.latestTurnStart(conversationId)?.seq ?? 0);
-    const ended = turn.map(({ event }) => event).findLast(endsTurnWithSpend);
-    if (!ended) return null;
-    if (ended.type === "error") return { kind: "error", message: ended.message, ...(ended.problem && { problem: ended.problem }) };
-    return ended.stopReason === "cancelled" ? null : finishedReasonOf(turn);
+    return turnEndNoticeOf(this.store.listEventsFrom(conversationId, this.store.latestTurnStart(conversationId)?.seq ?? 0));
+  }
+
+  /**
+   * The events of the latest turn that ended. Normally that matches `latestTurnStart`, but in a non-git folder (no
+   * checkpoints) a late steered `user-message` appended after `turn-end` becomes `latestTurnStart`, so fall back to the
+   * prior ended turn.
+   */
+  private latestEndedTurnEvents(conversationId: string): StoredEvent[] {
+    const events = this.store.listEventsFrom(conversationId, this.store.latestTurnStart(conversationId)?.seq ?? 0);
+    if (events.some(({ event }) => endsTurnWithSpend(event))) return events;
+    const markers = this.store.listEventsOfTypes(conversationId, ["turn-end", "error", "user-message"]);
+    const ended = markers.findLast(({ event }) => endsTurnWithSpend(event));
+    if (!ended) return [];
+    const startSeq = markers.findLast(({ seq, event }) => seq < ended.seq && event.type === "user-message")?.seq ?? 0;
+    return this.store.listEventsFrom(conversationId, startSeq).filter(({ seq }) => seq <= ended.seq);
   }
 
   private profileWithId(profileId: string) {
@@ -1248,8 +1373,9 @@ export class ConversationService {
   /**
    * For a plugin's tool or action: stops the turn of a conversation it started from the caller's, as the user's Stop does,
    * so the plugin's `replied` hears it end as "stopped", and no job it left running wakes it any more; one still waiting
-   * for its worktree ends so once that is made, without starting. One that no longer exists, or whose work already ended,
-   * is let be; one this plugin didn't start from that conversation throws.
+   * for its worktree ends so without starting, the worktree's setup command cut short. One that no longer exists, or whose work already ended,
+   * is let be, whatever the user does there since, unless a plugin wrote there last; one this plugin didn't start from
+   * that conversation throws.
    */
   async stopStarted(callerId: string, plugin: string, conversationId: string): Promise<void> {
     const conversation = this.store.findConversation(conversationId);
@@ -1258,16 +1384,20 @@ export class ConversationService {
     if (!this.startedFromCallerBy(startedBy, callerId, plugin)) {
       throw new Error(`Conversation ${conversationId} wasn't started by the ${plugin} plugin from this conversation, so it can't be stopped here.`);
     }
+    if (startedBy.reply && !this.lastWrittenInByAPlugin(conversationId)) return;
     const runtime = this.runtime(conversationId);
-    if (runtime.running) {
-      this.stopJobsWakingIt(conversationId);
-      this.withdrawQuestions(conversationId);
-      return this.cancel(conversationId);
-    }
+    if (runtime.running) return this.stopForGood(conversationId);
     if (this.resumedByAJob(conversationId)) {
       this.deliverOwedReply(conversationId, "stopped");
       this.stopJobsWakingIt(conversationId);
-    } else if (!startedBy.reply) runtime.stoppedBeforeItsFirstTurn = true;
+    } else if (!startedBy.reply) this.stopBeforeItsFirstTurn(conversationId);
+  }
+
+  /** Stops the turn at work, with the jobs that would wake its agent again and the questions it asked. */
+  private stopForGood(conversationId: string) {
+    this.stopJobsWakingIt(conversationId);
+    this.withdrawQuestions(conversationId);
+    return this.cancel(conversationId);
   }
 
   /**
@@ -1309,6 +1439,10 @@ export class ConversationService {
     if (!this.startedFromCallerBy(conversation.startedBy, callerId, plugin)) {
       throw new Error(`Conversation ${conversationId} wasn't started by the ${plugin} plugin from this conversation, so its usage can't be read from here.`);
     }
+    return this.usageSoFar(conversationId);
+  }
+
+  private usageSoFar(conversationId: string): ConversationUsage {
     const tokens = this.store.listEventsOfTypes(conversationId, ["turn-end", "error"]).flatMap(({ event }) => (endsTurnWithSpend(event) && event.usage ? [event.usage] : []));
     const sum = (key: keyof TurnUsage) => tokens.reduce((total, usage) => total + usage[key], 0);
     return {
@@ -1326,6 +1460,14 @@ export class ConversationService {
     return startedBy?.conversationId === callerId && startedBy.plugin === plugin;
   }
 
+  /** The last message there that isn't Mirador's own or a script's came from a plugin rather than a person. */
+  private lastWrittenInByAPlugin(conversationId: string) {
+    const last = this.store
+      .listEventsOfTypes(conversationId, ["user-message"])
+      .findLast(({ event }) => event.type === "user-message" && !event.fromScript && !event.fromMirador && !event.continuesTurn)?.event;
+    return last?.type === "user-message" && last.fromPlugin !== undefined;
+  }
+
   /** Mirador stops waiting for the jobs that would wake its agent, as the user stopping each wait does. */
   private stopJobsWakingIt(conversationId: string) {
     this.jobWaits
@@ -1339,10 +1481,42 @@ export class ConversationService {
     return this.jobWaits.in(conversationId).some(({ resume }) => resume);
   }
 
+  private trackReplyBeingDelivered(callerId: string, conversationId: string) {
+    let pending = this.repliesBeingDelivered.get(callerId);
+    if (!pending) {
+      pending = new Set();
+      this.repliesBeingDelivered.set(callerId, pending);
+    }
+    pending.add(conversationId);
+  }
+
+  private untrackReplyBeingDelivered(callerId: string, conversationId: string) {
+    const pending = this.repliesBeingDelivered.get(callerId);
+    if (!pending) return;
+    pending.delete(conversationId);
+    if (pending.size === 0) this.repliesBeingDelivered.delete(callerId);
+  }
+
+  /** A conversation a plugin started from this one hasn't reported back yet, or its reply is still on its way, and its plugin tells the caller. */
+  private resumedByADelegation(conversationId: string) {
+    return (
+      (this.repliesBeingDelivered.get(conversationId)?.size ?? 0) > 0 ||
+      this.store.unfinishedDelegatedPlugins(conversationId).some((plugin) => this.pluginTellsItsCaller(plugin))
+    );
+  }
+
   /** The plugin whose tool or action started a conversation hears how its work ended; `tellsItsCaller` says whether it passes that on. */
   hearRepliesWith(hearReply: HearReply, tellsItsCaller: (plugin: string) => boolean) {
     this.hearReply = hearReply;
     this.pluginTellsItsCaller = tellsItsCaller;
+  }
+
+  /**
+   * Hears that a conversation's work with the computer is over: its turn ended or was stopped, its agent's process or
+   * session is gone, or it is deleted. It may hear so more than once for one turn.
+   */
+  onComputerWorkOver(listener: (conversationId: string) => void) {
+    this.hearComputerWorkOver = listener;
   }
 
   /** Hears each turn as it starts, and as it ends while the host runs on, by the seq of the message that began it. */
@@ -1441,6 +1615,7 @@ export class ConversationService {
   }
 
   private stopWaitingForUser(conversationId: string) {
+    this.forgetHeldTurnEnd(conversationId);
     this.forgetUnseenTurnEnd(conversationId);
     this.withdrawQuestions(conversationId);
   }
@@ -1449,27 +1624,38 @@ export class ConversationService {
    * Once, when the work of a conversation a plugin's tool or action started ends. The reply is kept before the plugin hears it, so
    * a crash in between can't tell it twice; a caller deleted since hears nothing. What it ran on is read as it ended.
    * A turn that ends waiting for a job that will wake the agent isn't that end: the turn after the wake-up is.
+   * `cause` is why it failed, when that came before a turn could tell.
    */
-  private deliverOwedReply(conversationId: string, endedAs?: ConversationReply["ended"]) {
+  private deliverOwedReply(conversationId: string, endedAs?: ConversationReply["ended"], cause?: unknown) {
     const conversation = this.store.findConversation(conversationId);
     const startedBy = conversation?.startedBy;
     if (!conversation || !startedBy || startedBy.reply) return;
     if (!endedAs && this.resumedByAJob(conversationId)) return;
     const turnStart = this.store.latestTurnStart(conversationId)?.seq ?? 0;
     const turn = this.store.listEventsFrom(conversationId, turnStart);
-    const reply = replyOf(turn);
-    const told = endedAs ? { ...reply, ended: endedAs } : reply;
+    const { problem: turnsProblem, ...reply } = replyOf(turn);
+    const ended = endedAs ?? reply.ended;
+    const problem = cause === undefined ? turnsProblem : errorMessage(cause);
+    const told: ConversationReply = { ...reply, ended, ...(ended === "failed" && problem && { problem: masked(problem) }) };
+    const tellsCaller = this.pluginTellsItsCaller(startedBy.plugin);
+    const hasCaller = this.store.hasConversation(startedBy.conversationId);
+    const untrack = () => this.untrackReplyBeingDelivered(startedBy.conversationId, conversationId);
+    if (tellsCaller && hasCaller) this.trackReplyBeingDelivered(startedBy.conversationId, conversationId);
     this.store.recordDelegatedReply(conversationId, { ended: told.ended, opening: told.text && cutWithEllipsis(told.text, REPLY_OPENING_GRAPHEMES) });
     this.republish(conversationId);
-    if (!this.store.hasConversation(startedBy.conversationId)) return;
+    if (!hasCaller) return;
     const started = this.startedOf(conversation);
     this.ranOnOfTurn(conversation, turn, told.ended)
-      .then((ranOn) => this.hearReply(started, startedBy, ranOn ? { ...told, ranOn } : told))
+      .then((ranOn) => this.hearReply(started, startedBy, ranOn ? { ...told, ranOn } : told, untrack))
       .catch((error: unknown) => {
         console.error(`the ${startedBy.plugin} plugin failed to hear the reply of ${conversationId}:`, error);
-        if (this.pluginTellsItsCaller(startedBy.plugin)) {
+        if (tellsCaller) {
           this.notifications.notify(conversationId, finishedReasonOf(turn));
         }
+      })
+      .finally(() => {
+        untrack();
+        if (tellsCaller) this.settleHeldTurnEnd(startedBy.conversationId);
       });
   }
 
@@ -1980,7 +2166,11 @@ export class ConversationService {
     const model = this.roomAgentsModelOf(conversation);
     const { effort } = this.roomAgentModel(conversation);
     const modelOption = conversation.configOptions.find(({ category }) => category === "model");
-    const modelChoice = model && modelOption ? modelChoiceFor(conversation.configOptions, model) : null;
+    if (model && modelOption) {
+      await this.waitForModelOfOwnProvider(conversationId, sessionId, model);
+      if (!this.isOnSession(conversationId, sessionId)) return;
+    }
+    const modelChoice = model && modelOption ? modelChoiceFor(this.get(conversationId).configOptions, model) : null;
     if (modelOption && modelChoice) await this.trySetConfigOption(conversationId, sessionId, modelOption.id, modelChoice);
     const effortOption = this.get(conversationId).configOptions.find(({ category }) => category === "thought_level");
     if (effort && effortOption && offersValue(effortOption, effort)) await this.trySetConfigOption(conversationId, sessionId, effortOption.id, effort);
@@ -2400,9 +2590,7 @@ export class ConversationService {
     const promoted = this.get(sideChatId);
     const inheritBypass = !permissionsRuledByRoom(promoted) && !promoted.bypassPermissions && Boolean(parent?.bypassPermissions ?? profile?.bypassPermissions);
     this.save(inheritBypass ? { ...promoted, bypassPermissions: true } : promoted);
-    if (inheritBypass) {
-      this.runtime(sideChatId).pendingPermissions.forEach(({ settle, allowOptionId }) => allowOptionId && settle(allowOptionId));
-    }
+    if (inheritBypass) this.approveWaiting(sideChatId, "yolo");
     const mode = this.parentModeFor(promoted, parent) ?? this.startingModeOf(promoted, profile);
     const modeOption = modeOptionOf(this.get(sideChatId));
     if (mode !== undefined && mode !== null && modeOption && offersValue(modeOption, mode)) await this.setConfigOption(sideChatId, modeOption.id, mode);
@@ -2613,8 +2801,9 @@ export class ConversationService {
    * Its branch goes too unless it holds commits the workspace's branch lacks, which git keeps; `keepsUnmergedBranch`
    * false deletes it even then.
    */
-  delete(conversationId: string, { keepsUncommittedWork = false, keepsUnmergedBranch = true }: DeleteOptions = {}) {
+  delete(conversationId: string, { keepsUncommittedWork = false, keepsUnmergedBranch = true, beforeRemovingWorktree }: DeleteOptions = {}) {
     const conversation = this.get(conversationId);
+    this.endComputerWork(conversationId);
     this.deliverOwedReply(conversationId, "stopped");
     if (conversation.acpSessionId) {
       this.cancel(conversationId).catch(() => {});
@@ -2641,6 +2830,8 @@ export class ConversationService {
     this.contextUsage.delete(conversationId);
     this.stopReadingCredits(conversationId);
     this.unseenTurnEnds.delete(conversationId);
+    this.heldTurnEnds.delete(conversationId);
+    this.repliesBeingDelivered.delete(conversationId);
     this.lastWords.delete(conversationId);
     this.asksWaitedOn.delete(conversationId);
     this.keepCanvasOf(conversation);
@@ -2653,15 +2844,45 @@ export class ConversationService {
     this.hub.broadcast({ type: "conversation.deleted", conversationId });
     this.announceWaiting();
     if (wasRunning) this.announceRunningTurnsCount();
-    if (conversation.worktree && this.store.conversationsInWorktree(conversation.worktree.id).length === 0) {
-      const setupCommandId = this.worktreeSetupCommands.get(conversation.worktree.id);
-      if (setupCommandId) this.commands.stop(setupCommandId);
-      if (workspace)
-        this.removeWorktree(workspace, conversation.worktree, keepsUncommittedWork, keepsUnmergedBranch).catch((error: unknown) => console.error(`could not remove the worktree ${conversation.worktree?.root}:`, error));
+    if (conversation.worktree) {
+      if (beforeRemovingWorktree) this.noteWorktreeClosing(conversation.worktree.id, beforeRemovingWorktree);
+      if (this.store.conversationsInWorktree(conversation.worktree.id).length === 0) {
+        const setupCommandId = this.worktreeSetupCommands.get(conversation.worktree.id);
+        if (setupCommandId) this.commands.stop(setupCommandId);
+        const waiting = this.worktreeCloses.get(conversation.worktree.id);
+        this.worktreeCloses.delete(conversation.worktree.id);
+        const beforeRemoving = waiting?.length ? Promise.all(waiting).then(() => {}) : undefined;
+        if (workspace)
+          this.removeWorktree(workspace, conversation.worktree, keepsUncommittedWork, keepsUnmergedBranch, beforeRemoving).catch((error: unknown) =>
+            console.error(`could not remove the worktree ${conversation.worktree?.root}:`, error),
+          );
+      }
     }
   }
 
-  private async removeWorktree(workspace: Workspace, worktree: ConversationWorktree, keepsUncommittedWork: boolean, keepsUnmergedBranch: boolean) {
+  private noteWorktreeClosing(worktreeId: string, closing: Promise<void>) {
+    const list = this.worktreeCloses.get(worktreeId) ?? [];
+    this.worktreeCloses.set(worktreeId, list);
+    const tracked = closing
+      .catch(() => {})
+      .finally(() => {
+        const current = this.worktreeCloses.get(worktreeId);
+        if (!current) return;
+        const index = current.indexOf(tracked);
+        if (index >= 0) current.splice(index, 1);
+        if (current.length === 0) this.worktreeCloses.delete(worktreeId);
+      });
+    list.push(tracked);
+  }
+
+  private async removeWorktree(
+    workspace: Workspace,
+    worktree: ConversationWorktree,
+    keepsUncommittedWork: boolean,
+    keepsUnmergedBranch: boolean,
+    beforeRemoving?: Promise<void>,
+  ) {
+    await beforeRemoving?.catch(() => {});
     if (keepsUncommittedWork && (await this.worktrees.uncommittedFiles(worktree)) > 0) return;
     await this.worktrees.remove(workspace, worktree, { keepsUnmergedBranch });
     await this.checkpoints.forget(workingCopyOf(workspace, { worktree }), workspace);
@@ -2785,10 +3006,10 @@ export class ConversationService {
         runtime.holdingQueue = false;
         this.sendNextQueuedMessage(conversationId);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         runtime.holdingQueue = false;
         if (interrupted) {
-          this.deliverOwedReply(conversationId, "failed");
+          this.deliverOwedReply(conversationId, "failed", error);
           this.broughtTasks.settleLost(conversationId);
         }
         this.sendNextQueuedMessage(conversationId);
@@ -2884,6 +3105,14 @@ export class ConversationService {
     this.save({ ...this.get(conversationId), askMode });
   }
 
+  /** Drops all of the conversation's own choices for the plugin, so it follows its profile for each. */
+  followProfileForPlugin(conversationId: string, plugin: string) {
+    const conversation = this.get(conversationId);
+    if (!conversation.pluginSettings?.[plugin]) return;
+    const { [plugin]: _plugin, ...otherPlugins } = conversation.pluginSettings;
+    this.save({ ...conversation, pluginSettings: Object.keys(otherPlugins).length > 0 ? otherPlugins : undefined });
+  }
+
   /** Null follows the profile again. */
   setPluginSetting(conversationId: string, plugin: string, setting: string, value: string | null, legacyId?: string) {
     const conversation = this.get(conversationId);
@@ -2900,8 +3129,97 @@ export class ConversationService {
   setBypassPermissions(conversationId: string, bypassPermissions: boolean) {
     if (bypassPermissions && permissionsRuledByRoom(this.get(conversationId))) throw new Error("A conversation that works for a room always asks.");
     this.save({ ...this.get(conversationId), bypassPermissions });
-    if (!bypassPermissions) return;
-    this.runtime(conversationId).pendingPermissions.forEach(({ settle, allowOptionId }) => allowOptionId && settle(allowOptionId));
+    if (bypassPermissions) this.approveWaiting(conversationId, "yolo");
+  }
+
+  private approveWaiting(conversationId: string, turnedOn: ApprovalSwitch) {
+    this.runtime(conversationId).pendingPermissions.forEach(({ settle, allowOptionId, approvedBy }) => {
+      if (approvedBy === turnedOn && allowOptionId) settle(allowOptionId);
+    });
+  }
+
+  /** The computer's own YOLO. Switching it on also answers the waiting requests it covers. */
+  setComputerYolo(conversationId: string, computerYolo: boolean) {
+    const refusal = computerYolo ? this.lastingComputerRefusal(this.get(conversationId)) : null;
+    if (refusal) throw new Error(refusal);
+    this.store.setComputerYolo(conversationId, computerYolo);
+    this.republish(conversationId);
+    if (computerYolo) this.approveWaiting(conversationId, "computer-yolo");
+  }
+
+  /** Why the computer tools are refused now, in English for the agent; null where they may be used. */
+  computerRefusal(conversationId: string): string | null {
+    const lasting = this.lastingComputerRefusal(this.get(conversationId));
+    if (lasting) return lasting;
+    return this.answersAPrompt(conversationId) ? null : "The computer can only be used while you answer the user's message. Wait for your next turn.";
+  }
+
+  /** Whether the agent works on a message it was sent, rather than on Mirador's own upkeep or by itself between turns. */
+  private answersAPrompt(conversationId: string) {
+    const turn = this.runtimes.get(conversationId)?.turn;
+    return turn?.promptSent !== undefined && !turn.ended && !turn.stopping;
+  }
+
+  private lastingComputerRefusal(conversation: Conversation): string | null {
+    if (isToReadOnly(conversation)) return "This side chat may not change files, so it may not control the computer either.";
+    if (worksForARoom(conversation)) return "A conversation that works for a room may not control the computer.";
+    if (this.sandboxOf(conversation) !== null || this.runsInSandbox(conversation)) return "This conversation runs in a sandbox, so it may not control the computer outside it.";
+    return null;
+  }
+
+  /**
+   * Asks the user to let the agent use an app, unless the computer's YOLO covers it; `withdrawn` when nobody answered
+   * before the turn ended or was stopped, or the agent's process was gone. A conversation `computerRefusal` refuses is
+   * denied without asking.
+   */
+  async askForComputer(conversationId: string, request: ComputerRequest): Promise<ComputerAnswer> {
+    if (!this.store.hasConversation(conversationId)) return "withdrawn";
+    if (this.computerRefusal(conversationId) !== null) return "denied";
+    const coveredByYolo = computerYoloCovers(request);
+    if (coveredByYolo && this.get(conversationId).computerYolo) return "conversation";
+    const alreadyAsked = this.waitingComputerAnswer(conversationId, request);
+    if (alreadyAsked) return alreadyAsked;
+    const toolCall = computerToolCall(request);
+    const options = computerPermissionOptions(request);
+    const { promise: answer, resolve } = Promise.withResolvers<ComputerAnswer>();
+    this.waitForUser(
+      conversationId,
+      {
+        toolCall,
+        options,
+        computer: request,
+        asked: askedPermissionOf(toolCall, null),
+        allowOptionId: optionThatAllows(options),
+        approvedBy: coveredByYolo ? "computer-yolo" : null,
+        computerAnswer: answer,
+      },
+      (optionId) => resolve(computerAnswerOf(request, optionId)),
+    );
+    return answer;
+  }
+
+  private waitingComputerAnswer(conversationId: string, asked: ComputerRequest) {
+    const waiting = [...this.runtime(conversationId).pendingPermissions.values()];
+    return waiting.find(({ request }) => request.computer && isSameComputerRequest(request.computer, asked))?.computerAnswer;
+  }
+
+  /** Computer control was switched off, whatever turns are under way. */
+  endAllComputerWork() {
+    [...this.runtimes.keys()].forEach((conversationId) => this.endComputerWork(conversationId));
+  }
+
+  /** Withdraws the computer requests still waiting and forgets the screenshots; safe to do again for the same turn. */
+  private endComputerWork(conversationId: string) {
+    this.runtimes.get(conversationId)?.pendingPermissions.forEach(({ settle, request }) => {
+      if (request.computer) settle(null);
+    });
+    this.computerShots.forget(conversationId);
+    this.runtimes.get(conversationId)?.computerToolCalls.clear();
+    try {
+      this.hearComputerWorkOver(conversationId);
+    } catch (error) {
+      console.error(`could not end the computer work of conversation ${conversationId}: ${errorMessage(error)}`);
+    }
   }
 
   async setConfigOption(conversationId: string, configId: string, value: ConfigValue) {
@@ -3099,6 +3417,7 @@ export class ConversationService {
     runtime.turn = turn;
     runtime.openToolCalls.clear();
     this.forgetUnseenTurnEnd(conversationId);
+    this.forgetHeldTurnEnd(conversationId);
     this.retitleFromFirstMessage(conversationId, text);
     const slashCommand = text.trimStart().startsWith("/");
     const notes = slashCommand ? NO_NOTES : this.notesForAgent(conversationId, { fromUser: !fromScript && !fromMirador && !fromPlugin && !continuesTurn });
@@ -3170,6 +3489,7 @@ export class ConversationService {
         this.planUsageAlerts.delivered(conversationId, heldAlerts);
         if (turn.stoppedBeforePrompt) this.cancel(conversationId).catch((error) => console.error(`stopping the turn of conversation ${conversationId} failed:`, error));
         response = await answered;
+        this.endComputerWork(conversationId);
         if (canvasGuidance.length > 0) runtime.owesCanvasGuidance = undefined;
         this.showHeldBackReply(conversationId);
         const conversation = this.store.findConversation(conversationId);
@@ -3195,6 +3515,7 @@ export class ConversationService {
         }
       }
     } catch (error) {
+      this.endComputerWork(conversationId);
       this.failOpenToolCalls(conversationId);
       if (runtime.killedOnPurpose) {
         this.append(conversationId, { type: "turn-end", stopReason: "cancelled", ...this.measuredTurn(conversationId, turn) });
@@ -3206,6 +3527,7 @@ export class ConversationService {
     } finally {
       this.showHeldBackReply(conversationId);
       turn.ended = true;
+      this.endComputerWork(conversationId);
       // Claude Code keeps streaming the reply of a turn its cancel cut short, when the stop found
       // its first request merged with a steer: a reply already streaming, or one the API has yet
       // to answer. A stop that interrupted the request may owe no reply, so a reply beginning in the
@@ -3250,7 +3572,10 @@ export class ConversationService {
    * waiting prompts resume in the microtasks that settling queued, so a microtask queued after them comes last.
    */
   private sendQueueAfterPromptsThatWaited(conversationId: string) {
-    queueMicrotask(() => this.sendNextQueuedMessage(conversationId));
+    queueMicrotask(() => {
+      this.sendNextQueuedMessage(conversationId);
+      this.settleHeldTurnEnd(conversationId);
+    });
   }
 
   /** Armed before anything that may start the next turn, which disarms it. */
@@ -3819,6 +4144,7 @@ export class ConversationService {
 
   /** A focused window shows the conversation, or the owner marked it read: either way its Done, Failed or Unread mark goes. */
   markSeen(conversationId: string) {
+    this.forgetHeldTurnEnd(conversationId);
     if (this.forgetUnseenTurnEnd(conversationId)) this.republish(conversationId);
   }
 
@@ -4045,6 +4371,9 @@ export class ConversationService {
 
   /** The stop reaches the process the turn runs on, which a sandbox turned on or off since no longer picks. */
   async cancel(conversationId: string, { force = false } = {}): Promise<void> {
+    const turn = this.runtimes.get(conversationId)?.turn;
+    if (turn) turn.stopping = true;
+    this.endComputerWork(conversationId);
     if (force) return this.forceCancel(conversationId);
     const runtime = this.runtime(conversationId);
     if (runtime.setupCommandId) this.commands.stop(runtime.setupCommandId);
@@ -4399,16 +4728,24 @@ export class ConversationService {
       this.deliverOwedReply(id, cutShort ? "failed" : undefined);
       if (!this.resumeUsageLimitWait(id)) this.sendNextQueuedMessage(id);
     });
+    [...this.heldTurnEnds].forEach((id) => this.settleHeldTurnEnd(id));
     this.announceWaiting();
   }
 
-  shutdown() {
+  async shutdown() {
     this.stopping = true;
     this.saveRestartBackgroundTasksOnce();
     clearTimeout(this.reminderTimer);
     this.jobWaits.stopAll();
     this.antigravityQuotas.stopAll();
-    return Promise.all([this.commands.shutdown(), ...[...this.agentProcesses.values()].map((harness) => harness.stop({ kind: "stopped" }))]);
+    await Promise.all([this.commands.shutdown(), ...[...this.agentProcesses.values()].map((harness) => harness.stop({ kind: "stopped" }))]);
+    await this.turnsOfStoppedAgentsEnded();
+  }
+
+  /** Such a turn first reads the agent's transcript for the messages that joined it, then writes how it ended to the store. */
+  private async turnsOfStoppedAgentsEnded() {
+    const endings = [...this.runtimes.values()].filter(({ running }) => running).map(({ turnEnded }) => turnEnded);
+    await Promise.race([Promise.all(endings), Bun.sleep(TURNS_END_AFTER_THEIR_AGENT_WITHIN_MS)]);
   }
 
   /** An open that fails after another has replaced it, as when the agent it was on is stopped, leaves the newer one be. */
@@ -4503,6 +4840,7 @@ export class ConversationService {
     let setupCommandId: string | undefined;
     let succeeded = false;
     const runtime = this.runtimes.get(setupOwner.id);
+    if (runtime?.stoppedBeforeItsFirstTurn) return;
     try {
       await this.commands.run(workspace.worktreeSetup, worktree.folder, environment, (event) => {
         if (event.type === "user-command") {
@@ -4570,7 +4908,7 @@ export class ConversationService {
     runtime.holdingQueue = true;
     const continuation = await this.continuationOf(conversationId, stoppedSessionId, request).catch((error: unknown) => {
       runtime.holdingQueue = false;
-      this.deliverOwedReply(conversationId, "failed");
+      this.deliverOwedReply(conversationId, "failed", error);
       this.broughtTasks.settleLost(conversationId);
       this.sendNextQueuedMessage(conversationId);
       throw error;
@@ -4688,10 +5026,12 @@ export class ConversationService {
         const resumed = canResume
           ? await harness.resumeSession({ ...sessionRequest, sessionId: conversation.acpSessionId })
           : await this.loadWithoutReplay(harness, conversation.acpSessionId, sessionRequest, replay);
-        this.assertRoomsWorkspaceModel(conversation, harness, conversation.acpSessionId, resumed);
-        this.bindSession(conversationId, conversation.acpSessionId, resumed.configOptions);
+        const resumedOptions = await this.optionsWithRoomsWorkspaceModel(conversation, harness, conversation.acpSessionId, resumed);
+        this.bindSession(conversationId, conversation.acpSessionId, resumedOptions);
         runtime.owesCanvasGuidance = conversation.harness === "vibe" && !holdsCanvasGuidance(replay);
-        replay.filter(({ update }) => SESSION_STATE_UPDATES.has(update.sessionUpdate)).forEach((notification) => this.handleSessionUpdate(notification));
+        replay
+          .filter(({ update }) => SESSION_STATE_UPDATES.has(update.sessionUpdate) && (resumedOptions === resumed.configOptions || update.sessionUpdate !== "config_option_update"))
+          .forEach((notification) => this.handleSessionUpdate(notification));
         if (applyProfile) await this.applyProfileModel(conversationId, conversation.acpSessionId, Date.now() + this.startChoicesTimeoutMs);
         await this.restoreConfigChoices(
           conversationId,
@@ -4717,9 +5057,9 @@ export class ConversationService {
     this.forgetContextUsage(conversationId);
     const created = await harness.newSession(sessionRequest);
     this.closeSessionIfConversationDeleted(conversationId, harness, created.sessionId);
-    this.assertRoomsWorkspaceModel(conversation, harness, created.sessionId, created);
+    const createdOptions = await this.optionsWithRoomsWorkspaceModel(conversation, harness, created.sessionId, created);
     this.muteNotifier(conversation, created.sessionId);
-    this.bindSession(conversationId, created.sessionId, created.configOptions);
+    this.bindSession(conversationId, created.sessionId, createdOptions);
     runtime.owesCanvasGuidance = conversation.harness === "vibe";
     runtime.roomContextLost = Boolean(conversation.roomId) && (!isFirstSession || this.contextClearedBefore(conversationId) || this.startedANewSessionBefore(conversationId));
     if (conversation.sideChatOf && this.owesSideChatBrief(conversationId)) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
@@ -4874,20 +5214,21 @@ export class ConversationService {
     throw new HostProblemError({ code: "conversation-deleted-while-opening" });
   }
 
-  /** Refuses an isolated opencode session that fell back to another provider's model. */
-  private assertRoomsWorkspaceModel(
+  /** The options of a session just opened; refuses an isolated opencode session that fell back to another provider's model. */
+  private async optionsWithRoomsWorkspaceModel(
     conversation: Conversation,
     harness: HarnessProcess,
     sessionId: string,
-    session: { configOptions?: acp.SessionConfigOption[] | null; models?: { currentModelId?: string; availableModels?: { modelId: string }[] } | null },
-  ) {
-    if (!conversation.worksInRoomsWorkspace || conversation.harness !== "opencode") return;
-    try {
-      assertOpencodeModelAvailable(harness.spec.environment[OPENCODE_EXPECTED_MODEL_ENV], session);
-    } catch (error) {
+    session: OpenedOpencodeSession,
+  ): Promise<acp.SessionConfigOption[] | null | undefined> {
+    if (!conversation.worksInRoomsWorkspace || conversation.harness !== "opencode") return session.configOptions;
+    const onItsModel = opencodeSessionOnModel(harness, sessionId, session, harness.spec.environment[OPENCODE_EXPECTED_MODEL_ENV]);
+    const { configOptions } = await onItsModel.catch((error: unknown) => {
       harness.closeSession(sessionId).catch(() => {});
       throw error;
-    }
+    });
+    this.closeSessionIfConversationDeleted(conversation.id, harness, sessionId);
+    return configOptions;
   }
 
   /**
@@ -4942,10 +5283,12 @@ export class ConversationService {
       this.replaysBeingRead.delete(loadedId);
     }
     this.closeSessionIfConversationDeleted(conversationId, harness, loadedId);
-    this.assertRoomsWorkspaceModel(conversation, harness, loadedId, loaded);
-    this.bindSession(conversationId, loadedId, loaded.configOptions);
+    const loadedOptions = await this.optionsWithRoomsWorkspaceModel(conversation, harness, loadedId, loaded);
+    this.bindSession(conversationId, loadedId, loadedOptions);
     this.runtime(conversationId).owesCanvasGuidance = conversation.harness === "vibe" && !holdsCanvasGuidance(replay);
-    replay.forEach((notification) => this.handleSessionUpdate(notification));
+    replay
+      .filter(({ update }) => loadedOptions === loaded.configOptions || update.sessionUpdate !== "config_option_update")
+      .forEach((notification) => this.handleSessionUpdate(notification));
     this.store.setPendingAdoption(conversationId, null);
     if (applyProfile) await this.applyProfileModel(conversationId, loadedId, Date.now() + this.startChoicesTimeoutMs);
     else if (conversation.harness === "claude") await this.restoreTranscriptModel(conversationId, loadedId, sourceSessionId);
@@ -4969,8 +5312,8 @@ export class ConversationService {
     this.replaysBeingRead.set(sessionId, replay);
     try {
       const loaded = await harness.loadSession({ ...(await this.sessionRequest(conversationId)), sessionId });
-      this.assertRoomsWorkspaceModel(conversation, harness, sessionId, loaded);
-      this.bindSession(conversationId, sessionId, loaded.configOptions);
+      const loadedOptions = await this.optionsWithRoomsWorkspaceModel(conversation, harness, sessionId, loaded);
+      this.bindSession(conversationId, sessionId, loadedOptions);
     } finally {
       this.replaysBeingRead.delete(sessionId);
     }
@@ -5296,8 +5639,24 @@ export class ConversationService {
     if (chosen.effort) await this.applyChosenEffort(id, sessionId, chosen.effort, holdUntil);
   }
 
+  /** opencode may still be loading the user's own providers as it opens a session: a model of theirs is offered a moment later. */
+  private async waitForModelOfOwnProvider(conversationId: string, sessionId: string, model: string) {
+    const { configOptions } = this.get(conversationId);
+    const { harness } = this.runtime(conversationId);
+    const offersIt = (options: acp.SessionConfigOption[]) => modelChoiceFor(options, model) !== null;
+    if (offersIt(configOptions)) return;
+    const offered = await harness?.optionsOnceOffering(sessionId, configOptions, offersIt);
+    // Those that came while the session's history was read again were put aside with it.
+    if (offered && offersIt(offered) && this.isOnSession(conversationId, sessionId) && !offersIt(this.get(conversationId).configOptions)) {
+      this.saveConfigOptions(conversationId, offered);
+    }
+  }
+
   /** An agent that offers no models has none to set. */
   private async applyChosenModel(conversationId: string, sessionId: string, model: string, holdUntil: number) {
+    if (!this.get(conversationId).configOptions.some(({ category }) => category === "model")) return;
+    await this.waitForModelOfOwnProvider(conversationId, sessionId, model);
+    if (!this.isOnSession(conversationId, sessionId)) return;
     const { configOptions } = this.get(conversationId);
     const modelOption = configOptions.find(({ category }) => category === "model");
     if (!modelOption) return;
@@ -5337,6 +5696,11 @@ export class ConversationService {
    * A session whose agent process has gone has nothing to change.
    */
   private async trySetConfigOption(conversationId: string, sessionId: string, configId: string, value: ConfigValue) {
+    const isModel = this.get(conversationId).configOptions.some(({ id, category }) => id === configId && category === "model");
+    if (isModel && typeof value === "string") {
+      await this.waitForModelOfOwnProvider(conversationId, sessionId, value);
+      if (!this.isOnSession(conversationId, sessionId)) return;
+    }
     const change = this.changeConfigOption(conversationId, sessionId, configId, value);
     if (!change || this.sessionsSlowToAnswer.has(sessionId)) return;
     await this.waitForAnswer(conversationId, sessionId, change, value, OPTION_ANSWER_TIMEOUT_MS);
@@ -5752,9 +6116,38 @@ export class ConversationService {
     const activityBefore = this.activity(conversationId);
     this.trackReplyProgress(conversationId, update);
     const annotated = this.withAntigravitySubagent(conversationId, this.withModeName(conversationId, update));
-    this.append(conversationId, { type: "acp", update: annotated });
+    this.append(conversationId, { type: "acp", update: this.withComputerToolMarked(conversationId, annotated) });
     if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") this.runtime(conversationId).toolCallReportsHeard.heard(update.toolCallId);
     this.followToolCalls(conversationId, update, activityBefore);
+  }
+
+  /**
+   * A computer tool's call is marked, for its readers to get only which step it was. Its screenshots never reach the
+   * events: what shows them gets a link that works until the turn ends.
+   */
+  private withComputerToolMarked(conversationId: string, update: acp.SessionUpdate): acp.SessionUpdate {
+    if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return update;
+    if (!this.isOfComputerTool(conversationId, update)) return update;
+    const marked = { ...update, _meta: { ...update._meta, [COMPUTER_TOOL_META_KEY]: true } };
+    return holdsPictures(marked) ? withPicturesLinked(marked, (picture) => this.computerShotLink(conversationId, picture)) : marked;
+  }
+
+  /** The call's stored reports are read once, for a call that began before this turn or this start of the host. */
+  private isOfComputerTool(conversationId: string, update: acp.ToolCallUpdate) {
+    const { computerToolCalls } = this.runtime(conversationId);
+    const { toolCallId } = update;
+    const isKnown = computerToolCalls.has(toolCallId);
+    const isComputers = computerToolCalls.get(toolCallId) || namesComputerTool(isKnown ? [update] : [update, ...this.store.toolCallReports(conversationId, toolCallId)]);
+    computerToolCalls.set(toolCallId, isComputers);
+    return isComputers;
+  }
+
+  /**
+   * Only the answer to a prompt brings new screenshots. History the agent replays to continue or fork a session holds
+   * old ones, which get a link to nothing.
+   */
+  private computerShotLink(conversationId: string, picture: Picture) {
+    return this.answersAPrompt(conversationId) ? this.computerShots.keep(conversationId, picture) : computerShotPath(conversationId, crypto.randomUUID());
   }
 
   private followSubagentTask(conversationId: string, update: acp.SessionUpdate) {
@@ -6100,6 +6493,7 @@ export class ConversationService {
     if (turn && !turn.ended) return void turn.steered.push(steered);
     await this.returnUnansweredSteers(conversationId, runtime, [steered]);
     this.sendNextQueuedMessage(conversationId);
+    this.settleHeldTurnEnd(conversationId);
   }
 
   private oldestOwnToolCall({ openToolCalls, harness, settingsDisableBackgroundTasks }: Runtime) {
@@ -6351,23 +6745,8 @@ export class ConversationService {
     const { roomId } = conversation;
     const allowedByItself = this.worksFreelyInSandbox(conversation) || (roomId !== undefined && this.roomRules.allowsByItself(conversationId, asked));
     if (allowOptionId && allowedByItself) return { outcome: { outcome: "selected", optionId: allowOptionId } };
-    const permissionId = crypto.randomUUID();
-    if (runtime.turn && !runtime.turn.ended) runtime.turn.awaitedUser = true;
-    this.append(conversationId, {
-      type: "permission",
-      permissionId,
-      toolCall,
-      options: request.options,
-      ...(edits && { edits }),
-    });
-    const detail = permissionDetailOf(toolCall, asked, this.workspaceOf(conversationId).path);
-    this.notifications.notify(conversationId, { kind: "permission", tool: toolCall.title, ...(detail && { detail }) });
     return new Promise((resolve) => {
-      const settle: PermissionResolver = (optionId) => {
-        if (!runtime.pendingPermissions.delete(permissionId)) return;
-        this.append(conversationId, { type: "permission-resolved", permissionId, optionId });
-        if (this.store.hasConversation(conversationId)) this.publish(this.get(conversationId));
-        if (roomId) this.roomRules.waitingChanged(roomId);
+      const answered: PermissionResolver = (optionId) => {
         const writesSettingsOutsideSandbox =
           optionId !== null &&
           !this.runsInSandbox(conversation) &&
@@ -6381,11 +6760,39 @@ export class ConversationService {
         }
         resolve(optionId ? { outcome: { outcome: "selected", optionId } } : { outcome: { outcome: "cancelled" } });
       };
-      runtime.pendingPermissions.set(permissionId, { settle, allowOptionId, request: pendingPermission(permissionId, asked, { toolCall, options: request.options }), asked, at: Date.now() });
-      this.publish(this.get(conversationId));
-      if (roomId) this.roomRules.waitingChanged(roomId);
+      const settle = this.waitForUser(conversationId, { toolCall, options: request.options, edits, asked, allowOptionId, approvedBy: "yolo" }, answered);
       signal.addEventListener("abort", () => settle(null), { once: true });
     });
+  }
+
+  /** Puts a permission to the user and keeps it waiting; `answered` hears the chosen option as it settles, null when it is withdrawn. */
+  private waitForUser(conversationId: string, { toolCall, options, edits, computer, ...waiting }: PermissionToAsk, answered: PermissionResolver): PermissionResolver {
+    const runtime = this.runtime(conversationId);
+    const { roomId } = this.get(conversationId);
+    const permissionId = crypto.randomUUID();
+    if (runtime.turn && !runtime.turn.ended) runtime.turn.awaitedUser = true;
+    this.append(conversationId, {
+      type: "permission",
+      permissionId,
+      toolCall,
+      options,
+      ...(edits && { edits }),
+      ...(computer && { computer }),
+    });
+    const detail = permissionDetailOf(toolCall, waiting.asked, this.workspaceOf(conversationId).path);
+    this.notifications.notify(conversationId, { kind: "permission", tool: toolCall.title, ...(detail && { detail }), ...(computer && { computer }) });
+    const settle: PermissionResolver = (optionId) => {
+      if (!runtime.pendingPermissions.delete(permissionId)) return;
+      this.append(conversationId, { type: "permission-resolved", permissionId, optionId });
+      if (this.store.hasConversation(conversationId)) this.publish(this.get(conversationId));
+      if (roomId) this.roomRules.waitingChanged(roomId);
+      answered(optionId);
+    };
+    const request = pendingPermission(permissionId, waiting.asked, { toolCall, options, computer });
+    runtime.pendingPermissions.set(permissionId, { ...waiting, settle, request, at: Date.now() });
+    this.publish(this.get(conversationId));
+    if (roomId) this.roomRules.waitingChanged(roomId);
+    return settle;
   }
 
   /** The tool call a permission asks about, with what the agent reported of it, once the agent has reported an edit's input. */
@@ -6494,15 +6901,15 @@ export class ConversationService {
     this.store.saveQueuedMessages(conversationId, queue);
   }
 
-  private holdsQueue(runtime: Runtime) {
-    return this.whatHoldsQueue(runtime) !== null;
+  private holdsQueue(runtime: Runtime, { ignoreSteer = false } = {}) {
+    return this.whatHoldsQueue(runtime, { ignoreSteer }) !== null;
   }
 
-  private whatHoldsQueue(runtime: Runtime) {
+  private whatHoldsQueue(runtime: Runtime, { ignoreSteer = false } = {}) {
     if (runtime.holdingQueue) return "the queue waits for a profile switch or for a stopped turn to go on";
     if (this.stopping) return "the host is stopping";
     if (runtime.usageLimit?.timer !== undefined) return "the queue waits for the usage limit to reset";
-    if (runtime.steerInFlight) return "messages are on their way into the turn";
+    if (!ignoreSteer && runtime.steerInFlight) return "messages are on their way into the turn";
     if (runtime.forkSummary) return "the queue waits for the fork's summary";
     if (runtime.outsideTurn) return "the queue waits for Mirador's keep-alive or idle compaction to be answered";
     return null;
@@ -6628,7 +7035,7 @@ export class ConversationService {
     let runtime = this.runtimes.get(conversationId);
     if (!runtime) {
       const queuedMessages = this.store.findConversation(conversationId)?.queuedMessages ?? [];
-      runtime = { running: false, holdingQueue: false, pendingPermissions: new Map(), subagentTasksAtWork: new Set(), queuedMessages, openToolCalls: new OpenToolCalls(), toolCallReportsHeard: new ToolCallReportsHeard(), automaticContinues: 0, stallNudges: 0 };
+      runtime = { running: false, holdingQueue: false, pendingPermissions: new Map(), subagentTasksAtWork: new Set(), queuedMessages, openToolCalls: new OpenToolCalls(), toolCallReportsHeard: new ToolCallReportsHeard(), computerToolCalls: new Map(), automaticContinues: 0, stallNudges: 0 };
       this.runtimes.set(conversationId, runtime);
     }
     return runtime;
@@ -6654,23 +7061,28 @@ export class ConversationService {
     const reason = turnEndReason(outcome, {
       messagesQueued: runtime.queuedMessages.length > 0,
       resumedByAJob: this.resumedByAJob(conversationId),
-      holdsQueue: runtime.holdingQueue || this.holdsQueue(runtime),
+      holdsQueue: runtime.holdingQueue || this.holdsQueue(runtime, { ignoreSteer: true }),
     });
     if (!reason || this.stopping) return;
     const conversation = this.get(conversationId);
     if (this.itsPluginTellsTheCaller(conversationId) || worksForARoom(conversation) || conversation.pluginFold) return;
+    if (reason.kind === "finished" && (this.resumedByADelegation(conversationId) || runtime.steerInFlight === true)) {
+      if (!this.hub.isWatched(conversationId)) this.holdTurnEnd(conversationId);
+      return;
+    }
+    this.forgetHeldTurnEnd(conversationId);
     this.tellTurnEnded(conversationId, reason);
   }
 
   /** Tells the user a turn ended, and marks it so until they see it, unless they watch it now. */
-  private tellTurnEnded(conversationId: string, reason: TurnEndNotice) {
+  private tellTurnEnded(conversationId: string, reason: TurnEndNotice, turn?: StoredEvent[]) {
     const watched = this.hub.isWatched(conversationId);
-    const turn = watched ? null : this.store.listEventsFrom(conversationId, this.store.latestTurnStart(conversationId)?.seq ?? 0);
-    this.notifications.notify(conversationId, reason.kind === "finished" && turn ? finishedReasonOf(turn) : reason);
+    const events = watched ? null : (turn ?? this.store.listEventsFrom(conversationId, this.store.latestTurnStart(conversationId)?.seq ?? 0));
+    this.notifications.notify(conversationId, reason.kind === "finished" && events ? finishedReasonOf(events) : reason);
     if (watched) return;
     this.unseenTurnEnds.set(conversationId, reason.kind);
     this.store.setUnseenTurnEnd(conversationId, reason.kind);
-    this.keepLastWords(conversationId, turn!);
+    this.keepLastWords(conversationId, events!);
   }
 
   /**
@@ -6692,6 +7104,49 @@ export class ConversationService {
     this.lastWords.delete(conversationId);
     this.store.setUnseenTurnEnd(conversationId, null);
     return true;
+  }
+
+  private holdTurnEnd(conversationId: string) {
+    if (this.heldTurnEnds.has(conversationId)) return;
+    this.heldTurnEnds.add(conversationId);
+    this.store.setHeldTurnEnd(conversationId, true);
+  }
+
+  private forgetHeldTurnEnd(conversationId: string) {
+    if (!this.heldTurnEnds.delete(conversationId)) return false;
+    this.store.setHeldTurnEnd(conversationId, false);
+    return true;
+  }
+
+  /** Tells the user about a finished turn end that waited on delegations, once nothing else is about to resume the caller. */
+  private settleHeldTurnEnd(conversationId: string) {
+    if (!this.heldTurnEnds.has(conversationId) || this.stopping) return;
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation) {
+      this.forgetHeldTurnEnd(conversationId);
+      return;
+    }
+    const runtime = this.runtimes.get(conversationId);
+    if (
+      runtime?.running ||
+      runtime?.holdingQueue ||
+      runtime?.outsideTurn !== undefined ||
+      (runtime?.queuedMessages.length ?? conversation.queuedMessages.length) > 0 ||
+      runtime?.steerInFlight ||
+      this.resumedByAJob(conversationId) ||
+      this.resumedByADelegation(conversationId)
+    ) {
+      return;
+    }
+    this.forgetHeldTurnEnd(conversationId);
+    if (this.itsPluginTellsTheCaller(conversationId) || worksForARoom(conversation) || conversation.pluginFold) return;
+    const unseen = this.unseenTurnEnds.get(conversationId);
+    if (unseen === "finished" || unseen === "error") return;
+    const events = this.latestEndedTurnEvents(conversationId);
+    const reason = turnEndNoticeOf(events);
+    if (!reason) return;
+    this.tellTurnEnded(conversationId, reason, events);
+    this.republish(conversationId);
   }
 
   /** Worked out once when a turn ends unseen, since publishing, which happens all the time, must not read the events. */
@@ -6753,7 +7208,13 @@ export class ConversationService {
       pendingRequest: this.pendingRequest(conversation.id),
       lastWords: this.lastWords.get(conversation.id) ?? null,
       activity: this.activity(conversation.id),
+      ...this.runningTurnTimes(conversation.id),
     };
+  }
+
+  private runningTurnTimes(conversationId: string): Pick<Conversation, "turnBegunAt"> {
+    const runtime = this.runtimes.get(conversationId);
+    return runtime?.running && runtime.turn && !runtime.turn.ended ? { turnBegunAt: runtime.turn.beganAt } : {};
   }
 
   private save(conversation: Conversation) {
@@ -6770,6 +7231,7 @@ export class ConversationService {
       this.append(conversationId, { type: "agent-process-ended" });
     }
     this.forgetAsyncTasks(conversationId);
+    this.endComputerWork(conversationId);
   }
 
   /**
@@ -7074,12 +7536,13 @@ function optionThatRejects(options: acp.PermissionOption[]): string | null {
  * to leaves what the session started with, so a probe never fails for want of the switch.
  */
 export async function offeredOnModel(
-  agent: Pick<HarnessProcess, "setConfigOption">,
+  agent: Pick<HarnessProcess, "setConfigOption" | "optionsOnceOffering">,
   created: acp.NewSessionResponse,
   model: string | null,
   waitMs = OPTION_ANSWER_TIMEOUT_MS,
 ): Promise<acp.SessionConfigOption[] | null> {
-  const startedWith = created.configOptions ?? null;
+  const answered = created.configOptions ?? null;
+  const startedWith = answered && model ? await agent.optionsOnceOffering(created.sessionId, answered, (options) => modelChoiceFor(options, model) !== null, waitMs) : answered;
   const modelOption = startedWith?.find(({ category }) => category === "model");
   const choice = model && startedWith ? modelChoiceFor(startedWith, model) : null;
   if (!modelOption || choice === null || modelOption.currentValue === choice) return startedWith;

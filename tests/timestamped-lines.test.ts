@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { closeSync, mkdtempSync, openSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HarnessProcess } from "../host/acp/harness.ts";
 import { timestampedLines } from "../host/timestamped-lines.ts";
+import { until } from "./until.ts";
 
 const stampedOutputOf = async (chunks: (string | Buffer)[]) => {
   const stamp = timestampedLines(() => new Date("2026-10-27T09:00:00.000Z"));
@@ -41,8 +42,9 @@ describe("HarnessProcess.start", () => {
       directory,
     );
     await expect(harness.start()).rejects.toThrow(/exited with 3/);
-    await Bun.sleep(100);
-    const lines = readFileSync(join(directory, "noisy.log"), "utf8").trimEnd().split("\n");
+    const log = join(directory, "noisy.log");
+    await until(() => existsSync(log) && readFileSync(log, "utf8").split("\n").length > 2);
+    const lines = readFileSync(log, "utf8").trimEnd().split("\n");
     expect(lines.map((line) => line.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z /, ""))).toEqual(["one", "two"]);
   }, 15_000);
 });

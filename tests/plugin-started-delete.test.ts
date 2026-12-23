@@ -198,3 +198,22 @@ test("a plugin's delete goes through the host's own, which also closes the conve
   await until(() => !existsSync(started.worktree!.folder));
   expect(store.hasConversation(started.id)).toBe(false);
 });
+
+test("deleting conversations that share a worktree waits for all their closing terminals before removing it", async () => {
+  const { conversations, store, callerId, replied } = await callerInRepository();
+  const started = await conversations.startInOwnWorktree(callerId, "race", "Helper", "Fix the bug");
+  await replied(1);
+  const worktree = store.findConversation(started.id)!.worktree!;
+  const sibling = conversations.create("w1", undefined, undefined, undefined, {}, worktree);
+  const firstClosed = Promise.withResolvers<void>();
+  const secondClosed = Promise.withResolvers<void>();
+
+  conversations.delete(started.id, { beforeRemovingWorktree: firstClosed.promise });
+  conversations.delete(sibling.id, { beforeRemovingWorktree: secondClosed.promise });
+  secondClosed.resolve();
+  await Bun.sleep(150);
+  expect(existsSync(started.worktree!.folder)).toBe(true);
+
+  firstClosed.resolve();
+  await until(() => !existsSync(started.worktree!.folder));
+});

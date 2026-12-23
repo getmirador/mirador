@@ -13,6 +13,7 @@ import { AppProblem } from "./plugins.ts";
 const toolError = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] });
 const toolText = (text: string) => ({ content: [{ type: "text" as const, text }] });
 
+const PART_WORDS = "The part of the document to read, in the app's own terms, when its description says it takes one, such as a range of a big sheet.";
 const appNameSchema = z.string().optional().describe("The app, when more than one is open in this conversation.");
 
 const installedAppsOf = (apps: AppDocuments, onlyNames?: readonly string[]) => (onlyNames ? apps.installedFor(onlyNames) : apps.installed());
@@ -144,9 +145,9 @@ export function registerAppTools(
     "app_state",
     {
       description: "The document of the app open in this conversation, in words, with its latest changes, the user's included. Read it before changing the document, and again when an operation names something that isn't there.",
-      inputSchema: z.object({ app: appNameSchema }),
+      inputSchema: z.object({ app: appNameSchema, part: z.string().optional().describe(PART_WORDS) }),
     },
-    ({ app }, ctx) => answered(ctx, (conversationId) => apps.describe(conversationId, app, { namesGuide: true })),
+    ({ app, part }, ctx) => answered(ctx, (conversationId) => apps.describe(conversationId, app, { namesGuide: true, part })),
   );
 }
 
@@ -199,6 +200,7 @@ export function broughtAppCatalogFor(apps: AppDocuments, roomPlugins: readonly s
           type: "object",
           properties: {
             app: { type: "string", description: "The app, when more than one is open in this room." },
+            part: { type: "string", description: PART_WORDS },
           },
         },
       },
@@ -238,7 +240,8 @@ export async function runBroughtAppTool(
     }
     if (toolName === "app_state") {
       const app = typeof args.app === "string" ? args.app : undefined;
-      return { done: true, text: apps.describe(standIn, app) };
+      const part = typeof args.part === "string" ? args.part : undefined;
+      return { done: true, text: apps.describe(standIn, app, { part }) };
     }
     return { done: false, text: `Unknown app tool: ${toolName}.` };
   } catch (error) {

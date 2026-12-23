@@ -110,7 +110,7 @@ import { imageFilesIn, imagesToPaste, roomImageAddress } from "./pasted-images.t
 import { toolTitlesOfPlugins } from "./plugin-settings.ts";
 import { useRoomFind, type ThreadTimelineHandle } from "./room-find.ts";
 import { writersIn, writingLine, WritingSignals } from "./room-writing.ts";
-import { shortcutKeys } from "./shortcuts.ts";
+import { useShortcutKeys } from "./shortcuts.ts";
 import { gifFilesIn, roomGifAddress, uploadRoomGif } from "./room-gifs.ts";
 import { RoomGifPicker } from "./RoomGifPicker.tsx";
 import { StartedFromInRoom } from "./SharedConversation.tsx";
@@ -3758,6 +3758,7 @@ export function RoomView({
     flashHighlightedMessage(messageToShow.messageId, nonce);
   }, [messageToShow]);
   const { stopFor, stopForWork } = useRoomAgentStops(room, agents, agentsById, owns, you);
+  const shortcuts = useShortcutKeys();
   const main = (
     <>
       <header className="chat-header room-header" data-pane-bar>
@@ -3815,7 +3816,7 @@ export function RoomView({
             className="icon room-find-button find-trigger"
             aria-label={t.chat.header.find}
             data-hint={hints.findInRoom}
-            data-shortcut={shortcutKeys().find}
+            data-shortcut={shortcuts.find || undefined}
             onClick={find.open}
           >
             <LineIcon shape="find" />

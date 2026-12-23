@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type PointerEvent } from "react";
 import { remoteOpensIn } from "../shared/editors.ts";
 import { markInitials } from "../shared/marks.ts";
 import { spacedNumber } from "../shared/join-requests.ts";
@@ -9,6 +9,7 @@ import { connection } from "./connection.ts";
 import { giveDesktopAppToMachine } from "./desktop-bridge.ts";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { ContextMenu } from "./ContextMenu.tsx";
+import { useDragToReorder } from "./drag-to-reorder.ts";
 import { hints } from "./hints.ts";
 import { replyProblemText } from "./host-error.ts";
 import { t } from "./i18n/index.ts";
@@ -168,7 +169,21 @@ function useMenuAtPointer() {
   return { menuAt, openMenu, closeMenu: () => setMenuAt(null) };
 }
 
-function MachineButton({ machine, status, shown, onShow }: { machine: Machine; status: MachineStatus | undefined; shown: boolean; onShow: () => void }) {
+function MachineButton({
+  machine,
+  status,
+  shown,
+  dragClasses,
+  onStartDrag,
+  onShow,
+}: {
+  machine: Machine;
+  status: MachineStatus | undefined;
+  shown: boolean;
+  dragClasses: string[];
+  onStartDrag?: (event: PointerEvent<HTMLElement>) => void;
+  onShow: () => void;
+}) {
   const { menuAt, openMenu, closeMenu } = useMenuAtPointer();
   const [renaming, setRenaming] = useState(false);
   const [editingEditor, setEditingEditor] = useState(false);
@@ -177,11 +192,13 @@ function MachineButton({ machine, status, shown, onShow }: { machine: Machine; s
     <>
       <button
         type="button"
-        className={`rail-machine ${shown ? "shown" : ""} ${away ? "away" : ""}`}
+        className={["rail-machine", shown && "shown", away && "away", ...dragClasses].filter(Boolean).join(" ")}
+        data-reorder-id={machine.id}
         {...colorAttributes(machine.color)}
         aria-label={machine.name}
         aria-current={shown}
         data-hint={machineHint(machine, status)}
+        onPointerDown={onStartDrag}
         onClick={onShow}
         onContextMenu={openMenu}
       >
@@ -241,8 +258,10 @@ export function MachineRail({
   onManage: () => void;
 }) {
   const thisComputerHint = [hints.thisComputer, waitingHere.length > 0 && words.waitingForYou(waitingHere.length)].filter(Boolean).join(" · ");
+  const rail = useRef<HTMLElement>(null);
+  const drag = useDragToReorder((machineId, beforeMachineId) => connection.send({ type: "machine.move", machineId, beforeMachineId }));
   return (
-    <nav className="machine-rail" aria-label={words.title}>
+    <nav ref={rail} className="machine-rail" aria-label={words.title}>
       <button
         type="button"
         className={`rail-machine this-computer ${shownId === null ? "shown" : ""}`}
@@ -254,12 +273,14 @@ export function MachineRail({
         ⌂
         <WaitingBadge waiting={waitingHere} />
       </button>
-      {machines.map((machine) => (
+      {machines.map((machine, index) => (
         <MachineButton
           key={machine.id}
           machine={machine}
           status={statuses.find(({ machineId }) => machineId === machine.id)}
           shown={machine.id === shownId}
+          dragClasses={drag.classesOf(machine.id, index === machines.length - 1)}
+          onStartDrag={machines.length > 1 ? (event) => drag.startDrag(machine.id, rail.current, event) : undefined}
           onShow={() => onShow(machine.id)}
         />
       ))}

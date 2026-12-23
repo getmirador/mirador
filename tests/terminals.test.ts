@@ -71,6 +71,19 @@ async function eventually<T>(read: () => T, isDone: (value: T) => boolean, timeo
 const outputContaining = (received: ServerMessage[], text: string) =>
   eventually(() => outputOf(received), (output) => output.includes(text));
 
+const foregroundCommandIn = (terminalId: string) => {
+  const inside = terminals as unknown as { shells: Map<string, unknown>; foregroundCommandOf(shell: unknown): Promise<string | null> };
+  return inside.foregroundCommandOf(inside.shells.get(terminalId));
+};
+
+async function untilInForeground(terminalId: string, isWaitedFor: (command: string | null) => boolean, timeoutMs = process.platform === "win32" ? 15_000 : 5_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!isWaitedFor(await foregroundCommandIn(terminalId))) {
+    if (Date.now() > deadline) throw new Error("timed out waiting for the command to run in the foreground");
+    await Bun.sleep(20);
+  }
+}
+
 /** A negative pid asks after a whole process group. */
 const isRunning = (pid: number) => {
   try {
@@ -439,7 +452,7 @@ test.skipIf(process.platform === "win32")("closing unless busy closes a terminal
   const working = terminals.open("c1", 80, 24, beside(idle.terminalId));
   typing(working.terminalId, "echo started; sleep 30");
   await outputContaining(browser.received, "started\r\n");
-  await Bun.sleep(200);
+  await untilInForeground(working.terminalId, (command) => command === "sleep");
 
   await terminals.closeUnlessBusy(browser.socket, working.terminalId);
   expect(browser.received.findLast((message) => message.type === "terminal.busy")).toEqual({ type: "terminal.busy", terminalId: working.terminalId, command: "sleep" });
@@ -456,7 +469,7 @@ test("closing a tab unless busy closes it when every shell sits at its prompt, a
   const split = terminals.open("c1", 80, 24, beside(working.terminalId));
   typing(split.terminalId, shell.runningBun("console.log('started'); setTimeout(() => {}, 30000)"));
   await outputContaining(browser.received, "started\r\n");
-  await Bun.sleep(200);
+  await untilInForeground(split.terminalId, (command) => command === "bun");
 
   await terminals.closeTabUnlessBusy(browser.socket, working.tabId);
   expect(browser.received.findLast((message) => message.type === "terminal.busy")).toEqual({
@@ -659,7 +672,7 @@ test.skipIf(process.platform === "win32")("a program that ignores the hangup is 
 async function typingACommandThatIgnoresTheHangup(terminalId: string, received: ServerMessage[]) {
   typing(terminalId, `sh -c 'trap "" HUP; echo job-$$; while :; do sleep 1000; done'`);
   const group = Number((await eventually(() => outputOf(received).match(/job-(\d+)/)?.[1], (pid) => pid !== undefined))!);
-  await Bun.sleep(200);
+  await untilInForeground(terminalId, (command) => command !== null);
   return group;
 }
 
@@ -891,4 +904,17 @@ test.skipIf(process.platform === "win32")("terminal tabs use the shell stored in
   terminals.close(oneOff.terminalId);
   store.setTerminalShellSetting(null);
   expect(store.terminalShellSetting()).toBeNull();
+});
+
+test("closing a conversation's terminals settles only once its shells have exited", async () => {
+  const watching = fakeBrowser();
+  terminals.attach(watching.socket, "c1");
+  [terminals.open("c1", 80, 24), terminals.open("c1", 80, 24)].forEach(({ terminalId }) => typing(terminalId, `echo shell-${shell.pid}-up`));
+  const shellsUp = () => new Set(outputOf(watching.received).match(/shell-\d+-up/g));
+  const pids = [...(await eventually(shellsUp, (up) => up.size === 2))].map((up) => Number(up.split("-")[1]));
+  expect(pids).toHaveLength(2);
+
+  await terminals.closeConversation("c1");
+
+  expect(pids.filter(isRunning)).toEqual([]);
 });

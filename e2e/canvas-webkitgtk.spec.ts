@@ -76,7 +76,13 @@ const panelServer = createServer((request, response) => {
     });
     return;
   }
-  response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(panel(url.searchParams.get("assets")!));
+  const assetsOrigin = url.searchParams.get("assets");
+  // MiniBrowser asks for the site's icon too.
+  if (assetsOrigin === null) {
+    response.writeHead(404).end();
+    return;
+  }
+  response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(panel(assetsOrigin));
 });
 let panelPort = 0;
 

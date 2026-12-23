@@ -40,6 +40,7 @@ import { readsAShare } from "./share-reader.ts";
 import { ShareReaderGate, useOpensTheShareRead, useReaderPhase } from "./ShareReaderGate.tsx";
 import { KeptCanvases } from "./KeptCanvases.tsx";
 import { KnownConversations } from "./known-conversations.ts";
+import { ComputerIsOn, isComputerOn } from "./computer-control.ts";
 import { FileToOpenPrompt } from "./FileToOpenPrompt.tsx";
 import { DeleteTogetherPrompt, WorkspaceDeletePrompt, WorktreeDeletePrompt, WorktreesDialog } from "./Worktrees.tsx";
 import { onParentFind, shownInAnotherMirador, tellTheRailThePlace } from "./machine-place.ts";
@@ -53,10 +54,11 @@ import { readHiddenTools, setToolHidden, showAllTools } from "./tools-sidebar.ts
 import { NewerVersionBanner } from "./NewerVersion.tsx";
 import { PluginsUpdatedBanner } from "./PluginsUpdated.tsx";
 import { HintLayer } from "./Hint.tsx";
+import { Home } from "./Home.tsx";
 import { noticesThrough } from "./notices.ts";
 import { SearchDialog } from "./Search.tsx";
 import { hints } from "./hints.ts";
-import { t } from "./i18n/index.ts";
+import { locale, t } from "./i18n/index.ts";
 import { canOpenItemWindows, openMediaWindow, openPluginWindow, useCanOpenItemWindows } from "./item-window.ts";
 import { MediaStudio, type MediaStudioIntent } from "./MediaStudio.tsx";
 import { MediaStudioIcon } from "./MediaStudioIcon.tsx";
@@ -68,7 +70,8 @@ import { forkOriginOf } from "./fork-origin.ts";
 import { requestOfTerminalPane, type TerminalPaneRequest } from "./terminal-pane-request.ts";
 import { stepThroughOwnMessages } from "./own-messages.ts";
 import { adjacentConversation, adjacentWorkspaceConversation, currentWorkspace, nextWaitingConversation, numberedConversation } from "./navigation.ts";
-import { Palette, ShortcutHelp, type PaletteEntry } from "./Palette.tsx";
+import { Palette, ShortcutHelp } from "./Palette.tsx";
+import type { PaletteEntry } from "./palette-sections.ts";
 import { DEFAULT_SIDEBAR_WIDTH, inView, sidebarWidthWithinLimits, swapPanes, toggledInView, type PaneId, type PaneLayout } from "./layout.ts";
 import { useConversationLayouts, useSidebarHidden, useSidebarWidth } from "./paneLayouts.ts";
 import { FirstProfile, ProfilesDialog } from "./Profiles.tsx";
@@ -76,9 +79,9 @@ import { AskToRevert, RevertDialog } from "./Revert.tsx";
 import { ForkDialog } from "./ForkDialog.tsx";
 import { SessionsDialog } from "./Sessions.tsx";
 import { SettingsDialog } from "./Settings.tsx";
-import { findsInCanvasPage, shortcutKeys, type ShortcutCommand } from "./shortcuts.ts";
+import { findsInCanvasPage, useShortcutKeys, type ShortcutCommand } from "./shortcuts.ts";
 import { resetTextSize, stepTextSize } from "./text-size.ts";
-import { Sidebar } from "./Sidebar.tsx";
+import { Sidebar, statusDot } from "./Sidebar.tsx";
 import { LayoutToggles, LayoutToggleState } from "./LayoutToggles.tsx";
 import { Splitter } from "./Splitter.tsx";
 import { initialStateFor, reducer, selectedOpen, type AppAction, type AppState, type OpenConversation } from "./state.ts";
@@ -109,6 +112,7 @@ import { startingAfreshOnDefaultBaseImage } from "./sandbox-starts-afresh.ts";
 import { openWorkspaceInApp, tabsOfRoom, useConversationsStartedFromTabs, useRoomTabsSubscribed, useWorkspacesOpenedFromPlugins, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
 import { landingBefore, landingBelowGroup, type SidebarLanding } from "../shared/workspace-drop.ts";
 import { holdsTooMany, ofSandbox, roomSandbox, setupOf, workspaceSandbox } from "../shared/sandbox.ts";
+import { relativeTimeOf } from "../shared/relative-time.ts";
 import { openWorkspacePlugins, WorkspacePluginsDialog } from "./WorkspacePlugins.tsx";
 import { conversationSandboxOf, openWorkspaceSandbox, SandboxStartBlockedDialog, WorkspaceSandboxDialog } from "./WorkspaceSandbox.tsx";
 import { foldersOfSandbox } from "./SandboxFolders.tsx";
@@ -136,6 +140,7 @@ export function useConnectionStatus() {
 const restartHost = () => connection.send({ type: "host.restart" });
 
 export function HostBanner({ status, state }: { status: ConnectionStatus; state: AppState }) {
+  const shortcuts = useShortcutKeys();
   if (state.hostRestarting) return <div className="banner connection">{t.shell.app.restartingHost}</div>;
   if (status === "out-of-rooms") return null;
   if (status !== "open") return <div className="banner connection">{status === "connecting" ? t.shell.app.connecting : t.shell.app.reconnecting}</div>;
@@ -144,7 +149,13 @@ export function HostBanner({ status, state }: { status: ConnectionStatus; state:
     <div className="banner host-code-changed">
       <span title={t.shell.app.hostCodeChanged}>{t.shell.app.hostCodeChanged}</span>
       <button type="button" data-hint={hints.restartHost} onClick={restartHost}>
-        {t.shell.app.restartHost} <kbd>{shortcutKeys().restartHost}</kbd>
+        {t.shell.app.restartHost}
+        {shortcuts.restartHost && (
+          <>
+            {" "}
+            <kbd>{shortcuts.restartHost}</kbd>
+          </>
+        )}
       </button>
     </div>
   );
@@ -158,6 +169,7 @@ function revokedPluginLine({ title, reason }: RevokedPlugin, wayOut: PluginUpdat
 
 /** In the main window only, unlike HostBanner: one restart stops the plugins for every window. */
 function RevokedPluginsBanner({ state, onOpenPlugins }: { state: AppState; onOpenPlugins: () => void }) {
+  const shortcuts = useShortcutKeys();
   if (state.revokedPlugins.length === 0) return null;
   const wayOutOf = ({ folder }: RevokedPlugin) => state.pluginUpdates.find((update) => update.folder === folder);
   return (
@@ -173,7 +185,13 @@ function RevokedPluginsBanner({ state, onOpenPlugins }: { state: AppState; onOpe
         </button>
       )}
       <button type="button" data-hint={hints.restartHost} onClick={restartHost}>
-        {t.shell.app.restartHost} <kbd>{shortcutKeys().restartHost}</kbd>
+        {t.shell.app.restartHost}
+        {shortcuts.restartHost && (
+          <>
+            {" "}
+            <kbd>{shortcuts.restartHost}</kbd>
+          </>
+        )}
       </button>
     </div>
   );
@@ -187,12 +205,6 @@ function DesktopAppBanner({ state }: { state: AppState }) {
       {t.shell.app.desktopAppOutdatedAfter}
     </div>
   );
-}
-
-/** Most recently active first; the open conversation last, so Enter on an empty query switches away from it. */
-function recentConversations(state: AppState): Conversation[] {
-  const isSelected = (conversation: Conversation) => Number(conversation.id === state.selectedConversationId);
-  return [...state.conversations].sort((a, b) => isSelected(a) - isSelected(b) || b.updatedAt - a.updatedAt);
 }
 
 interface PaneToggle {
@@ -230,12 +242,16 @@ function paletteEntries(
   const words = t.shell.palette;
   const paneWords = t.shell.panes;
   const workspaceName = (workspaceId: string) => state.workspaces.find(({ id }) => id === workspaceId)?.name ?? "";
-  const conversations = recentConversations(state).map(
+  const tasksByCaller = Map.groupBy(state.conversations, ({ startedBy }) => startedBy?.conversationId);
+  const conversations = state.conversations.map(
     (conversation): PaletteEntry => ({
       id: `conversation-${conversation.id}`,
       label: shownTitle(conversation),
       detail: workspaceName(conversation.workspaceId),
+      aside: relativeTimeOf(conversation.updatedAt, locale, "short"),
       kind: "conversation",
+      conversation,
+      dot: statusDot(conversation, tasksByCaller.get(conversation.id)),
       run: () => dispatch({ type: "select", conversationId: conversation.id }),
     }),
   );
@@ -319,7 +335,7 @@ function paletteEntries(
     [...turns].reverse().slice(0, TURNS_IN_PALETTE).map((turn) => ({
       id: `${rewind ? "rewind" : "undo"}-${turn.seq}`,
       label: rewind ? t.revert.rewindBefore(turnTitle(turn.text)) : t.revert.undoTheFilesOf(turnTitle(turn.text)),
-      detail: openConversation && shownTitle(openConversation),
+      aside: openConversation && shownTitle(openConversation),
       kind: "action",
       run: () => openHistory && dispatch({ type: "open-overlay", overlay: { kind: "revert", conversationId: openHistory.conversationId, turn, rewind } }),
     }));
@@ -353,18 +369,18 @@ function paletteEntries(
       ? [
           { id: "rename", label: words.renameConversation, kind: "action", run: startRenamingOpenConversation },
           ...(canFork(openConversation, openHistory)
-            ? [{ id: "fork", label: words.forkConversation, detail: shownTitle(openConversation), kind: "action" as const, run: () => askHowToFork(openConversation, dispatch) }]
+            ? [{ id: "fork", label: words.forkConversation, aside: shownTitle(openConversation), kind: "action" as const, run: () => askHowToFork(openConversation, dispatch) }]
             : []),
           ...(canMarkUnread(openConversation)
-            ? [{ id: "mark-unread", label: t.shell.sidebar.markUnread, detail: shownTitle(openConversation), kind: "action" as const, run: () => markUnread(openConversation.id, dispatch) }]
+            ? [{ id: "mark-unread", label: t.shell.sidebar.markUnread, aside: shownTitle(openConversation), kind: "action" as const, run: () => markUnread(openConversation.id, dispatch) }]
             : []),
           ...(worksForARoom(openConversation)
             ? []
-            : [{ id: "share", label: t.shares.shareConversation, detail: shownTitle(openConversation), kind: "action" as const, run: () => openShareDialog(openConversation.id, dispatch) }]),
+            : [{ id: "share", label: t.shares.shareConversation, aside: shownTitle(openConversation), kind: "action" as const, run: () => openShareDialog(openConversation.id, dispatch) }]),
           {
             id: "remind",
             label: isPending(openConversation.reminder) ? t.reminders.changeReminder : t.reminders.remindMe,
-            detail: shownTitle(openConversation),
+            aside: shownTitle(openConversation),
             kind: "action" as const,
             run: () => openReminderPicker(openConversation.id, dispatch),
           },
@@ -372,7 +388,7 @@ function paletteEntries(
           ...terminalActions,
           ...fullscreenActions,
           ...swapActions,
-          { id: "reset-layout", label: t.settings.layout.resetCommand, detail: shownTitle(openConversation), kind: "action", run: panes.resetLayout },
+          { id: "reset-layout", label: t.settings.layout.resetCommand, aside: shownTitle(openConversation), kind: "action", run: panes.resetLayout },
           ...rewindable,
           ...undoable,
         ]
@@ -416,12 +432,14 @@ function paletteEntries(
         label: t.reminders.paletteEntry(shownTitle(conversation)),
         detail: `${reminderTimeText(conversation.reminder!.at)} · ${workspaceName(conversation.workspaceId)}`,
         kind: "conversation",
+        conversation,
+        reminder: true,
         run: () => dispatch({ type: "select", conversationId: conversation.id }),
       }),
     );
   const nextWaiting = state.conversations.find(({ id }) => id === nextWaitingConversation(state));
   const waitingActions: PaletteEntry[] = nextWaiting
-    ? [{ id: "next-waiting", label: words.nextWaiting, detail: shownTitle(nextWaiting), kind: "action", run: () => dispatch({ type: "select", conversationId: nextWaiting.id }) }]
+    ? [{ id: "next-waiting", label: words.nextWaiting, aside: shownTitle(nextWaiting), kind: "action", run: () => dispatch({ type: "select", conversationId: nextWaiting.id }) }]
     : [];
   return [
     ...conversations,
@@ -581,7 +599,6 @@ export function App() {
   const showSidebarWidth = (share: number) =>
     layoutElement.current?.style.setProperty("--sidebar-width", `${sidebarWidthWithinLimits(share * layoutArea().size)}px`);
   const workspace = currentWorkspace(state);
-  useWorkspaceTabsSubscribed(status, workspace?.id, Object.keys(state.workspaceTabs).length);
   const selectedRoom = state.rooms.find(({ id }) => id === state.selectedRoomId);
   const enabledRoomTabs = selectedRoom ? selectedRoom.plugins.filter((plugin) => plugin in state.roomTabs).length : 0;
   useRoomTabsSubscribed(status, seesOnlyTheirRooms(state) ? undefined : selectedRoom?.id, enabledRoomTabs);
@@ -598,8 +615,8 @@ export function App() {
   useConversationsStartedFromTabs(state.workspaces, dispatch);
   useWorkspacesOpenedFromPlugins(readWorkspaceOpenState, dispatch, () => machines.show(null));
   const apps = useMemo(
-    () => ({ openApps: state.openApps, installedApps: state.installedApps, appDocuments: state.appDocuments, workspaceTabs: state.workspaceTabs, pluginTabs: state.pluginTabs }),
-    [state.openApps, state.installedApps, state.appDocuments, state.workspaceTabs, state.pluginTabs],
+    () => ({ openApps: state.openApps, installedApps: state.installedApps, appDocuments: state.appDocuments, workspaceTabs: state.workspaceTabs, pluginTabs: state.pluginTabs, conversationPluginTabs: state.conversationPluginTabs }),
+    [state.openApps, state.installedApps, state.appDocuments, state.workspaceTabs, state.pluginTabs, state.conversationPluginTabs],
   );
   const sharedPagesNow = JSON.stringify([...readersOfSharedPages(state.rooms, state.roomJoiners)]);
   const sharedPages = useMemo(() => new Map<string, ShareCounts>(JSON.parse(sharedPagesNow)), [sharedPagesNow]);
@@ -635,6 +652,8 @@ export function App() {
   const openSideChat = state.sideChats.find(({ conversationId }) => conversationId === sideChatIdBesideSelected) ?? null;
   const sideChatCanvas = useSideChatCanvas(open, openSideChat, state.openApps, openSideChat !== null && state.shownFiles[openSideChat.conversationId] !== undefined);
   const canvasInFrontId = sideChatCanvas?.inFront ? sideChatIdBesideSelected : state.selectedConversationId;
+  const selectedWorkspaceId = state.conversations.find(({ id }) => id === state.selectedConversationId)?.workspaceId;
+  useWorkspaceTabsSubscribed(status, selectedWorkspaceId, canvasInFrontId, Object.keys(state.workspaceTabs).length);
   const newsOn = ({ canvas, conversationId }: OpenConversation) => latestCanvasNews(canvas, state.openApps, conversationId);
   const roomForTimeline = state.roomTimeline ? state.rooms.find(({ id }) => id === state.roomTimeline!.roomId) : undefined;
   const roomAppsForNews = roomForTimeline ? roomOpenApps(roomForTimeline, state.openApps).map((each) => ({ ...each, conversationId: roomForTimeline.id })) : [];
@@ -1446,10 +1465,7 @@ export function App() {
               <div className="empty-state-bar" data-pane-bar>
                 <LayoutToggles />
               </div>
-              <div className="empty-state">
-                <h2>{t.shell.app.noConversation}</h2>
-                <p>{t.shell.app.noConversationHint}</p>
-              </div>
+              <Home state={state} dispatch={dispatch} />
             </>
           ))}
       </LayoutToggleState.Provider>
@@ -1500,7 +1516,7 @@ export function App() {
           keptOutOfSight={canvasPoppedOut ? {} : { canvas: keptCanvases }}
           onPopOut={canPopOutCanvas ? { canvas: popOutCanvas } : undefined}
           content={{
-            conversation: conversationPane,
+            conversation: <ComputerIsOn.Provider value={isComputerOn(state.computerStatus)}>{conversationPane}</ComputerIsOn.Provider>,
             canvas: showCanvas || showRoomCanvas ? keptCanvases : null,
             terminals: showTerminals ? (
               <TerminalPane
@@ -1595,10 +1611,16 @@ export function App() {
             },
             showMachine,
           )}
+          openConversationId={state.selectedConversationId}
           onClose={closeOverlay}
         />
       )}
-      {overlay?.kind === "help" && <ShortcutHelp onClose={closeOverlay} />}
+      {overlay?.kind === "help" && (
+        <ShortcutHelp
+          onClose={closeOverlay}
+          onCustomize={() => dispatch({ type: "open-overlay", overlay: { kind: "settings", page: "shortcuts" } })}
+        />
+      )}
       {overlay?.kind === "reminder" && reminderConversation && (
         <ReminderPicker
           key={overlay.conversationId}
@@ -1689,6 +1711,7 @@ export function App() {
           ownerId={state.ownerId}
           voiceSettings={state.voiceSettings}
           voiceEngine={state.voiceEngine}
+          computerStatus={state.computerStatus}
           mediaGenSettings={state.mediaGenSettings}
           mediaModels={state.mediaModels}
           profiles={state.profiles}

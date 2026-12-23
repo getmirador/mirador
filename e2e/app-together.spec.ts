@@ -1,6 +1,6 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { addWorkspace, callCanvasTool, createProfile, sendMessage, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
@@ -20,6 +20,16 @@ test.afterAll(async () => {
 
 const viewFrame = (page: Page) => page.locator(".canvas-panel:visible .canvas-frame.app iframe");
 const view = (page: Page) => viewFrame(page).contentFrame();
+
+const leftOf = (element: Locator) => element.evaluate((shown) => shown.getBoundingClientRect().left);
+
+/** Where an element's words end, which its box may go beyond. */
+const rightOfText = (element: Locator) =>
+  element.evaluate((shown) => {
+    const words = document.createRange();
+    words.selectNodeContents(shown);
+    return words.getBoundingClientRect().right;
+  });
 
 /** Brings the app's tab forward where a page that has just loaded shows another. */
 async function showApp(page: Page) {
@@ -119,7 +129,7 @@ test("the agent reads what the user has selected in the app from app_state, and 
   await expect.poll(() => callCanvasTool(host, conversation, "app_state", {}), { message: "a page loaded again has nothing selected" }).not.toContain("The user has selected");
 });
 
-test("the view highlights what the agent's latest change touched, and the app's tab says for a while what the agent did", async ({ page }) => {
+test("the view highlights what the agent's latest change touched, and the app's tab says for a while what the agent did, without moving the view", async ({ page }) => {
   const conversation = await startConversation(page);
   const agentChange = page.locator(".app-view:visible .app-agent-change");
   await callCanvasTool(host, conversation, "app_open", { app: "counter", file: "watched.json" });
@@ -130,16 +140,20 @@ test("the view highlights what the agent's latest change touched, and the app's 
   await callCanvasTool(host, conversation, "apply", { op: { op: "add", by: 4 } });
   await expect(agentChange).toHaveText("Agent: Added 4; the count is 4.");
   await expect(view(page).locator("#count")).toHaveAttribute("data-agent-changed", "");
+  const viewWithTheNote = await viewFrame(page).boundingBox();
   await callCanvasTool(host, conversation, "apply", { op: { op: "add", by: 2 } });
   await expect(agentChange).toHaveText("Agent: Added 2; the count is 6.");
+  expect(await leftOf(agentChange), "the note leaves the history's title in sight").toBeGreaterThan(await rightOfText(page.locator(".app-view:visible .app-history > summary")));
 
   await view(page).getByRole("button", { name: "Add one" }).click();
   await expect(view(page).locator("#count")).toHaveText("7");
   await expect(agentChange, "the user's own change ends the note").toHaveCount(0);
+  expect(await viewFrame(page).boundingBox(), "the view keeps its place and size as the note goes").toEqual(viewWithTheNote);
   await expect(view(page).locator("#count")).not.toHaveAttribute("data-agent-changed");
 
   await callCanvasTool(host, conversation, "apply", { op: { op: "add", by: 1 } });
   await expect(agentChange).toHaveText("Agent: Added 1; the count is 8.");
+  expect(await viewFrame(page).boundingBox(), "and as another comes").toEqual(viewWithTheNote);
   await expect(agentChange, "the note goes by itself").toHaveCount(0, { timeout: 15_000 });
   await expect(view(page).locator("#count"), "the highlight is the view's to keep").toHaveAttribute("data-agent-changed", "");
 
@@ -147,6 +161,26 @@ test("the view highlights what the agent's latest change touched, and the app's 
   await showApp(page);
   await expect(view(page).locator("#count")).toHaveText("8");
   await expect(agentChange, "a change made before the page loaded is not news").toHaveCount(0);
+});
+
+test("in fullscreen, the note of what the view sent brings the chat back, whole in a narrow pane with large text and the agent's note beside it", async ({ page }) => {
+  const conversation = await startConversation(page);
+  await callCanvasTool(host, conversation, "app_open", { app: "counter", file: "fullscreen.json" });
+  const canvasPane = page.locator('.pane[data-pane="canvas"]:visible');
+  await canvasPane.getByRole("button", { name: /^Fullscreen/ }).click();
+  await expect(canvasPane).toHaveClass(/fullscreen/);
+  await page.setViewportSize({ width: 640, height: 700 });
+  await page.evaluate(() => document.documentElement.style.setProperty("--font-scale", "2"));
+  await untilFramePainted(page, viewFrame(page));
+
+  await view(page).getByRole("button", { name: "Ask about the count" }).click();
+  await callCanvasTool(host, conversation, "apply", { op: { op: "add", by: 4 } });
+  const notes = page.locator(".app-view:visible .app-notes");
+  await expect(notes.getByRole("status")).toHaveCount(2);
+  const showChat = notes.getByRole("button", { name: "Show the chat" });
+  await expect(showChat).toBeInViewport({ ratio: 1 });
+  await showChat.click();
+  await expect(canvasPane).not.toHaveClass(/fullscreen/);
 });
 
 test("the app's history lists who changed what, an agent's turn as one line, and undoes and redoes the latest", async ({ page }) => {

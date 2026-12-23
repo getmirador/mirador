@@ -1,7 +1,7 @@
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { primaryModifier, signIn } from "./helpers.ts";
+import { primaryModifier, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -36,16 +36,19 @@ test.afterAll(async () => {
   await host.cleanUp();
 });
 
-const toolFrame = (page: Page) => page.frameLocator(".plugin-tool-pane:visible .canvas-frame.plugin iframe");
+const toolIframe = (page: Page) => page.locator(".plugin-tool-pane:visible .canvas-frame.plugin iframe");
+const toolFrame = (page: Page) => toolIframe(page).contentFrame();
 const toolsSection = (page: Page) => page.locator("section.tools");
+const pluginTools = (page: Page) => toolsSection(page).locator("li.tool-row[data-tool-plugin]");
+const mediaStudio = (page: Page) => toolsSection(page).locator("li.tool-row", { hasText: "Media Studio" });
 
 test("Tools section is collapsible, customizable, and opens global plugins inline without any workspace", async ({ page }) => {
   await signIn(page, host);
 
   await test.step("shows installed global plugins in the sidebar with no workspace open, and opens one inline in the main pane", async () => {
     await expect(toolsSection(page)).toBeVisible();
-    await expect(toolsSection(page).locator("li.tool-row")).toHaveCount(2);
-    await expect(toolsSection(page).locator("li.tool-row .tool-row-title")).toHaveText(["Board", "Scratchpad"]);
+    await expect(pluginTools(page)).toHaveCount(2);
+    await expect(pluginTools(page).locator(".tool-row-title")).toHaveText(["Board", "Scratchpad"]);
 
     await toolsSection(page).locator('li.tool-row[data-tool-plugin="board"]').click();
     await expect(page).toHaveURL(/#\/t\/board$/);
@@ -53,6 +56,7 @@ test("Tools section is collapsible, customizable, and opens global plugins inlin
     await expect(toolFrame(page).locator("#place")).toHaveText("Drawn in the window");
 
     // Actions work inline just like in a pop-out window.
+    await untilFramePainted(page, toolIframe(page));
     await toolFrame(page).getByRole("button", { name: "Forget" }).click();
     await expect(toolFrame(page).locator("#reply")).toHaveText("Forgot");
 
@@ -71,6 +75,7 @@ test("Tools section is collapsible, customizable, and opens global plugins inlin
   });
 
   await test.step("switching to another tool and back finds the tool's page as it was, not loaded again", async () => {
+    await untilFramePainted(page, toolIframe(page));
     await toolFrame(page).getByRole("button", { name: "Forget" }).click();
     await expect(toolFrame(page).locator("#reply")).toHaveText("Forgot");
 
@@ -94,22 +99,23 @@ test("Tools section is collapsible, customizable, and opens global plugins inlin
     await page.mouse.move(firstBox.x + firstBox.width / 2, firstBox.y + 2, { steps: 8 });
     await page.mouse.up();
 
-    await expect(toolsSection(page).locator("li.tool-row .tool-row-title")).toHaveText(["Scratchpad", "Board"]);
+    await expect(pluginTools(page).locator(".tool-row-title")).toHaveText(["Scratchpad", "Board"]);
     await page.reload();
-    await expect(toolsSection(page).locator("li.tool-row .tool-row-title")).toHaveText(["Scratchpad", "Board"]);
+    await expect(pluginTools(page).locator(".tool-row-title")).toHaveText(["Scratchpad", "Board"]);
   });
 
-  await test.step("removing tools hides them, closes the open tool pane, hides the Tools section when empty, and restores via Ctrl+K and Plugins…", async () => {
+  await test.step("removing tools hides them, closes the open tool pane, leaves Media Studio, and restores via Ctrl+K and Plugins…", async () => {
     const scratchRow = toolsSection(page).locator('li.tool-row[data-tool-plugin="scratch"]');
     await scratchRow.hover();
     await scratchRow.getByRole("button", { name: "Remove Scratchpad from Tools" }).click();
-    await expect(toolsSection(page).locator("li.tool-row .tool-row-title")).toHaveText(["Board"]);
+    await expect(pluginTools(page).locator(".tool-row-title")).toHaveText(["Board"]);
 
-    // Removing the last visible tool (which is currently open) closes its pane and hides the Tools section completely.
+    // Removing the last plugin (which is currently open) closes its pane; Media Studio stays.
     const boardRow = toolsSection(page).locator('li.tool-row[data-tool-plugin="board"]');
     await boardRow.hover();
     await boardRow.getByRole("button", { name: "Remove Board from Tools" }).click();
-    await expect(toolsSection(page)).toHaveCount(0);
+    await expect(pluginTools(page)).toHaveCount(0);
+    await expect(mediaStudio(page)).toBeVisible();
     await expect(page.locator(".plugin-tool-pane")).toHaveCount(0);
 
     // Restore via Plugins… dialog ("Show in Tools sidebar").
@@ -117,7 +123,7 @@ test("Tools section is collapsible, customizable, and opens global plugins inlin
     await page.getByRole("dialog", { name: "Plugins" }).getByText("Board").click();
     await page.getByLabel("Show in Tools sidebar").check();
     await page.getByRole("dialog", { name: "Plugins" }).getByRole("button", { name: "Close" }).click();
-    await expect(toolsSection(page).locator("li.tool-row .tool-row-title")).toHaveText(["Board"]);
+    await expect(pluginTools(page).locator(".tool-row-title")).toHaveText(["Board"]);
 
     // Opening Board and hiding it from Plugins… closes its open inline pane too.
     await toolsSection(page).locator('li.tool-row[data-tool-plugin="board"]').click();
@@ -127,14 +133,15 @@ test("Tools section is collapsible, customizable, and opens global plugins inlin
     await page.getByLabel("Show in Tools sidebar").uncheck();
     await page.getByRole("dialog", { name: "Plugins" }).getByRole("button", { name: "Close" }).click();
     await expect(page.locator(".plugin-tool-pane")).toHaveCount(0);
-    await expect(toolsSection(page)).toHaveCount(0);
+    await expect(pluginTools(page)).toHaveCount(0);
+    await expect(mediaStudio(page)).toBeVisible();
 
     // Restore all hidden tools via Ctrl+K ("Show hidden tools").
     await page.keyboard.press(`${await primaryModifier(page)}+KeyK`);
     const palette = page.getByLabel("Search conversations and actions");
     await palette.fill("Show hidden tools");
     await palette.press("Enter");
-    await expect(toolsSection(page).locator("li.tool-row .tool-row-title")).toHaveText(["Scratchpad", "Board"]);
+    await expect(pluginTools(page).locator(".tool-row-title")).toHaveText(["Scratchpad", "Board"]);
   });
 
   await test.step("folding and unfolding Tools and Rooms sections persists across reload", async () => {
@@ -152,7 +159,7 @@ test("Tools section is collapsible, customizable, and opens global plugins inlin
     await expect(roomsSection).toHaveClass(/folded/);
 
     await toolsSection(page).getByRole("button", { name: "Unfold Tools" }).click();
-    await expect(toolsSection(page).locator("li.tool-row")).toHaveCount(2);
+    await expect(pluginTools(page)).toHaveCount(2);
     await roomsSection.getByRole("button", { name: "Unfold Rooms" }).click();
     await expect(roomsSection).not.toHaveClass(/folded/);
     await expect(roomsSection.locator("ul")).toHaveCount(1);

@@ -77,7 +77,9 @@ test("conversations, workspaces, the canvas and the dialogs are all reachable fr
 
   await page.keyboard.press(`${primary}+KeyK`);
   await palette.fill("second-project");
-  await expect(page.getByRole("dialog", { name: "Palette" }).getByRole("option").first()).toHaveText(/New conversation\s*second-project/);
+  const conversationThere = page.getByRole("dialog", { name: "Palette" }).getByRole("option").filter({ hasText: /New conversation\s*second-project/ });
+  await conversationThere.hover();
+  await expect(conversationThere).toHaveAttribute("aria-selected", "true");
   await palette.press("Enter");
   await expectSelected(page, inSecondProject);
 
@@ -112,6 +114,12 @@ test("conversations, workspaces, the canvas and the dialogs are all reachable fr
   await page.keyboard.press("?");
   const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(help).toBeVisible();
+  await expect(help.getByRole("region")).toHaveCount(5);
+  await help.getByLabel("Filter shortcuts").fill("side chat");
+  await expect(help.getByRole("row")).toHaveCount(1);
+  await expect(help.getByRole("region", { name: "In a conversation" }).getByRole("row")).toContainText("Ask about the open conversation in a side chat");
+  await help.getByLabel("Filter shortcuts").fill("no such thing");
+  await expect(help.getByText("No shortcut matches “no such thing”.")).toBeVisible();
   await page.keyboard.press("Alt+ArrowDown");
   await page.keyboard.press("Escape");
   await expect(help).toHaveCount(0);
@@ -190,4 +198,35 @@ test("holding a shortcut that creates makes one conversation, while holding one 
   await page.keyboard.up("ArrowDown");
   await page.keyboard.up("Alt");
   await expect(conversations.nth(2)).toHaveClass(/selected/);
+});
+
+test("Ctrl/Cmd+\\ toggles the canvas on an ISO keyboard where \\ is IntlBackslash, including from a focused canvas page", async ({ page }) => {
+  await signIn(page, host);
+  const primary = await primaryModifier(page);
+  const modifiers = primary === "Meta" ? 4 : 2;
+  const cdp = await page.context().newCDPSession(page);
+  const pressIsoKey = async (key: string) => {
+    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", modifiers, code: "IntlBackslash", key });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", modifiers, code: "IntlBackslash", key });
+  };
+
+  await page.locator(".workspace").nth(1).locator("li").first().click();
+  const canvasPage = page.locator(".canvas-panel:visible .canvas-frame.show iframe");
+  await expect(canvasPage).toBeVisible();
+  await expect(page.frameLocator(".canvas-panel:visible .canvas-frame.show iframe").getByText("canvas page")).toBeVisible();
+
+  await pressIsoKey("í");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator(".canvas-panel:visible")).toHaveCount(1);
+
+  await pressIsoKey("\\");
+  await expect(page.locator(".canvas-panel:visible")).toHaveCount(0);
+
+  await pressIsoKey("\\");
+  await expect(canvasPage).toBeVisible();
+
+  await page.keyboard.press(`${primary}+Shift+ArrowRight`);
+  await expect.poll(() => focusedTag(page)).toBe("IFRAME");
+  await pressIsoKey("\\");
+  await expect(page.locator(".canvas-panel:visible")).toHaveCount(0);
 });

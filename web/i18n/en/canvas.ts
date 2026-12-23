@@ -58,6 +58,8 @@ export const canvas = {
     questionsWaiting: (count: number) => plural(count, "1 question waiting", `${count} questions waiting`),
     more: "More",
     moreMenu: "More of the canvas bar",
+    otherTabs: (count: number) => plural(count, "1 other tab", `${count} other tabs`),
+    otherTabsMenu: "Other tabs",
     hide: "Hide",
     dock: "Move back",
     moveToWindow: "Move canvas to its own window",

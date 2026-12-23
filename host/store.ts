@@ -308,6 +308,9 @@ const schema = `
     id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL, data TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS media_generations_by_created_at ON media_generations (created_at DESC);
   CREATE INDEX IF NOT EXISTS media_generations_by_state ON media_generations (state);
+  CREATE TABLE IF NOT EXISTS computer_apps (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, app TEXT NOT NULL, allowed_at INTEGER NOT NULL,
+    PRIMARY KEY (conversation_id, app));
 `;
 
 /** A conversation's terminal tab as the host left it, with what each of its terminals showed by then. */
@@ -507,7 +510,10 @@ const addedColumns = [
   { table: "room_messages", column: "edited_at", definition: "INTEGER" },
   { table: "conversations", column: "plugin_fold", definition: "TEXT" },
   { table: "conversations", column: "owned_by_plugin", definition: "TEXT" },
+  { table: "conversations", column: "held_turn_end", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "rooms", column: "started_from_in_room", definition: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "machines", column: "position", definition: "INTEGER" },
+  { table: "conversations", column: "computer_yolo", definition: "INTEGER NOT NULL DEFAULT 0" },
 ];
 
 /** An external session being continued or forked until `loadSession` finishes replaying it into the conversation. */
@@ -603,6 +609,7 @@ type ConversationRow = {
   acp_session_id: string | null;
   ask_mode: AskMode;
   bypass_permissions: number;
+  computer_yolo: number;
   config_options: string;
   queued_messages: string;
   context_usage: string | null;
@@ -633,7 +640,7 @@ type ConversationRow = {
 
 /** Columns read by `toConversation`, leaving out `agent_commands` and other internal blobs that would bloat reads and sorts. */
 const CONVERSATION_COLUMNS =
-  "id, workspace_id, harness, profile_id, title, title_set_by_user, acp_session_id, ask_mode, bypass_permissions, config_options, queued_messages, context_usage, position, started_by, started_by_plugin, delegated_reply, delegation_dismissed, side_chat_of, side_chat_may_change_files, side_chat_access, fork_of, room_id, brought_into_room, works_in_rooms_workspace, in_sandbox, plugin_settings, reminder, favourite, last_message_at, last_reply_at, worktree, plugin_fold, owned_by_plugin, created_at, updated_at";
+  "id, workspace_id, harness, profile_id, title, title_set_by_user, acp_session_id, ask_mode, bypass_permissions, computer_yolo, config_options, queued_messages, context_usage, position, started_by, started_by_plugin, delegated_reply, delegation_dismissed, side_chat_of, side_chat_may_change_files, side_chat_access, fork_of, room_id, brought_into_room, works_in_rooms_workspace, in_sandbox, plugin_settings, reminder, favourite, last_message_at, last_reply_at, worktree, plugin_fold, owned_by_plugin, created_at, updated_at";
 
 const ownerOfRow = (kind: string, id: string): SandboxOwner[] => (kind === "room" ? [roomSandbox(id)] : kind === "workspace" ? [workspaceSandbox(id)] : []);
 
@@ -769,6 +776,7 @@ const toConversation = (row: ConversationRow): Conversation => ({
   acpSessionId: row.acp_session_id,
   askMode: row.ask_mode,
   bypassPermissions: row.bypass_permissions === 1,
+  ...(row.computer_yolo === 1 && { computerYolo: true as const }),
   status: "idle",
   statusDetail: null,
   openInTerminal: null,
@@ -1944,6 +1952,15 @@ export class Store {
     this.db.query("UPDATE conversations SET delegated_reply = ? WHERE id = ?").run(JSON.stringify(reply), conversationId);
   }
 
+  /** The plugins that started unfinished conversations from `callerId`, each once. */
+  unfinishedDelegatedPlugins(callerId: string): string[] {
+    return (
+      this.db
+        .query("SELECT DISTINCT started_by_plugin FROM conversations WHERE started_by = ? AND delegated_reply IS NULL AND started_by_plugin IS NOT NULL")
+        .all(callerId) as { started_by_plugin: string }[]
+    ).map(({ started_by_plugin }) => started_by_plugin);
+  }
+
   dismissDelegation(conversationId: string): boolean {
     return this.db.query("UPDATE conversations SET delegation_dismissed = 1 WHERE id = ? AND started_by IS NOT NULL").run(conversationId).changes > 0;
   }
@@ -2006,6 +2023,21 @@ export class Store {
     this.db.query("UPDATE conversations SET favourite = ? WHERE id = ?").run(favourite ? 1 : 0, conversationId);
   }
 
+  /** Its own column, for the same reason as the reminder's, and so that no new conversation is ever inserted with another's. */
+  setComputerYolo(conversationId: string, computerYolo: boolean) {
+    this.db.query("UPDATE conversations SET computer_yolo = ? WHERE id = ?").run(computerYolo ? 1 : 0, conversationId);
+  }
+
+  /** `app` is whatever the computer tools call an app; the store does not read it. */
+  allowComputerApp(conversationId: string, app: string) {
+    this.db.query("INSERT OR IGNORE INTO computer_apps (conversation_id, app, allowed_at) VALUES (?, ?, ?)").run(conversationId, app, Date.now());
+  }
+
+  computerAppsAllowed(conversationId: string): string[] {
+    const rows = this.db.query("SELECT app FROM computer_apps WHERE conversation_id = ? ORDER BY allowed_at, app").all(conversationId) as { app: string }[];
+    return rows.map(({ app }) => app);
+  }
+
   /** What a conversation's session was started under: its room's setup, as `roomSetupFingerprint` puts it, or its workspace's sandbox; null for neither. */
   setupOfSession(conversationId: string): string | null {
     return (this.db.query("SELECT room_setup FROM conversations WHERE id = ?").get(conversationId) as { room_setup: string | null } | null)?.room_setup ?? null;
@@ -2044,6 +2076,14 @@ export class Store {
     return (this.db.query("SELECT id, unseen_turn_end FROM conversations WHERE unseen_turn_end IS NOT NULL").all() as { id: string; unseen_turn_end: UnseenTurnEnd }[]).map(
       ({ id, unseen_turn_end }) => [id, unseen_turn_end],
     );
+  }
+
+  setHeldTurnEnd(conversationId: string, held: boolean) {
+    this.db.query("UPDATE conversations SET held_turn_end = ? WHERE id = ?").run(held ? 1 : 0, conversationId);
+  }
+
+  listHeldTurnEnds(): string[] {
+    return (this.db.query("SELECT id FROM conversations WHERE held_turn_end = 1").all() as { id: string }[]).map(({ id }) => id);
   }
 
   /** The agent's latest report of its context window, kept so the meter is not empty when the host comes back. */
@@ -3373,6 +3413,15 @@ export class Store {
     this.setSetting("browser_links_connect", connect);
   }
 
+  /** Whether agents may control this computer, once the driver for it is here. */
+  computerControlOn(): boolean {
+    return this.setting("computer_control") === "on";
+  }
+
+  setComputerControlOn(on: boolean) {
+    this.setSetting("computer_control", on ? "on" : null);
+  }
+
   keepAwake(): KeepAwake {
     const value = (this.db.query("SELECT value FROM settings WHERE key = 'keep_awake'").get() as { value: string } | null)?.value;
     return isKeepAwake(value) ? value : "never";
@@ -3721,7 +3770,11 @@ export class Store {
   }
 
   listMachines(): Machine[] {
-    return this.db.query(`${MACHINE_COLUMNS} ORDER BY name COLLATE NOCASE`).all().map(toMachine);
+    return this.db.query(`${MACHINE_COLUMNS} ORDER BY position, name COLLATE NOCASE`).all().map(toMachine);
+  }
+
+  setMachineOrder(machineIds: string[]) {
+    this.setPositions("machines", machineIds);
   }
 
   findMachine(id: string): Machine | undefined {
@@ -3734,8 +3787,11 @@ export class Store {
     return row ? toMachine(row) : undefined;
   }
 
+  /** Adds the machine last once the machines were put in an order; until then none has a position, and they are listed by name. */
   insertMachine({ id, name, origin, createdAt }: Pick<Machine, "id" | "name" | "origin" | "createdAt">) {
-    this.db.query("INSERT INTO machines (id, name, origin, created_at) VALUES (?, ?, ?, ?)").run(id, name, origin, createdAt);
+    this.db
+      .query("INSERT INTO machines (id, name, origin, created_at, position) VALUES (?, ?, ?, ?, (SELECT MAX(position) + 1 FROM machines))")
+      .run(id, name, origin, createdAt);
   }
 
   /** Where the machine is in its own tunnel, from the invite this host was given and then from the machine's own answer; its key names the machine for good. */
@@ -4875,7 +4931,7 @@ export class Store {
       .filter((item) => item.status === status);
   }
 
-  private setPositions(table: "workspaces" | "workspace_groups" | "conversations", ids: string[]) {
+  private setPositions(table: "workspaces" | "workspace_groups" | "conversations" | "machines", ids: string[]) {
     const setPosition = this.db.query(`UPDATE ${table} SET position = ? WHERE id = ?`);
     this.db.transaction(() => ids.forEach((id, position) => setPosition.run(position, id)))();
   }

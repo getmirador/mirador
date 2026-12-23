@@ -1,4 +1,5 @@
 import type { EditorSetting, EditorState, MachineEditorSetting } from "./editors.ts";
+import type { FileShortcuts } from "./shortcuts.ts";
 import type { KnownTerminalShellId, TerminalShellSetting, TerminalShellState } from "./terminal-shells.ts";
 import type { Reminder } from "./reminders.ts";
 import type { AgentProgram, RunningAgentUpdate, UpdatableHarness } from "./agent-updates.ts";
@@ -108,6 +109,7 @@ import type { ShownFile } from "./shown-file.ts";
 import type { SubagentUsage } from "./subagent-usage.ts";
 import type { VoiceSettings } from "./voice.ts";
 import type { VoiceEngineStatus } from "./voice-engine.ts";
+import type { ComputerSetupRequest, ComputerStatus } from "./computer-setup.ts";
 import type { MediaGenerateInput, MediaGeneration, MediaGenSettings, MediaKind, MediaModelsSnapshot } from "./media-gen.ts";
 import type { WorkspaceIcon } from "./workspace-icon.ts";
 
@@ -264,9 +266,9 @@ export type ClientMessage =
   /** What new side chats may do, in every workspace that doesn't say otherwise. */
   | { type: "settings.set-side-chat-access"; sideChatAccess: SideChatAccess }
   /** The settings as a file's text; answered with "settings.exported". */
-  | { type: "settings.export"; requestId: string; includeSecrets: boolean }
+  | { type: "settings.export"; requestId: string; includeSecrets: boolean; shortcuts?: FileShortcuts }
   /** Writes the exported settings to a file on this computer; answered with "settings.export-saved". */
-  | { type: "settings.save-export"; requestId: string; includeSecrets: boolean; path: string; replace: boolean }
+  | { type: "settings.save-export"; requestId: string; includeSecrets: boolean; path: string; replace: boolean; shortcuts?: FileShortcuts }
   /** What importing a settings file's text would do; answered with "settings.import-planned". */
   | { type: "settings.plan-import"; requestId: string; text: string }
   /** Brings in the plan's chosen items, by id; answered with "settings.imported". */
@@ -310,7 +312,8 @@ export type ClientMessage =
   /** Without a launch, the conversation starts on the workspace's default as the host has it when the message arrives. */
   /** With a prompt, the new conversation's agent starts on it at once. */
   /** Without `startsIn`, where the workspace starts its conversations. */
-  | { type: "conversation.create"; workspaceId: string; launch?: Launch; prompt?: string; startsIn?: ConversationPlace }
+  /** With a request id, the host answers `conversation.created`, as it does for the other two that make a new conversation. */
+  | { type: "conversation.create"; workspaceId: string; launch?: Launch; prompt?: string; startsIn?: ConversationPlace; requestId?: string }
   /** Puts the conversation just before another of its workspace in the sidebar, or last. */
   | { type: "conversation.move"; conversationId: string; beforeConversationId: string | null }
   /** Without a launch, lists sessions from every profile's distinct session store, newest first. */
@@ -332,13 +335,14 @@ export type ClientMessage =
       launch: Launch;
       session: Pick<ExternalSession, "sessionId" | "title" | "inWorktree">;
       mode: AdoptMode;
+      requestId?: string;
     }
   /**
    * A new conversation with a copy of this one's agent session, which goes on as it was: whole, or through the turn
    * begun with the message at `throughTurnSeq`; named `title` where the user named it, and with `summary`, starting
    * from the agent's summary of it.
    */
-  | ({ type: "conversation.fork"; conversationId: string; throughTurnSeq?: number } & ForkChoices)
+  | ({ type: "conversation.fork"; conversationId: string; throughTurnSeq?: number; requestId?: string } & ForkChoices)
   /** Whether the conversation can be forked yet, for a page that does not hold its history. */
   | { type: "conversation.check-fork"; requestId: string; conversationId: string }
   /** A side chat about the conversation, read-only where its agent allows, asking `text` at once; the host answers `conversation.side-chat.started`. */
@@ -416,7 +420,11 @@ export type ClientMessage =
   | { type: "conversation.set-ask-mode"; conversationId: string; askMode: AskMode }
   /** Null follows the profile again. */
   | { type: "conversation.set-plugin-setting"; conversationId: string; plugin: string; setting: string; value: string | null }
+  /** Makes the conversation's own choices for the plugin its profile's, then has the conversation follow the profile for them. */
+  | { type: "conversation.save-plugin-settings-to-profile"; conversationId: string; plugin: string }
   | { type: "conversation.set-bypass-permissions"; conversationId: string; bypassPermissions: boolean }
+  /** The computer's own YOLO, which YOLO does not switch: see `computerYoloCovers`. */
+  | { type: "conversation.set-computer-yolo"; conversationId: string; computerYolo: boolean }
   /** Whether a workspace's conversation runs its agent, and its side chats', in the workspace's sandbox or on this computer; it starts afresh. */
   | { type: "conversation.set-sandboxed"; conversationId: string; sandboxed: boolean; allowsSharedKernel?: boolean }
   | { type: "conversation.set-config"; conversationId: string; configId: string; value: string | boolean }
@@ -460,9 +468,9 @@ export type ClientMessage =
   /** What the user did in a plugin's own window, for its host code; answered with "plugin-window.acted". */
   | { type: "plugin-window.action"; requestId: string; plugin: string; action: unknown }
   /** A workspace's tabs of the plugins came into view: each gets its state now, and again whenever its plugin changes it. */
-  | { type: "plugin-tab.subscribe"; workspaceId: string }
+  | { type: "plugin-tab.subscribe"; workspaceId: string; conversationId?: string }
   /** What the user did in a plugin's workspace tab, for its host code; answered with "plugin-tab.acted". */
-  | { type: "plugin-tab.action"; requestId: string; plugin: string; workspaceId: string; action: unknown }
+  | { type: "plugin-tab.action"; requestId: string; plugin: string; workspaceId: string; conversationId?: string; action: unknown }
   /** A room's tabs of the plugins came into view: each enabled plugin with a room tab gets its state now and on change. */
   | { type: "room-tab.subscribe"; roomId: string }
   /** What the owner or an approver did in a plugin's room tab, for its host code; answered with "room-tab.acted". */
@@ -583,6 +591,8 @@ export type ClientMessage =
   | { type: "voice.engine.remove" }
   /** Refused for a model the voice settings use. */
   | { type: "voice.engine.remove-model"; model: string }
+  /** Only from Mirador's own pages. */
+  | ComputerSetupRequest
   /** Only Mirador's own pages may send it, as only they get the endpoints' API keys to send back. */
   | { type: "media.settings.save"; requestId: string; settings: MediaGenSettings }
   /** With `settings`, tests unsaved Settings dialog values; otherwise discovers from saved settings. */
@@ -596,6 +606,8 @@ export type ClientMessage =
   /** address is what the user typed or pasted: a name on the network, an address, or an invite link; name may be empty. */
   | { type: "machine.add"; requestId: string; name: string; address: string }
   | { type: "machine.rename"; machineId: string; name: string }
+  /** Moves a machine to just before another in the order machines are listed in; null puts it last. */
+  | { type: "machine.move"; machineId: string; beforeMachineId: string | null }
   | { type: "machine.remove"; machineId: string }
   | { type: "machine.set-color"; machineId: string; color: Pastel | null }
   /** How this computer opens files of this machine in an editor here (over SSH or with a custom command); null clears it. */
@@ -953,6 +965,8 @@ export type ServerMessage =
   | { type: "voice.settings"; settings: VoiceSettings }
   /** Sent after the snapshot, on every change and, while setting up, on its progress. */
   | { type: "voice.engine"; engine: VoiceEngineStatus }
+  /** How far this computer is set up for agents to control it: sent after the snapshot, on every change and, while downloading, on its progress. */
+  | { type: "computer.status"; status: ComputerStatus }
   | { type: "media.settings"; settings: MediaGenSettings; models: MediaModelsSnapshot | null; requestId?: string }
   | { type: "media.models"; models: MediaModelsSnapshot; requestId?: string }
   | { type: "media.audio.voices"; requestId: string; model: string; voices: string[]; error?: string }
@@ -1124,6 +1138,8 @@ export type ServerMessage =
   | { type: "sessions.failed"; requestId: string; message: string; problem?: HostProblem }
   | { type: "slash-commands.listed"; requestId: string; commands: SlashCommand[] }
   | { type: "conversation.fork-checked"; requestId: string; forkable: boolean }
+  /** The new conversation the page asked for, to tell it from one started elsewhere at the same moment. */
+  | { type: "conversation.created"; requestId: string; conversationId: string }
   | { type: "conversation.side-chat.started"; requestId: string; sideChatId: string }
   | { type: "conversation.side-chat.failed"; requestId: string; message: string; problem?: HostProblem }
   | { type: "prompt-history.listed"; requestId: string; prompts: string[]; ownEarlier?: PromptHistoryEntry[] }
@@ -1228,8 +1244,9 @@ export type ServerMessage =
   /**
    * A plugin's tab in a workspace: whether the workspace gets it, and its state, or why there is none. `seq` grows with
    * each time the host asks for a state, across restarts too, so a page keeps the newest asked for, whichever answers last.
+   * `conversationId` names the conversation whose state it is, for a tab that has one for each.
    */
-  | { type: "plugin-tab.state"; plugin: string; workspaceId: string; seq: number; shown: boolean; state: unknown; problem: string | null }
+  | { type: "plugin-tab.state"; plugin: string; workspaceId: string; conversationId?: string; seq: number; shown: boolean; state: unknown; problem: string | null }
   | { type: "plugin-tab.acted"; requestId: string; reply: unknown; problem: string | null }
   /** A plugin's tab in a room: whether the room gets it, and its state, or why there is none. */
   | { type: "room-tab.state"; plugin: string; roomId: string; seq: number; shown: boolean; state: unknown; problem: string | null }

@@ -4,6 +4,16 @@ import type { TimelineBlock } from "./timeline.ts";
 const startsTurn = (block: TimelineBlock) =>
   block.kind === "user" || block.kind === "command" || ((block.kind === "agent" || block.kind === "thought" || block.kind === "info") && block.startsTurn === true);
 
+/** Each turn's blocks, earliest first; the blocks before the first turn belong to none. */
+export function turnsIn(timeline: TimelineBlock[]): TimelineBlock[][] {
+  const turns: TimelineBlock[][] = [];
+  for (const block of timeline) {
+    if (startsTurn(block)) turns.push([block]);
+    else turns.at(-1)?.push(block);
+  }
+  return turns;
+}
+
 /** When each turn began, earliest first. */
 export const turnStarts = (timeline: TimelineBlock[]) => timeline.filter(startsTurn).map(({ at }) => at);
 

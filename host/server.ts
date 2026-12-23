@@ -1,4 +1,5 @@
 import { isConversationOrder, type ConversationOrder } from "../shared/conversation-order.ts";
+import type { FileShortcuts } from "../shared/shortcuts.ts";
 import type { DevicesAndPeople } from "../shared/devices.ts";
 import { isMorningMinutes } from "../shared/reminders.ts";
 import { editorState, launchRemoteEditor } from "./editor.ts";
@@ -72,7 +73,7 @@ import { saveExportedSettings } from "./settings-file/save-export.ts";
 import { OutsideWorkspace } from "./changes.ts";
 import { extensionFor, isImageId } from "../shared/images.ts";
 import { DEFLATED_MESSAGES_HEADER, type LowDataSubscription } from "../shared/low-data.ts";
-import { sidebarIdsAfterMove } from "../shared/sidebar-order.ts";
+import { movedBefore, sidebarIdsAfterMove } from "../shared/sidebar-order.ts";
 import { checkGroupMove, checkLanding, type SidebarNow } from "./sidebar-moves.ts";
 import { withChunksCoalesced } from "../shared/timeline.ts";
 import { authorityFingerprint as fingerprintOf, type ServingCertificate } from "./certificates.ts";
@@ -150,6 +151,7 @@ import type { Store } from "./store.ts";
 import type { TerminalService } from "./terminals.ts";
 import { VoiceUnavailable, type Voice } from "./voice/voice.ts";
 import type { VoiceEngine } from "./voice/engine/engine.ts";
+import type { ComputerSetup } from "./computer/computer-setup.ts";
 import type { KeepAwakeHold } from "./keep-awake.ts";
 import { computerName } from "./machine-name.ts";
 import { TunnelRefused, type PeerToPeer, type TunnelEnd, type TunnelListener } from "./p2p/service.ts";
@@ -161,6 +163,7 @@ import {
   MAX_UPLOADED_VIDEO_REF_BYTES,
   type MediaGenService,
 } from "./media-gen.ts";
+import { readStreamWithin } from "./media-gen-client.ts";
 import { described, englishProblem, HostProblemError, problemFieldsOf, problemOf, type DescribedProblem, type HostProblem } from "../shared/host-problems.ts";
 import { conversationCanvasToken, opencodeProfileCanvasToken } from "./canvas-token.ts";
 import { isImageName, isSandboxNetwork, isSandboxOwner, roomSandbox, workspaceSandbox, type SandboxEngines, type SandboxKind, type SandboxOwner } from "../shared/sandbox.ts";
@@ -195,6 +198,7 @@ export interface HostServices {
   droppedFiles: DroppedFiles;
   voice: Voice;
   voiceEngine: VoiceEngine;
+  computerSetup: ComputerSetup;
   restart: HostRestart;
   desktopApp: DesktopAppCheck;
   newerVersion: NewerVersionWatcher;
@@ -256,6 +260,7 @@ const problemReply = (problem: HostProblem, requestId?: string): ServerMessage =
 type FileLink = Extract<ClientMessage, { type: "files.open" }>;
 
 const ONLY_OWN_PAGES_SET_UP_VOICE = problemReply({ code: "only-own-pages-set-up-voice" });
+const ONLY_OWN_PAGES_SET_UP_COMPUTER = problemReply({ code: "only-own-pages-set-up-computer" });
 const MODEL_IN_USE = problemReply({ code: "voice-model-in-use" });
 /** What a failed request gets back: the error in English, and the problem it was about when the host described it. */
 const failure = (error: unknown) => ({ message: errorMessage(error), ...problemOf(error) });
@@ -324,10 +329,8 @@ export async function handleMediaReferenceUpload(
     return tooLargeResponse();
   }
   try {
-    const bytes = new Uint8Array(await request.arrayBuffer());
-    if (bytes.byteLength > maxBytes) {
-      return tooLargeResponse();
-    }
+    const bytes = await readStreamWithin(request.body, maxBytes);
+    if (!bytes) return tooLargeResponse();
     const stored = await mediaGen.storeUploadedReference(bytes, rawKind);
     return Response.json(stored);
   } catch (error) {
@@ -382,6 +385,7 @@ export function startServer(services: HostServices) {
     droppedFiles,
     voice,
     voiceEngine,
+    computerSetup,
     restart,
     desktopApp,
     newerVersion,
@@ -1193,6 +1197,14 @@ export function startServer(services: HostServices) {
     broughtAgents.relabeled();
   }
 
+  function moveMachine(machineId: string, beforeMachineId: string | null) {
+    const ids = store.listMachines().map(({ id }) => id);
+    const moved = movedBefore(ids, machineId, beforeMachineId);
+    if (moved.join() === ids.join()) return;
+    store.setMachineOrder(moved);
+    broadcastMachines();
+  }
+
   /** It stays out of the rail too, where it would come back while another machine has joined it. */
   function removeMachine(machineId: string) {
     const machine = store.findMachine(machineId);
@@ -1828,6 +1840,17 @@ export function startServer(services: HostServices) {
     });
   }
 
+  /** A screenshot the computer tools took, held in memory until the turn ends, for the owner alone. */
+  function serveComputerShot(request: Bun.BunRequest<"/computer-shots/:conversationId/:id">) {
+    const { conversationId, id } = request.params;
+    const refused = refusedAttachmentRequest(request, conversationId);
+    if (refused) return refused;
+    const shot = conversations.computerShots.read(conversationId, id);
+    const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
+    if (!shot || !extensionFor(shot.mimeType)) return new Response("not found", { status: 404, headers });
+    return new Response(shot.bytes, { headers: { ...headers, "Content-Type": shot.mimeType } });
+  }
+
   /** An image file on this machine that an agent's reply names by its path, such as a screenshot it took. */
   async function serveLocalImage(request: Bun.BunRequest<"/conversations/:conversationId/local-image">) {
     const refused = refusedAttachmentRequest(request, request.params.conversationId);
@@ -1979,10 +2002,10 @@ export function startServer(services: HostServices) {
     store.sharesOf(conversationId).forEach(({ id }) => deleteRoom(id));
     const startedFromRooms = store.roomsStartedFrom(conversationId);
     canvas.withdrawWaitingAsks(conversationId);
-    terminals.closeConversation(conversationId);
+    const terminalsClosed = terminals.closeConversation(conversationId).catch(() => {});
     apps.forgetConversation(conversationId);
     fileGrants.forgetConversation(conversationId);
-    conversations.delete(conversationId, worktree);
+    conversations.delete(conversationId, { ...worktree, beforeRemovingWorktree: terminalsClosed });
     startedFromRooms.forEach((roomId) => {
       if (store.findRoom(roomId)) rooms.publishRoom(roomId);
     });
@@ -2528,9 +2551,9 @@ export function startServer(services: HostServices) {
     }
   }
 
-  const settingsAsText = async (includeSecrets: boolean) => {
+  const settingsAsText = async (includeSecrets: boolean, shortcuts?: FileShortcuts) => {
     const pluginWorkspaceData = await collectPluginWorkspaceData(store, canvasPlugins.workspaceExporters(), { includeSecrets });
-    return settingsFileText(exportedSettings(store, await pluginsOnDisk(plugins.folder), { includeSecrets, pluginWorkspaceData }));
+    return settingsFileText(exportedSettings(store, await pluginsOnDisk(plugins.folder), { includeSecrets, pluginWorkspaceData, shortcuts }));
   };
 
   function deletePromptTemplate(templateId: string) {
@@ -2567,6 +2590,9 @@ export function startServer(services: HostServices) {
 
   async function dispatch(socket: BrowserSocket, message: ClientMessage) {
     const reply = (response: ServerMessage) => hub.send(socket, response);
+    const replyCreated = (requestId: string | undefined, { id }: Conversation) => {
+      if (requestId) reply({ type: "conversation.created", requestId, conversationId: id });
+    };
     switch (message.type) {
       case "workspace.create": {
         const options = { existingOnly: message.existingOnly === true };
@@ -2661,12 +2687,12 @@ export function startServer(services: HostServices) {
       case "settings.set-side-chat-access":
         return setSideChatAccess(message.sideChatAccess);
       case "settings.export": {
-        const { answer: text, ...problem } = await answerAboutSettings(socket, () => settingsAsText(message.includeSecrets));
+        const { answer: text, ...problem } = await answerAboutSettings(socket, () => settingsAsText(message.includeSecrets, message.shortcuts));
         return reply({ type: "settings.exported", requestId: message.requestId, text, ...problem });
       }
       case "settings.save-export": {
         const { answer: path, ...problem } = await answerAboutSettings(socket, async () =>
-          saveExportedSettings(message.path, await settingsAsText(message.includeSecrets), { replace: message.replace }),
+          saveExportedSettings(message.path, await settingsAsText(message.includeSecrets, message.shortcuts), { replace: message.replace }),
         );
         return reply({
           type: "settings.export-saved",
@@ -2744,8 +2770,7 @@ export function startServer(services: HostServices) {
       case "person.set-own-profile":
         return reply({ type: "settings.saved", requestId: message.requestId, ...problemChanging(() => setOwnProfile(socket.data.personId, message.name, message.color)) });
       case "conversation.create":
-        await conversations.start(message.workspaceId, message.launch, message.prompt, message.startsIn, socket.data.personId);
-        return;
+        return replyCreated(message.requestId, await conversations.start(message.workspaceId, message.launch, message.prompt, message.startsIn, socket.data.personId));
       case "sessions.list": {
         const signal = newestSessionList(socket);
         conversations
@@ -2797,11 +2822,9 @@ export function startServer(services: HostServices) {
       case "conversation.set-profile":
         return conversations.setProfile(message.conversationId, message.profileId);
       case "conversation.adopt":
-        await conversations.adopt(message.workspaceId, message.launch, message.session, message.mode);
-        return;
+        return replyCreated(message.requestId, await conversations.adopt(message.workspaceId, message.launch, message.session, message.mode));
       case "conversation.fork":
-        conversations.fork(message.conversationId, message.throughTurnSeq, { title: message.title, summary: message.summary });
-        return;
+        return replyCreated(message.requestId, conversations.fork(message.conversationId, message.throughTurnSeq, { title: message.title, summary: message.summary }));
       case "conversation.check-fork":
         return reply({ type: "conversation.fork-checked", requestId: message.requestId, forkable: conversations.canFork(message.conversationId) });
       case "conversation.side-chat.start":
@@ -2967,8 +2990,16 @@ export function startServer(services: HostServices) {
         if (canvasPlugins.directToolsFor(message.conversationId).join("\n") !== directToolsBefore) mcp.toolsChangedForConversation(message.conversationId);
         return;
       }
+      case "conversation.save-plugin-settings-to-profile": {
+        const settingsOfPlugin = pluginSettings.profileSettingsOf(message.plugin);
+        if (settingsOfPlugin.length === 0) return;
+        profiles.takeConversationChoices(conversations.get(message.conversationId), message.plugin, settingsOfPlugin);
+        return conversations.followProfileForPlugin(message.conversationId, message.plugin);
+      }
       case "conversation.set-bypass-permissions":
         return conversations.setBypassPermissions(message.conversationId, message.bypassPermissions);
+      case "conversation.set-computer-yolo":
+        return conversations.setComputerYolo(message.conversationId, message.computerYolo);
       case "conversation.set-sandboxed":
         return workspaceSandboxes.setConversationSandboxed(message.conversationId, message.sandboxed === true, message.allowsSharedKernel === true ? true : undefined);
       case "conversation.set-config":
@@ -3075,11 +3106,15 @@ export function startServer(services: HostServices) {
           (answer) => reply({ type: "plugin-window.acted", requestId: message.requestId, reply: answer, problem: null }),
           (error) => reply({ type: "plugin-window.acted", requestId: message.requestId, reply: null, problem: messageOf(error) }),
         );
-      case "plugin-tab.subscribe":
-        socket.data.pluginTabSubscriptions.add(message.workspaceId);
-        return canvasPlugins.workspaceTabStateMessages(message.workspaceId).forEach((state) => void state.then(reply));
+      case "plugin-tab.subscribe": {
+        const { workspaceId, conversationId = null } = message;
+        const shownIn = socket.data.pluginTabSubscriptions.get(workspaceId);
+        const conversationSwitched = shownIn !== undefined && shownIn !== conversationId;
+        socket.data.pluginTabSubscriptions.set(workspaceId, conversationId);
+        return canvasPlugins.workspaceTabStateMessages(workspaceId, conversationId, { perConversationOnly: conversationSwitched }).forEach((state) => void state.then(reply));
+      }
       case "plugin-tab.action":
-        return void canvasPlugins.actInWorkspaceTab(message.plugin, message.workspaceId, message.action).then(
+        return void canvasPlugins.actInWorkspaceTab(message.plugin, message.workspaceId, message.action, message.conversationId).then(
           (answer) => reply({ type: "plugin-tab.acted", requestId: message.requestId, reply: answer, problem: null }),
           (error) => reply({ type: "plugin-tab.acted", requestId: message.requestId, reply: null, problem: messageOf(error) }),
         );
@@ -3399,6 +3434,15 @@ export function startServer(services: HostServices) {
         if (!socket.data.readsProfileLaunch) return reply(ONLY_OWN_PAGES_SET_UP_VOICE);
         if (thisMacModelsInUse(store.voiceSettings()).includes(message.model)) return reply(MODEL_IN_USE);
         return await voiceEngine.removeModel(message.model);
+      case "computer.set-up":
+      case "computer.cancel":
+      case "computer.switch":
+      case "computer.remove":
+      case "computer.check":
+      case "computer.show-grant":
+      case "computer.show-driver":
+        if (!socket.data.readsProfileLaunch) return reply(ONLY_OWN_PAGES_SET_UP_COMPUTER);
+        return await computerSetup.handle(message);
       case "media.settings.save":
         return reply({ type: "settings.saved", requestId: message.requestId, ...saveMediaGenSettingsFrom(socket, message.settings) });
       case "media.models.discover": {
@@ -3477,6 +3521,8 @@ export function startServer(services: HostServices) {
       }
       case "machine.rename":
         return renameMachine(message.machineId, message.name);
+      case "machine.move":
+        return moveMachine(message.machineId, message.beforeMachineId);
       case "machine.remove":
         return removeMachine(message.machineId);
       case "machine.set-color":
@@ -3880,6 +3926,7 @@ export function startServer(services: HostServices) {
     "/conversations/:conversationId/events/:seq/images/:index": { GET: serveEventImage },
     "/conversations/:conversationId/local-image": { GET: serveLocalImage },
     "/conversations/:conversationId/files/:grant": { GET: serveShownFile },
+    "/computer-shots/:conversationId/:id": { GET: serveComputerShot },
     "/media-library/reference": { POST: uploadMediaReference },
     "/media-library/:mediaId": { GET: (request: Bun.BunRequest<"/media-library/:mediaId">) => serveMediaLibrary(request, request.params.mediaId, "main") },
     "/media-library/:mediaId/thumbnail": { GET: (request: Bun.BunRequest<"/media-library/:mediaId/thumbnail">) => serveMediaLibrary(request, request.params.mediaId, "thumbnail") },
@@ -4014,6 +4061,7 @@ export function startServer(services: HostServices) {
     if (!socket.data.isOwner) hub.send(socket, waitingToJoin(socket.data.personId));
     hub.send(socket, voiceSettingsFor(socket));
     hub.send(socket, { type: "voice.engine", engine: voiceEngine.status() });
+    hub.send(socket, { type: "computer.status", status: computerSetup.status() });
   }
 
   /** Who is in the room, in which role, changed: who is there, who confirms its questions and what waits for whom follow. */
@@ -4124,13 +4172,15 @@ export function startServer(services: HostServices) {
 
   async function socketSaid(socket: BrowserSocket, raw: string | Buffer) {
     if (socket.data.role === "notifier") return;
+    let sent: unknown;
     try {
-      const sent: unknown = JSON.parse(String(raw));
+      sent = JSON.parse(String(raw));
       if (browserReaderSockets.has(socket.data) && !SENT_BY_BROWSER_READERS.has((sent as { type?: unknown })?.type as string)) return;
       const admitted = socket.data.isOwner ? (sent as ClientMessage) : admittedFromPerson(sent, personInRooms(socket.data.personId));
       if (admitted) await dispatch(socket, admitted);
     } catch (error) {
-      hub.send(socket, { type: "error", ...failure(error) });
+      const requestId = (sent as { requestId?: unknown } | null | undefined)?.requestId;
+      hub.send(socket, { type: "error", ...failure(error), ...(typeof requestId === "string" && { requestId }) });
     }
   }
 

@@ -24,6 +24,7 @@ import { connection } from "./connection.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { conversationPluginOverrideCount, conversationPluginSummary, foldedGroupLead, hidesEffortMenu, ownChoicesOf, segmentedOptionsOf, settingBlocks, settingParts, visibleSettings } from "./plugin-rows.ts";
+import { useMayAskForComputer } from "./computer-control.ts";
 import { looksOfPlugins, titlesOfPlugins, useChoicesOf, usePluginSettings, usePluginsOff } from "./plugin-settings.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
 import { ProfileDot } from "./ProfileDot.tsx";
@@ -144,6 +145,23 @@ function YoloSwitch({ conversation }: { conversation: Conversation }) {
         }
       />
       YOLO
+    </label>
+  );
+}
+
+/** The computer's own YOLO, there only where the agent can ask to control the computer. */
+function ComputerYoloSwitch({ conversation }: { conversation: Conversation }) {
+  const isOn = conversation.computerYolo === true;
+  if (!useMayAskForComputer(conversation)) return null;
+  return (
+    <label className={`config yolo ${isOn ? "on" : ""}`} data-hint={hints.computerYolo}>
+      <input
+        type="checkbox"
+        aria-label={t.computer.yolo}
+        checked={isOn}
+        onChange={(event) => connection.send({ type: "conversation.set-computer-yolo", conversationId: conversation.id, computerYolo: event.target.checked })}
+      />
+      {t.computer.yolo}
     </label>
   );
 }
@@ -468,6 +486,7 @@ function ConversationPluginPanel({
       connection.send({ type: "conversation.set-plugin-setting", conversationId: conversation.id, plugin: entry.plugin, setting: setting.id, value: null });
     }
   };
+  const saveAsDefault = () => connection.send({ type: "conversation.save-plugin-settings-to-profile", conversationId: conversation.id, plugin: entry.plugin });
   const renderSetting = (setting: PluginChoiceProfileSetting) => {
     const segmented = segmentedOptionsOf(setting);
     const props = { conversation, profiles, plugin: entry.plugin, setting, settingsOfPlugin: entry.allSettings, groups: entry.groups };
@@ -493,16 +512,25 @@ function ConversationPluginPanel({
       <div className="conversation-plugin-panel-head">
         <PluginIcon name={entry.plugin} title={entry.title} icon={entry.icon} />
         <h4>{entry.title}</h4>
-        {overrideCount > 0 && (
-          <button type="button" className="link conversation-plugin-reset" onClick={resetPlugin}>
-            {words.header.resetToProfile}
-          </button>
-        )}
         <button type="button" className="icon conversation-plugin-close" aria-label={words.header.closePluginSettings} onClick={onClose}>
           ×
         </button>
       </div>
-      {profile && <p className="conversation-plugin-follows">{words.header.followsProfile(profile.name, overrideCount)}</p>}
+      <div className="conversation-plugin-follows-row">
+        {profile && <p className="conversation-plugin-follows">{words.header.followsProfile(profile.name, overrideCount)}</p>}
+        {overrideCount > 0 && (
+          <div className="conversation-plugin-panel-actions">
+            <button type="button" className="link conversation-plugin-reset" onClick={resetPlugin}>
+              {words.header.resetToProfile}
+            </button>
+            {profile && (
+              <button type="button" className="link conversation-plugin-save-default" data-hint={hints.saveConversationPluginSettings} onClick={saveAsDefault}>
+                {words.header.saveAsDefault}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       <div className="conversation-plugin-panel-body">
         {description === null ? renderedParts : [...renderedParts.slice(0, descriptionAt), <WhatHappens key="what-happens" text={description} />, ...renderedParts.slice(descriptionAt)]}
       </div>
@@ -673,6 +701,7 @@ export function ConversationSettingsPopover({
               <ProfilePicker conversation={conversation} profiles={profiles} begun={begun} />
               <ConfigControls conversation={conversation} />
               <YoloSwitch conversation={conversation} />
+              <ComputerYoloSwitch conversation={conversation} />
               <QuestionsMenu conversation={conversation} />
               {sandbox && <ConversationSandboxSwitch conversation={conversation} sandbox={sandbox} />}
               {extra}

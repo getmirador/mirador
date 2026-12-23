@@ -19,6 +19,12 @@ export function awakeCommand(platform: NodeJS.Platform, hostPid: number): string
   return null;
 }
 
+/** Holds the display awake on macOS, where a sleeping or locked display stops accessibility input. */
+export function displayAwakeCommand(platform: NodeJS.Platform, hostPid: number): string[] | null {
+  if (platform === "darwin") return ["caffeinate", "-d", "-w", String(hostPid)];
+  return null;
+}
+
 export function holdAwakeWithSystemCommand(command = awakeCommand(process.platform, process.pid)): HoldAwake {
   return () => {
     if (!command) return null;

@@ -193,6 +193,8 @@ export function useFind({
   earlier,
   firstHeldSeq,
   rememberPlace,
+  keepPlaceThrough,
+  onShown,
 }: {
   conversationId: string;
   historyLoaded: boolean;
@@ -204,6 +206,10 @@ export function useFind({
   firstHeldSeq: number | undefined;
   /** Opening the find bar resizes the transcript, which would otherwise take the jump to a match for its own scroll and undo it. */
   rememberPlace: () => void;
+  /** Closing the find bar folds what it held open, which would otherwise move the match shown out of view. */
+  keepPlaceThrough: (change: () => void, lookedAt: Element | null) => void;
+  /** Told the block of each match shown. */
+  onShown: (blockKey: string) => void;
 }) {
   const [query, setQuery] = useState<string | null>(null);
   const [options, setOptions] = useState(ignoringCase);
@@ -267,6 +273,7 @@ export function useFind({
       unfoldAround(currentRange);
       scrollToMiddle(element, currentRange.getBoundingClientRect());
       rememberPlace();
+      onShown(current.key);
     }
     const highlightVisible = () => highlight(visibleMatches(element, query, options), currentRange);
     highlightVisible();
@@ -311,9 +318,12 @@ export function useFind({
     } else setQuery("");
   };
   const close = () => {
+    const entryShown = withMatches.current.find(({ key }) => key === place.current?.key)?.element ?? null;
     searchAgain();
-    setQuery(null);
-    setOptions(ignoringCase);
+    keepPlaceThrough(() => {
+      setQuery(null);
+      setOptions(ignoringCase);
+    }, entryShown);
     focusPane("chat");
   };
   return { query, options, tally, search, toggleCase, matches, step, open, close, inputRef };

@@ -1,9 +1,10 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { linkSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { agentEnvironment, miradorCommandEnvironment } from "../host/acp/environment.ts";
 import { findGitBash } from "../host/command-shell.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 type Received = { path: string; contentType: string | null; authorization: string | null; body: string };
 
@@ -159,7 +160,7 @@ describe.if(process.platform === "win32")("the mirador command on Windows", () =
     linkSync(process.execPath, join(awkwardFolder, "bun.exe"));
     expect(await run(powershell("mirador message 'from an awkward Bun'"), { environment: { MIRADOR_BUN: join(awkwardFolder, "bun.exe") } })).toMatchObject({ exitCode: 0 });
     expect(bodies()).toEqual(["from an awkward Bun"]);
-    rmSync(folder, { recursive: true, force: true });
+    await removeOnceFree(folder);
   }, 30_000);
 
   test("waits for a pid typed in PowerShell as typed, though MSYSTEM says Git Bash", async () => {

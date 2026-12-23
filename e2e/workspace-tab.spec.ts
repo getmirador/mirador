@@ -94,6 +94,7 @@ test("a plugin's workspace tab shows its state, takes the user's actions, and ha
   await test.step("the new conversation's canvas has the same tab, with the workspace's state", async () => {
     await tabToggle(page).click();
     await expect(tabView(page).locator("#count")).toHaveText("Counted 1 here, 1 everywhere");
+    await untilFramePainted(page, page.locator(".canvas-panel:visible .canvas-frame.workspace-tab iframe"));
   });
 
   await test.step("the tab opens a conversation of its workspace, and refuses one that isn't", async () => {
@@ -111,11 +112,13 @@ test("a plugin's workspace tab shows its state, takes the user's actions, and ha
     await expect(tabToggle(page), "the conversation keeps its tab open").toHaveAttribute("aria-pressed", "true");
     await tabView(page).getByRole("button", { name: "Remind me" }).click();
     await tabView(page).getByRole("button", { name: "Remind me" }).click();
-    await expect.poll(() => notificationsShown(page)).toEqual([
+    // The stand-in agent can finish the conversation the tab started before the page says it shows it, which notifies too.
+    const pluginNotifications = async () => (await notificationsShown(page)).filter(({ title }) => title === "Time to count");
+    await expect.poll(pluginNotifications).toEqual([
       { title: "Time to count", body: "project · Counted 1 so far", tag: expect.stringMatching(/^[0-9a-f-]{36}$/), closed: false },
       { title: "Time to count", body: "project · Counted 1 so far", tag: expect.stringMatching(/^[0-9a-f-]{36}$/), closed: false },
     ]);
-    const [first, second] = await notificationsShown(page);
+    const [first, second] = await pluginNotifications();
     expect(first!.tag, "a second notification doesn't take the place of the first").not.toBe(second!.tag);
   });
 });

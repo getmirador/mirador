@@ -214,8 +214,11 @@ test("the agent opens an app that its changes, your clicks and outside edits all
   });
 
   await test.step("words the view sends go to this conversation's agent, naming the app and its file", async () => {
+    const appFrame = page.locator(".canvas-panel:visible .canvas-frame.app iframe");
+    const viewBefore = await appFrame.boundingBox();
     await view(page).getByRole("button", { name: "Ask about the count" }).click();
     await expect(page.locator(".canvas-panel:visible .app-sent")).toHaveText("Sent to the agent. The answer comes in the chat.");
+    expect(await appFrame.boundingBox(), "the note doesn't move the view").toEqual(viewBefore);
     await expect(page.locator(".chat-header:visible .badge")).toHaveText("idle", { timeout: 60_000 });
     await expect.poll(() => readFileSync(join(host.root, "prompts"), "utf8")).toContain("About counter.json, open in Counter (app_state reads it, apply changes it):\n\nIs 40 a good count?\n");
     await expect(page.locator(".timeline:visible .message.user").last()).toContainText("Is 40 a good count?");

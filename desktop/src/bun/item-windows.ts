@@ -12,6 +12,7 @@ import {
 import { navigationRules } from "../core/navigation.ts";
 import { giveWindowIcon } from "../core/window-icon.ts";
 import { giveNonceScript, onOriginScript, pageRequest } from "../core/window-menu.ts";
+import { prepareNativeFileDrag, startNativeFileDrag } from "./file-drag.ts";
 import { guardWindowOrigin } from "./window-origin-guard.ts";
 
 interface HostMessageEvent {
@@ -71,6 +72,7 @@ export class ItemWindows {
     // sandbox keeps Electrobun's bridge secret out of every frame, including the plugin's canvas frame.
     const window = new BrowserWindow({ title, url, frame: OWN_WINDOW_FRAME, sandbox: true, spellCheck: this.spellCheckEnabled() });
     if (process.platform === "win32" && window.ptr !== null) giveWindowIcon(BigInt(window.ptr), join(PATHS.RESOURCES_FOLDER, "app.ico"));
+    prepareNativeFileDrag(window);
     // The navigationRules constructor option is ignored by Electrobun 2.0.2; only this call takes effect.
     window.webview.setNavigationRules(navigationRules([this.appOrigin, ...this.framedOrigins]));
     window.on("focus", () => (this.focusedName = name));
@@ -109,6 +111,7 @@ export class ItemWindows {
     if (request?.type === "nonce") window.webview.executeJavascript(onOriginScript(this.appOrigin, giveNonceScript(this.pageNonce)));
     if (request?.type === "window-title") window.setTitle(request.title);
     if (request?.type === "open-workspace") this.onOpenWorkspace(request.path);
+    if (request?.type === "start-file-drag") startNativeFileDrag(window, request.paths);
     if (request?.type === "open-link" && !request.url.startsWith(`${this.appOrigin}/`)) Utils.openExternal(request.url);
   }
 }

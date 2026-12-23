@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HarnessProcess, type HarnessSpec } from "../host/acp/harness.ts";
@@ -17,6 +17,27 @@ process.stdin.on("data", (chunk) => {
 });
 process.stdin.resume();
 `;
+
+const answeringAgent = `
+process.stdin.on("data", (chunk) => {
+  for (const line of chunk.toString().split("\\n")) {
+    if (!line.trim()) continue;
+    const request = JSON.parse(line);
+    process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, agentCapabilities: {} } }) + "\\n");
+  }
+});
+process.stdin.resume();
+`;
+
+/** Writes down each of its starts in `startsFile`, and exits with 1 at the first `exitsAtFirst` of them. */
+const agentExitingAtFirst = (startsFile: string, exitsAtFirst: number) => `
+const { appendFileSync, readFileSync } = require("node:fs");
+appendFileSync(${JSON.stringify(startsFile)}, "start\\n");
+if (readFileSync(${JSON.stringify(startsFile)}, "utf8").trim().split("\\n").length <= ${exitsAtFirst}) process.exit(1);
+${answeringAgent}`;
+
+const newStartsFile = () => join(mkdtempSync(join(tmpdir(), "mirador-harness-starts-")), "starts");
+const startsIn = (file: string) => readFileSync(file, "utf8").trim().split("\n").length;
 
 function harnessRunning(agentSource: string, { initializeTimeoutMs = 10_000, ...spec }: Partial<HarnessSpec> & { initializeTimeoutMs?: number } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "mirador-harness-initialize-"));
@@ -49,16 +70,7 @@ describe("HarnessProcess.start", () => {
 
   test("lets the next agent of a kind that starts one at a time start once a stalled one gives up", async () => {
     const stalled = harnessRunning(silentAgent, { startsOneAtATime: true, initializeTimeoutMs: 300 });
-    const next = harnessRunning(`
-      process.stdin.on("data", (chunk) => {
-        for (const line of chunk.toString().split("\\n")) {
-          if (!line.trim()) continue;
-          const request = JSON.parse(line);
-          process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result: { protocolVersion: request.params.protocolVersion, agentCapabilities: {} } }) + "\\n");
-        }
-      });
-      process.stdin.resume();
-    `, { startsOneAtATime: true });
+    const next = harnessRunning(answeringAgent, { startsOneAtATime: true });
     const stalledStart = expect(stalled.harness.start()).rejects.toThrow("did not answer");
     await expect(next.harness.start()).resolves.toMatchObject({ agentCapabilities: {} });
     await stalledStart;
@@ -70,5 +82,31 @@ describe("HarnessProcess.start", () => {
     await expect(harness.start()).rejects.toThrow("no thanks");
     await until(() => exits.length > 0);
     expect(exits).toEqual(["could not start: no thanks"]);
+  }, 15_000);
+
+  test("starts an agent of a kind that shares a database once more when it exits as it starts, and tells of no exit", async () => {
+    const starts = newStartsFile();
+    const { harness, exits } = harnessRunning(agentExitingAtFirst(starts, 1), { startsOneAtATime: true });
+    await expect(harness.start()).resolves.toMatchObject({ agentCapabilities: {} });
+    expect(startsIn(starts)).toBe(2);
+    expect(exits).toEqual([]);
+    await harness.stop({ kind: "stopped" });
+    expect(exits).toEqual(["was stopped"]);
+  }, 15_000);
+
+  test("gives up on one that exits again, and tells of its exit once", async () => {
+    const starts = newStartsFile();
+    const { harness, exits } = harnessRunning(agentExitingAtFirst(starts, 5), { startsOneAtATime: true });
+    await expect(harness.start()).rejects.toThrow("exited with 1");
+    expect(startsIn(starts)).toBe(2);
+    expect(exits).toEqual(["exited with 1"]);
+  }, 15_000);
+
+  test("starts any other agent just once", async () => {
+    const starts = newStartsFile();
+    const { harness, exits } = harnessRunning(agentExitingAtFirst(starts, 1));
+    await expect(harness.start()).rejects.toThrow("exited with 1");
+    expect(startsIn(starts)).toBe(1);
+    expect(exits).toEqual(["exited with 1"]);
   }, 15_000);
 });

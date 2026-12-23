@@ -15,7 +15,7 @@ import { LineIcon } from "./LineIcon.tsx";
 import { ProfileDot } from "./ProfileDot.tsx";
 import { asksYou } from "./brought-waiting.ts";
 import { WorkspaceScopePill } from "./RoomWorkspace.tsx";
-import { shortcutKeys } from "./shortcuts.ts";
+import { useShortcutKeys } from "./shortcuts.ts";
 import type { AppAction, OpenConversation } from "./state.ts";
 
 const words = t.rooms;
@@ -283,6 +283,7 @@ export function BroughtWorkPanel({
   onClose: () => void;
 }) {
   const { conversation, name, opened } = agent;
+  const shortcuts = useShortcutKeys();
   const panelRef = useRef<HTMLElement>(null);
   const { ref, onScroll, rememberPlace, awayFromLatest, jumpToLatest } = useScrollAnchor();
   const find = useRenderedFind({ timelineRef: ref, revision: opened?.events, rememberPlace });
@@ -332,7 +333,7 @@ export function BroughtWorkPanel({
           className="icon header-icon find-trigger"
           aria-label={t.chat.header.find}
           data-hint={hints.find}
-          data-shortcut={shortcutKeys().find}
+          data-shortcut={shortcuts.find || undefined}
           onClick={find.open}
         >
           <LineIcon shape="find" />

@@ -3,6 +3,7 @@ import { RECAPPED_FROM_MS } from "../shared/notices.ts";
 import type { RoomAlert } from "../shared/room-reading.ts";
 import { notificationBody, permissionToolText, type NotificationAbout, type NotificationReason, type RoomAsk, type SystemNotification } from "../shared/system-notifications.ts";
 import { oneLine } from "../shared/written-text.ts";
+import { computerRequestTitle, type ComputerRequestWords } from "./computer-request.ts";
 import type { desktop } from "./i18n/en/desktop.ts";
 import { errorText, type ProblemWords } from "./problem-text.ts";
 
@@ -10,6 +11,7 @@ import { errorText, type ProblemWords } from "./problem-text.ts";
 export interface NotificationWords {
   desktop: Pick<typeof desktop, "untitled" | "notifications">;
   chat: { duration: DurationWords };
+  computer: { card: ComputerRequestWords };
   problems: ProblemWords;
 }
 
@@ -34,12 +36,19 @@ function finishedText(
   return snippet ? words.finishedWithReply(head, snippet) : head;
 }
 
-function reasonText(reason: NotificationReason, { desktop: { notifications: words }, chat: { duration }, problems }: NotificationWords) {
+function permissionText({ ask, computer, tool, detail }: Extract<NotificationReason, { kind: "permission" }>, { desktop: { notifications: words }, computer: { card } }: NotificationWords) {
+  if (ask) return roomAskText(ask, words);
+  if (computer) return computerRequestTitle(computer, card);
+  return permissionToolText(tool, detail, words.aTool);
+}
+
+function reasonText(reason: NotificationReason, notificationWords: NotificationWords) {
+  const { desktop: { notifications: words }, chat: { duration }, problems } = notificationWords;
   switch (reason.kind) {
     case "question":
       return words.asks(reason.question);
     case "permission":
-      return words.wantsPermission(reason.ask ? roomAskText(reason.ask, words) : permissionToolText(reason.tool, reason.detail, words.aTool));
+      return words.wantsPermission(permissionText(reason, notificationWords));
     case "finished":
       return finishedText(reason, words, duration);
     case "error":

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import type { MediaShapeFormat } from "../shared/media-gen.ts";
+import { CanvasShown } from "./Canvas.tsx";
 import { t } from "./i18n/index.ts";
 
 export interface Media3DViewerProps {
@@ -44,7 +45,14 @@ function disposeMaterialWithTextures(mat: import("three").Material, disposedText
 }
 
 /** Interactive Three.js 3D mesh viewer with dynamic addon loading, on-demand rendering, theme awareness, and graceful fallback. */
-export function Media3DViewer({ url, format, label, byteSize }: Media3DViewerProps) {
+export function Media3DViewer(props: Media3DViewerProps) {
+  const shown = useContext(CanvasShown);
+  // Browsers keep only 8 to 16 WebGL contexts per page, so a hidden canvas gives its own back.
+  if (!shown) return <div className="media-3d-viewer" data-shape-format={props.format} />;
+  return <MeshViewer key={`${props.format}:${props.url}`} {...props} />;
+}
+
+function MeshViewer({ url, format, label, byteSize }: Media3DViewerProps) {
   const words = t.media.viewer;
   const hostRef = useRef<HTMLDivElement>(null);
   const resetViewRef = useRef<(() => void) | null>(null);

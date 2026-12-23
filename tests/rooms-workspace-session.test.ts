@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ContentBlock, RequestPermissionRequest, RequestPermissionResponse, SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
 import { claudeRoomsWorkspaceSessionMeta, sessionMeta } from "../host/acp/harnesses.ts";
+import { OPENCODE_EXPECTED_MODEL_ENV } from "../host/acp/rooms-workspace-opencode.ts";
 import { CanvasMcpEndpoints } from "../host/canvas/mcp.ts";
 import type { CanvasService } from "../host/canvas/service.ts";
 import { loadConfig } from "../host/config.ts";
@@ -76,22 +77,23 @@ function heldToTheRoomsWorkspace(opensIn = "default") {
   mkdirSync(folder);
   store.saveProfile(profileOf("p1", "claude"));
   store.saveProfile(profileOf("p2", "codex"));
+  store.saveProfile(profileOf("p3", "opencode"));
   store.insertWorkspace({ id: "w1", name: "Garden", path: folder, defaultLaunch: { harness: "claude", profileId: "p1" }, createdAt: 1, forBroughtAgents: true });
   store.insertWorkspace({ id: "own", name: "Own", path: scratch, defaultLaunch: { harness: "claude", profileId: "p1" }, createdAt: 1 });
   const config = loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) });
-  const conversations = new ConversationService(store, new Hub(), config, { mute() {}, unmute() {} } as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
+  const conversations = new ConversationService(store, new Hub(), config, { mute() {}, unmute() {} } as never, { deleteConversation() {} } as never, { deleteConversation() {} } as never, new SystemNotifications(store, new Hub()));
   const { agent, ...claude } = claudeAgent(opensIn);
   const inside = conversations as unknown as {
     ensureSession: (id: string) => Promise<string>;
     agentProcesses: Map<string, unknown>;
     handlePermissionRequest: (request: RequestPermissionRequest, signal: AbortSignal) => Promise<RequestPermissionResponse>;
   };
-  const withItsAgent = (made: () => Conversation, profileId = "p1") => {
+  const withItsAgent = (made: () => Conversation, profileId = "p1", itsAgent: unknown = agent) => {
     const { ensureSession } = inside;
     inside.ensureSession = async () => "not-started";
     const conversation = made();
     inside.ensureSession = ensureSession;
-    inside.agentProcesses.set(agentProcessKey(store.findProfile(profileId)!, conversation, false), agent);
+    inside.agentProcesses.set(agentProcessKey(store.findProfile(profileId)!, conversation, false), itsAgent);
     return conversation;
   };
   const conversation = withItsAgent(() => conversations.createBroughtIntoRoom("w1", { harness: "claude", profileId: "p1" }, "Garden · Ann's machine", true));
@@ -148,6 +150,43 @@ describe("the session of an agent that works in a room's workspace", () => {
     expect(prompts[0]!.at(-1)).toEqual({ type: "text", text: END_OF_OTHERS_WORDS });
     expect(conversations.get(conversation.id).bypassPermissions).toBe(false);
     expect(() => conversations.setBypassPermissions(conversation.id, true)).toThrow();
+    await conversations.shutdown();
+  });
+
+  test("is closed again when its conversation is deleted while opencode still loads the user's models", async () => {
+    const { conversations, withItsAgent } = heldToTheRoomsWorkspace();
+    const modelsArrive = Promise.withResolvers<void>();
+    const modelsOf = (...models: string[]): SessionConfigOption[] => [{ id: "model", name: "Model", category: "model", type: "select", currentValue: models[0]!, options: models.map((value) => ({ value, name: value })) }];
+    let waiting = false;
+    const closed: string[] = [];
+    const prompts: string[] = [];
+    const opencode = {
+      spec: { id: "opencode", label: "opencode", environment: { [OPENCODE_EXPECTED_MODEL_ENV]: "corp/fast" } },
+      start: async () => ({}),
+      newSession: async () => ({ sessionId: "s1", configOptions: modelsOf("opencode/free") }),
+      optionsOnceOffering: async () => {
+        waiting = true;
+        await modelsArrive.promise;
+        return modelsOf("corp/fast", "opencode/free");
+      },
+      setConfigOption: async () => ({ configOptions: modelsOf("corp/fast", "opencode/free") }),
+      prompt: async (sessionId: string) => {
+        prompts.push(sessionId);
+        return { stopReason: "end_turn" };
+      },
+      cancel: async () => {},
+      closeSession: async (sessionId: string) => void closed.push(sessionId),
+      stop: async () => {},
+    };
+    const conversation = withItsAgent(() => conversations.createBroughtIntoRoom("w1", { harness: "opencode", profileId: "p3" }, "Garden · Ann's machine", true), "p3", opencode);
+    conversations.send(conversation.id, "go", []).catch(() => {});
+    await until(() => waiting);
+    conversations.delete(conversation.id);
+    modelsArrive.resolve();
+
+    await until(() => closed.length > 0);
+    expect(closed).toEqual(["s1"]);
+    expect(prompts).toEqual([]);
     await conversations.shutdown();
   });
 

@@ -25,6 +25,21 @@ const holdFrames = (page: Page) =>
 
 const releaseFrames = (page: Page) => page.evaluate(() => (window as unknown as { releaseHeldFrames(): void }).releaseHeldFrames());
 
+/** Holds back the page's word that the caret moved, as a busy machine may, so the keys pressed meanwhile come before it. */
+const holdCaretNews = (page: Page) =>
+  page.evaluate(() => {
+    const hold = (event: Event) => event.stopImmediatePropagation();
+    window.addEventListener("selectionchange", hold, { capture: true });
+    Object.assign(window, {
+      releaseCaretNews: () => {
+        window.removeEventListener("selectionchange", hold, { capture: true });
+        document.dispatchEvent(new Event("selectionchange"));
+      },
+    });
+  });
+
+const releaseCaretNews = (page: Page) => page.evaluate(() => (window as unknown as { releaseCaretNews(): void }).releaseCaretNews());
+
 /** Pastes the text and presses Enter before the page has drawn it, as a fast hand on a busy machine may. */
 const pasteAndPressEnterAtOnce = (target: Locator, text: string) =>
   target.evaluate(async (element, pasted) => {
@@ -183,6 +198,17 @@ export function formattedBoxTests() {
     await page.keyboard.press("ArrowRight");
     await page.keyboard.type("!");
     await expectSent("```\nx() !z\n```", "ControlOrMeta+Enter");
+  });
+
+  test("← and → at the end of inline code do the same when the keys come faster than the page's word of the caret", async () => {
+    await page.keyboard.type("run `pwd`");
+    await expect(box().locator(".box-code")).toHaveText("pwd");
+    await holdCaretNews(page);
+    for (const key of ["ArrowLeft", "ArrowRight", "ArrowRight"]) await page.keyboard.press(key);
+    await releaseCaretNews(page);
+    await page.keyboard.type(" then");
+    await expect(box().locator(".box-code")).toHaveText("pwd");
+    await expectSent("run `pwd` then");
   });
 
   test("a caret brought back to the end of inline code from inside it writes code, however soon after the closing backtick", async () => {

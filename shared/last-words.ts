@@ -1,5 +1,5 @@
 import type { ConversationReply } from "./canvas-plugins.ts";
-import type { StoredEvent } from "./model.ts";
+import { endsTurnWithSpend, type StoredEvent } from "./model.ts";
 import { lastGraphemes } from "./text-cut.ts";
 import { buildTimeline } from "./timeline.ts";
 
@@ -36,7 +36,8 @@ export const agentAnsweredIn = (turn: StoredEvent[]) => turn.some(({ event }) =>
 export function replyOf(turn: StoredEvent[]): ConversationReply {
   const last = buildTimeline(turn).findLast(({ kind }) => kind === "agent");
   const text = last?.kind === "agent" && last.text.trim() ? last.text.trim() : null;
-  const turnEnd = turn.findLast(({ event }) => event.type === "turn-end")?.event;
-  if (turnEnd?.type !== "turn-end") return { text, ended: "failed" };
-  return { text, ended: turnEnd.stopReason === "cancelled" ? "stopped" : "finished" };
+  // A turn stopped for a restart and carried on after it holds the end of both parts.
+  const end = turn.map(({ event }) => event).findLast(endsTurnWithSpend);
+  if (end?.type === "turn-end") return { text, ended: end.stopReason === "cancelled" ? "stopped" : "finished" };
+  return { text, ended: "failed", ...(end && { problem: end.message }) };
 }

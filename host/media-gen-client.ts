@@ -14,9 +14,15 @@ import {
 import { isPrivateOrReservedIp } from "./room-gifs.ts";
 
 export const MAX_MEDIA_IMAGE_BYTES = 25 * 1024 * 1024;
+/** An upscale or cutout the library holds may be bigger than an image you upload. */
+export const MAX_MEDIA_LIBRARY_IMAGE_REF_BYTES = 100 * 1024 * 1024;
 export const MAX_MEDIA_VIDEO_BYTES = 500 * 1024 * 1024;
 export const MAX_MEDIA_AUDIO_BYTES = 200 * 1024 * 1024;
 export const MAX_MEDIA_SHAPE_BYTES = 200 * 1024 * 1024;
+const MAX_ERROR_BODY_BYTES = 1024 * 1024;
+const replyBytesHolding = (mediaBytes: number) => Math.ceil((mediaBytes * 4) / 3) + 1024 * 1024;
+const MAX_IMAGE_REPLY_BYTES = replyBytesHolding(MAX_MEDIA_LIBRARY_IMAGE_REF_BYTES);
+const MAX_VIDEO_REPLY_BYTES = replyBytesHolding(MAX_MEDIA_VIDEO_BYTES);
 const MAX_REDIRECTS = 3;
 const DISCOVER_TIMEOUT_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 300_000;
@@ -430,12 +436,21 @@ async function assertSafeRedirectUrl(rawUrl: string): Promise<URL> {
   return url;
 }
 
-async function readResponseWithin(response: Response, maxBytes: number): Promise<Uint8Array> {
+async function readResponseWithin(response: Response, maxBytes: number, label = "Downloaded media"): Promise<Uint8Array> {
+  const tooLarge = () => new MediaFatalError(`${label} exceeds maximum allowed size (${Math.round(maxBytes / (1024 * 1024))} MB).`);
   const announced = Number(response.headers.get("content-length") ?? 0);
   if (Number.isFinite(announced) && announced > maxBytes) {
-    throw new Error(`Downloaded media exceeds maximum allowed size (${Math.round(maxBytes / (1024 * 1024))} MB).`);
+    await response.body?.cancel();
+    throw tooLarge();
   }
-  const reader = response.body?.getReader();
+  const bytes = await readStreamWithin(response.body, maxBytes);
+  if (!bytes) throw tooLarge();
+  return bytes;
+}
+
+/** The whole stream, or null as soon as it holds more than `maxBytes`. */
+export async function readStreamWithin(stream: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<Uint8Array | null> {
+  const reader = stream?.getReader();
   if (!reader) return new Uint8Array();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -446,7 +461,7 @@ async function readResponseWithin(response: Response, maxBytes: number): Promise
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel();
-        throw new Error(`Downloaded media exceeds maximum allowed size (${Math.round(maxBytes / (1024 * 1024))} MB).`);
+        return null;
       }
       chunks.push(value);
     }
@@ -528,7 +543,10 @@ function cleanErrorFromJson(payload: unknown): string | null {
 }
 
 async function readHttpError(label: string, response: Response): Promise<MediaHttpError> {
-  const text = await response.text().catch(() => "");
+  const text = await readResponseWithin(response, MAX_ERROR_BODY_BYTES).then(
+    (bytes) => new TextDecoder().decode(bytes),
+    () => "",
+  );
   if (text) {
     try {
       const message = cleanErrorFromJson(JSON.parse(text));
@@ -540,8 +558,8 @@ async function readHttpError(label: string, response: Response): Promise<MediaHt
   return new MediaHttpError(`${label} (HTTP ${response.status}).`, response.status);
 }
 
-async function parseJsonStrict(response: Response, label: string): Promise<unknown> {
-  const text = await response.text();
+async function parseJsonStrict(response: Response, label: string, maxBytes = MAX_IMAGE_REPLY_BYTES): Promise<unknown> {
+  const text = new TextDecoder().decode(await readResponseWithin(response, maxBytes, `${label} response`));
   try {
     return JSON.parse(text);
   } catch {
@@ -820,7 +838,10 @@ async function consumeOpenAIImageSse(
   const reader = response.body?.getReader();
   if (!reader) throw new Error("Image generation stream ended with no response body.");
   const decoder = new TextDecoder();
+  const frameEnd = /\r?\n\r?\n/;
   let buffer = "";
+  // Searching all of the buffer on every chunk would take half a minute for a large image.
+  let endOfPreviousText = "";
   let completed: ParsedImageStreamResult = { b64Json: null };
 
   const handleFrame = (rawFrame: string) => {
@@ -876,12 +897,19 @@ async function consumeOpenAIImageSse(
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      const text = decoder.decode(value, { stream: true });
+      buffer += text;
+      const newestText = endOfPreviousText + text;
+      endOfPreviousText = newestText.slice(-3);
       let match: RegExpExecArray | null;
-      while ((match = /\r?\n\r?\n/.exec(buffer)) !== null) {
+      while (frameEnd.test(newestText) && (match = frameEnd.exec(buffer)) !== null) {
         const frame = buffer.slice(0, match.index);
         buffer = buffer.slice(match.index + match[0].length);
         handleFrame(frame);
+      }
+      if (buffer.length > MAX_IMAGE_REPLY_BYTES) {
+        await reader.cancel();
+        throw new MediaFatalError("Image generation stream sent an event larger than an image may be.");
       }
     }
     buffer += decoder.decode();
@@ -2032,7 +2060,7 @@ export async function getGeminiVideoJob(
     signal: combineSignals(VIDEO_STATUS_TIMEOUT_MS, options.signal),
   });
   if (!response.ok) throw await readHttpError("Gemini video status check failed", response);
-  const payload = await parseJsonStrict(response, "Gemini video status");
+  const payload = await parseJsonStrict(response, "Gemini video status", MAX_VIDEO_REPLY_BYTES);
   if (!isPlainObject(payload)) throw new Error("Gemini video status returned an unexpected response shape.");
 
   if (payload.done === true) {

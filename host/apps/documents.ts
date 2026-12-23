@@ -888,13 +888,14 @@ export class AppDocuments {
 
   /**
    * The document in the plugin's words, and the latest changes, for the agent, saying first what it took up from
-   * another conversation, since the agent asked for the app without opening a file of its own.
+   * another conversation, since the agent asked for the app without opening a file of its own; `part` is the part of the
+   * document it asked for.
    */
-  describe(conversationId: string, appName: string | undefined, { namesGuide = false }: { namesGuide?: boolean } = {}): string {
+  describe(conversationId: string, appName: string | undefined, { namesGuide = false, part }: { namesGuide?: boolean; part?: string } = {}): string {
     const { opened, takenUp } = this.openFor(conversationId, appName);
     const pointer = this.openedIn.get(pointerKeyOf(conversationId, opened.plugin.manifest.name));
     if (pointer?.documentId === opened.id) pointer.historyMovesRead = opened.historyMoves;
-    return takenUpWords(takenUp) + this.described(opened, namesGuide, pointer?.selection ?? null);
+    return takenUpWords(takenUp) + this.described(opened, namesGuide, pointer?.selection ?? null, part);
   }
 
   /**
@@ -1485,12 +1486,12 @@ export class AppDocuments {
     return this.guarded(() => host.apply(document, change.operation, change.author));
   }
 
-  private described(opened: AppDocument, namesGuide: boolean, selection: string | null): string {
+  private described(opened: AppDocument, namesGuide: boolean, selection: string | null, part: string | undefined): string {
     const { name, title, guide } = opened.plugin.manifest;
     const guideLine = namesGuide && guide !== undefined ? `\n${title}'s guide says how to work in it and which operations it takes: read ${PLUGIN_GUIDE_TOOL}({ plugin: "${name}" }) once before you change the document.` : "";
     const heading = `${documentWords(opened)}${guideLine}`;
     if (opened.problem) return `${heading}\n\n${opened.fileProblem ? opened.problem : `The file can't be read: ${opened.problem}`}`;
-    const description = this.guarded(() => opened.plugin.host.describe(opened.document));
+    const description = this.guarded(() => opened.plugin.host.describe(opened.document, part?.trim() ? { part: part.trim() } : {}));
     const recent = opened.changes.slice(-CHANGES_DESCRIBED).map(({ seq, author, summary, undone }) => `${seq}. ${authorWords(author)}: ${summary}${undone ? " (the user undid it)" : ""}`);
     return [
       heading,

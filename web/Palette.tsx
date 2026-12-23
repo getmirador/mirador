@@ -1,25 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { t } from "./i18n/index.ts";
-import { shortcutHelp, terminalShortcutKeys } from "./shortcuts.ts";
+import { matchesQuery, paletteSections, type PaletteEntry, type PaletteSectionId } from "./palette-sections.ts";
+import { terminalShortcutKeys, useShortcutHelp, type ShortcutGroup } from "./shortcuts.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 
-export interface PaletteEntry {
-  id: string;
-  label: string;
-  detail?: string;
-  kind: "conversation" | "action";
-  run: () => void;
-}
-
-/** Every word of the query must appear somewhere in the entry, in any order. */
-export function matchesQuery(query: string, entry: Pick<PaletteEntry, "label" | "detail">) {
-  const haystack = `${entry.label} ${entry.detail ?? ""}`.toLowerCase();
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((word) => haystack.includes(word));
-}
+const sectionHeadings: Record<PaletteSectionId, string> = {
+  waiting: t.shell.sidebar.waitingForYou,
+  recent: t.shell.palette.recent,
+  actions: t.shell.palette.actions,
+  startedByAgents: t.shell.palette.startedByAgents,
+};
 
 /** A dialog that closes on a press outside it, and on Escape where `closesOnEscape` says so and nothing in it took the key first. */
 export function Modal({ label, className, onClose, closesOnEscape = false, children }: { label: string; className: string; onClose: () => void; closesOnEscape?: boolean; children: ReactNode }) {
@@ -38,15 +28,18 @@ export function Modal({ label, className, onClose, closesOnEscape = false, child
   );
 }
 
-export function Palette({ entries, onClose }: { entries: PaletteEntry[]; onClose: () => void }) {
+const keepFocusInSearch = (event: MouseEvent) => event.preventDefault();
+
+export function Palette({ entries, openConversationId, onClose }: { entries: PaletteEntry[]; openConversationId: string | null; onClose: () => void }) {
   const [query, setQuery] = useState("");
   const typingAidAttributes = useTypingAidAttributes();
   const [highlighted, setHighlighted] = useState(0);
-  const visible = useMemo(() => entries.filter((entry) => matchesQuery(query, entry)), [entries, query]);
+  const sections = useMemo(() => paletteSections(entries, query, openConversationId), [entries, query, openConversationId]);
+  const options = sections.flatMap((section) => section.entries);
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => setHighlighted(0), [query]);
   useEffect(() => {
-    list.current?.children[highlighted]?.scrollIntoView({ block: "nearest" });
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [highlighted]);
 
   const run = (entry: PaletteEntry | undefined) => {
@@ -54,7 +47,7 @@ export function Palette({ entries, onClose }: { entries: PaletteEntry[]; onClose
     onClose();
     entry.run();
   };
-  const move = (step: number) => setHighlighted((index) => Math.min(Math.max(index + step, 0), visible.length - 1));
+  const move = (step: number) => setHighlighted((index) => Math.min(Math.max(index + step, 0), options.length - 1));
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const step = event.key === "ArrowDown" || (event.ctrlKey && event.key === "n") ? 1 : event.key === "ArrowUp" || (event.ctrlKey && event.key === "p") ? -1 : 0;
     if (step) {
@@ -62,10 +55,28 @@ export function Palette({ entries, onClose }: { entries: PaletteEntry[]; onClose
       move(step);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      run(visible[highlighted]);
+      run(options[highlighted]);
     } else if (event.key === "Escape") {
       onClose();
     }
+  };
+  const option = (entry: PaletteEntry) => {
+    const isHighlighted = entry === options[highlighted];
+    const rightSide = [entry.detail, entry.aside].filter(Boolean).join(" · ");
+    return (
+      <div
+        key={entry.id}
+        role="option"
+        aria-selected={isHighlighted}
+        className={`${entry.kind} ${isHighlighted ? "highlighted" : ""}`}
+        onMouseMove={() => setHighlighted(options.indexOf(entry))}
+        onClick={() => run(entry)}
+      >
+        {entry.dot}
+        <span className="entry-label">{entry.label}</span>
+        {rightSide && <span className="entry-detail">{rightSide}</span>}
+      </div>
+    );
   };
 
   return (
@@ -80,53 +91,73 @@ export function Palette({ entries, onClose }: { entries: PaletteEntry[]; onClose
         onKeyDown={onKeyDown}
       />
       <ul ref={list} role="listbox" aria-label={t.shell.palette.results}>
-        {visible.map((entry, index) => (
-          <li
-            key={entry.id}
-            role="option"
-            aria-selected={index === highlighted}
-            className={`${entry.kind} ${index === highlighted ? "highlighted" : ""}`}
-            onMouseMove={() => setHighlighted(index)}
-            onClick={() => run(entry)}
-          >
-            <span className="entry-label">{entry.label}</span>
-            {entry.detail && <span className="entry-detail">{entry.detail}</span>}
+        {sections.map((section) => (
+          <li key={section.id} role="group" aria-labelledby={`palette-${section.id}`}>
+            <div id={`palette-${section.id}`} className="palette-heading" onMouseDown={keepFocusInSearch}>
+              {sectionHeadings[section.id]}
+            </div>
+            {section.entries.map(option)}
           </li>
         ))}
-        {visible.length === 0 && <li className="none">{t.shell.palette.nothingMatches}</li>}
+        {options.length === 0 && <li className="none">{t.shell.palette.nothingMatches}</li>}
       </ul>
     </Modal>
   );
 }
 
-export function ShortcutHelp({ onClose }: { onClose: () => void }) {
+/** The groups' shortcuts whose keys or action hold every word of the query, leaving out a group with none. */
+export const shortcutsMatching = (query: string, groups: ShortcutGroup[]) =>
+  groups
+    .map(({ title, shortcuts }) => ({ title, shortcuts: shortcuts.filter(({ keys, action }) => matchesQuery(query, { label: action, detail: `${keys} ${title}` })) }))
+    .filter(({ shortcuts }) => shortcuts.length > 0);
+
+export function ShortcutHelp({ onClose, onCustomize }: { onClose: () => void; onCustomize?: () => void }) {
+  const [query, setQuery] = useState("");
+  const typingAidAttributes = useTypingAidAttributes();
+  const words = t.shell.shortcuts;
+  const helpGroups = useShortcutHelp();
   useEffect(() => {
     const closeOnEscape = (event: globalThis.KeyboardEvent) => event.key === "Escape" && onClose();
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [onClose]);
+  const groups = shortcutsMatching(query, helpGroups);
   return (
-    <Modal label={t.shell.shortcuts.title} className="shortcut-help" onClose={onClose}>
+    <Modal label={words.title} className="shortcut-help" onClose={onClose}>
       <header>
-        <h2>{t.shell.shortcuts.title}</h2>
+        <h2>{words.title}</h2>
         <button className="icon" title={t.shell.close} aria-label={t.shell.close} onClick={onClose}>
           ×
         </button>
       </header>
-      <table>
-        <tbody>
-          {shortcutHelp().map(({ keys, action }) => (
-            <tr key={keys}>
-              <td>
-                <kbd>{keys}</kbd>
-              </td>
-              <td>{action}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="hint">{t.shell.shortcuts.workInCanvas}</p>
-      {terminalShortcutKeys() && <p className="hint">{t.shell.shortcuts.chromeKeeps}</p>}
+      <input {...typingAidAttributes} autoFocus type="text" className="shortcut-filter" aria-label={words.filter} placeholder={words.filter} value={query} onChange={(event) => setQuery(event.target.value)} />
+      {groups.map(({ title, shortcuts }) => (
+        <section key={title} aria-label={title}>
+          <h3>{title}</h3>
+          <table>
+            <tbody>
+              {shortcuts.map(({ keys, action }) => (
+                <tr key={action}>
+                  <td>
+                    <kbd>{keys}</kbd>
+                  </td>
+                  <td>{action}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+      {groups.length === 0 && <p className="hint">{words.noMatch(query)}</p>}
+      <p className="hint">{words.workInCanvas}</p>
+      {terminalShortcutKeys() && <p className="hint">{words.chromeKeeps}</p>}
+      {onCustomize && (
+        <p className="shortcut-help-footer">
+          <button type="button" className="link" onClick={onCustomize}>
+            {words.customize}
+          </button>
+        </p>
+      )}
     </Modal>
   );
 }

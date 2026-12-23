@@ -43,10 +43,13 @@ export const hints: Messages["hints"] = {
   dictate: "Beszélj gépelés helyett. Koppints az indításhoz; megáll, ha szünetet tartasz vagy újra koppintasz; vagy tartsd lenyomva, amíg beszélsz. Amit mondtál, a kurzor helyére kerül.",
   dictateOff: "A diktáláshoz beszédfelismerés kell. A Beállítások → Hang részben kapcsolhatod be.",
   yolo:
-    "Mindent jóváhagy kérdezés nélkül.\n\nAmikor az ágens engedélyt kér egy eszköz futtatására, a host azonnal az ágens saját „allow” lehetőségével válaszol, ahelyett hogy kártyát mutatna neked. Bekapcsoláskor a már várakozó kérést is jóváhagyja. Azok a kérések, amelyekben nincs engedélyező lehetőség, továbbra is megkérdeznek.\n\nEz független az ágens Módjától: azok az eszközök, amelyeket a Mód már enged, sosem kérdeznek. Beszélgetésenként mentődik.",
+    "Mindent jóváhagy kérdezés nélkül.\n\nAmikor az ágens engedélyt kér egy eszköz futtatására, a host azonnal az ágens saját „allow” lehetőségével válaszol, ahelyett hogy kártyát mutatna neked. Bekapcsoláskor a már várakozó kérést is jóváhagyja. Azok a kérések, amelyekben nincs engedélyező lehetőség, továbbra is megkérdeznek, és az ezen a gépen futó alkalmazások irányításához is a te engedélyed kell.\n\nEz független az ágens Módjától: azok az eszközök, amelyeket a Mód már enged, sosem kérdeznek. Beszélgetésenként mentődik.",
   conversationSettings:
     "A beszélgetés profilja, ágense, modellje és többi beállítása.\n\nA profil csak a kezdőértékeiket adja meg: ha itt változtatod őket, a profil nem változik.",
   yoloOn: "A YOLO be van kapcsolva: az ágens eszközhívásait kérdezés nélkül jóváhagyja. A beszélgetés beállításaiban kapcsolhatod ki.",
+  computerYolo:
+    "Az ágens kérdezés nélkül irányíthat bármilyen alkalmazást ezen a gépen.\n\nBekapcsoláskor a már várakozó ilyen kérést is jóváhagyja. Az egered és a billentyűzeted átvételéhez továbbra is engedélyt kér, és minden máshoz is: a YOLO külön kapcsoló. Beszélgetésenként mentődik.",
+  computerYoloOn: "A Gép-YOLO be van kapcsolva: az ágens kérdezés nélkül irányíthat bármilyen alkalmazást ezen a gépen. A beszélgetés beállításaiban kapcsolhatod ki.",
   profile:
     "A profil (környezeti változók és indítás előtti parancs), amellyel az ágens fut.\n\nMinden profil saját ágensfolyamatot futtat. Váltáskor ez a munkamenet bezárul a jelenlegi folyamaton, és az újon folytatódik, így az ágens megtartja az egész beszélgetést, kivéve, ha az új profil az ágens munkameneteit más mappában tartja. A modell visszaáll az új profil alapértelmezettjére.\n\nHa váltasz, miközben az ágens dolgozik, leáll a köre, a munkamenet átkerül, és az ágens ott folytatja, ahol abbahagyta; a sorba állított üzeneteid ezután mennek ki.\n\nAz a profil, amely az ágens munkameneteit más mappában tartja, új munkamenetet kezd, és ugyanígy egy másik ágens profilja (a pi ugyanabban a munkamenetben folytatja, más PI_CODING_AGENT_DIR mellett is). Ha a beszélgetés már elkezdődött, az ágens nem tudja folytatni az előző munkamenetet, ezért a következő üzenettel szövegként megkapja az eddigi beszélgetést, és a váltásnál leállított kör újra kimegy. A mellékszál és a szobának dolgozó beszélgetés a saját ágensén marad.",
   questions:
@@ -56,6 +59,8 @@ export const hints: Messages["hints"] = {
     "Csak erre a beszélgetésre. „A profilból” azt követi, amit a profil a Profilokban beállít. A „Csak ebben a beszélgetésben” alatti választás profilváltásig vagy az × megnyomásáig marad.",
   conversationPluginSwitch:
     "Csak erre a beszélgetésre. Ha azt választod, amit a profil a Profilokban beállít, újra a profilt követi. Más választás profilváltásig vagy az × megnyomásáig marad.",
+  saveConversationPluginSettings:
+    "A beszélgetés választásait ennél a bővítménynél a profiljába menti. A profil többi beszélgetése is ezeket kapja, kivéve ahol maga választott mást.",
   configOption:
     "Ezt a beállítást az ágens kínálja a munkamenethez. Ha módosítod, az új értéket elküldi az ágensnek (ACP session/set_config_option), amely erre a beszélgetésre alkalmazza.",
   dismissNewerVersion: "Elrejti, amíg nem jelenik meg még újabb. A Beállítások › Névjegy továbbra is mutatja.",
@@ -95,6 +100,7 @@ export const hints: Messages["hints"] = {
   thisComputer: "Ennek a számítógépnek a saját munkaterületei és beszélgetései",
   manageMachines: "Gépek hozzáadása vagy eltávolítása",
   machineColor: "Adj színt ennek a gépnek, hogy megkülönböztesd. Ez a számítógép jegyzi meg.",
+  machineGrip: "Húzd, hogy módosítsd a gépek sorrendjét itt és a sávon.",
   machineEditor: "Állítsd be, hogyan nyissa meg a Megnyitás szerkesztőben ennek a gépnek a fájljait ezen a számítógépen, SSH-n vagy saját paranccsal.",
   machineColorStyle:
     "Hol mutatja a színét egy gép, amelynek színt adtál: csak a sávgombján, vagy egy csíkként a nézete tetején is, így egy pillantásból látod, melyik gépen dolgozol. Színt a Gépek… menüpontban adhatsz egy gépnek.",
@@ -184,6 +190,7 @@ export const hints: Messages["hints"] = {
     "Az ágens által indított, még dolgozó alágensek, amelyek az üzenetmező fölött is szerepelnek; kattints az első megnyitásához. A háttérben indított alágens addig számít, amíg az őt indító kör véget nem ér, mert addig semmi sem jelzi, hogy befejeződött.",
   find: "Szöveg keresése bárhol ebben a beszélgetésben: a még be nem töltött korábbi bejegyzésekben és az összecsukott kártyákban is, amelyek ott nyílnak ki, ahol találat van.",
   findInRoom: "Szöveg keresése bárhol ebben a szobában, a témáiban is, amelyek ott nyílnak ki, ahol találat van.",
+  conversationMore: "Kérdezhetsz erről a beszélgetésről egy mellékszálban, elágaztathatod, emlékeztetőt kérhetsz rá, vagy kitöltheted vele a munkaterületet.",
   fork: "Ennek a beszélgetésnek a másolata egy új beszélgetésbe, ugyanazon a profilon; ez a beszélgetés változatlan marad. Az itt futó kör folytatódik, a másolatban az lesz, amit az ágens eddig elmentett belőle. Akkor lehetséges, ha az ágens már dolgozott egy üzeneten itt.",
   forkThroughTurn: "Ezt a beszélgetést e körig, a válaszával együtt, egy új beszélgetésbe másolja ugyanazon a profilon, azzal együtt, amit a vászon addig mutatott; ez a beszélgetés változatlan marad. A másolat ugyanazokon a fájlokon dolgozik, úgy, ahogy most vannak.",
   forkFromSummary:
@@ -220,6 +227,10 @@ export const hints: Messages["hints"] = {
   shellFontSize: "A shell-blokkok szövegének mérete az alkalmazás szövegméretéhez képest.",
   timestamps: "Kikapcsolva: az idő minden szerző neve mellett látszik, egy későbbi soron pedig akkor, ha fölé viszed az egeret.\nBekapcsolva: minden sor mutatja az idejét.",
   codeWrap: "Kikapcsolva: a kódblokk hosszú sorai oldalra görgethetők.\nBekapcsolva: a sorok tördelődnek, hogy elférjenek. A Másolás és a kijelölt szöveg másolása továbbra is az eredeti sorokat viszi.\nA kódblokkok saját Tördelés gombja csak az adott blokkot állítja át.",
+  foldFinishedTurns: "Kikapcsolva: a kész kör minden lépése látszik.\nBekapcsolva: ha egy kör kész, a lépései helyett egyetlen sor áll az üzeneted és a válasz között, például „28 lépés · 6 perc · 4 szerkesztett fájl”. A sorra kattintva megjelennek. A futó kör mindig mutatja a lépéseit.",
+  foldTurn: "A kör lépéseinek összecsukása ebbe a sorba.",
+  unfoldTurn: "Megmutatja, mit csinált az ágens ebben a körben a válasza előtt.",
+  turnHeldOpen: "A keresésnek van találata ebben a körben, ezért a lépései nyitva maradnak, amíg be nem zárod a keresősávot.",
   wrapCodeBlock: "Tördeli a blokk hosszú sorait, hogy elférjenek. A Másolás továbbra is az eredeti sorokat viszi.",
   unwrapCodeBlock: "A blokk hosszú sorai oldalra görgethetők.",
   pulses:
@@ -457,6 +468,7 @@ export const hints: Messages["hints"] = {
   canvasNewer: "A vászon következő elemének megjelenítése.",
   canvasHistory: "Minden, amit az ágens ebben a beszélgetésben rajzolt vagy kérdezett, a legújabbal kezdve.",
   canvasPageTab: "Vissza ahhoz, amit az ágens a vásznon mutatott.",
+  canvasOtherTabs: "Lapok, amelyek nem férnek ki a sávra. Szélesítsd a vásznat, hogy visszakerüljenek.",
   canvasMore:
     "Amit a vászon tartalmával tehetsz: keresés az oldalon, másolás vagy mentés, megnyitás saját ablakban, lépés a régebbi vagy újabb elemre, vagy a vászon kiürítése (semmi sem törlődik: az elem az előzményekben marad). Keskeny panelen a sáv többi gombja is itt van, ahogy a munkaterület más beszélgetései által használt alkalmazások is.",
   canvasPoint:
@@ -472,6 +484,7 @@ export const hints: Messages["hints"] = {
   shownFileDownload: "Letölti a fájlt a host gépéről erre a készülékre.",
   canvasApp: "Az alkalmazás, amelyet ez a beszélgetés tart nyitva, és amelyet te és az ágense együtt módosítotok. A munkaterület egy másik beszélgetésének saját dokumentuma van.",
   canvasWorkspaceTab: "Egy bővítmény lapja ehhez a munkaterülethez, amely a munkaterület minden beszélgetésében ugyanaz.",
+  canvasConversationTab: "Egy bővítmény lapja ehhez a beszélgetéshez: a munkaterület többi beszélgetésének saját lapja van.",
   canvasRoomTab: "Egy bővítmény lapja ehhez a szobához, amelyet a szobában mindenki lát.",
   canvasMedia: "Képek és videók generálása, szerkesztése és böngészése a beszélgetés mellett.",
   canvasChecklist:

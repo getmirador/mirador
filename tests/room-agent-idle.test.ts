@@ -13,6 +13,7 @@ import { parseEnvironment } from "../shared/profile-environment.ts";
 import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
 import { ALL_OF_CLAUDE_SETUP, NO_ENVIRONMENT_CHOICES, roomSetupFingerprint } from "../shared/room-agent-setup.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
+import { until } from "./until.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "room-agent-idle-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -54,6 +55,7 @@ test("a room conversation's agent process stops once it sat idle after its turn;
   const { inside, stops, room, owners, turnEnded } = roomAndOwnersConversations();
   turnEnded(room);
   turnEnded(owners);
+  await until(() => stops.length > 0);
   await Bun.sleep(IDLE_MS * 4);
   expect(stops).toEqual(["room"]);
   expect([...inside.agentProcesses.keys()]).toEqual([profile.id]);

@@ -673,6 +673,15 @@ export interface PluginStatuslineChips {
  */
 export type WaitingFor = "permission" | "question" | "network" | "finished" | "error" | "unread";
 
+/** What an agent asks to do on the computer it runs on, in the user's name: work in a desktop app, or bring it to the front with the mouse and keyboard. */
+export interface ComputerRequest {
+  /** The app's name as the user knows it. */
+  app: string;
+  wants: "control" | "foreground";
+  /** What working in the app opens up besides the app itself: any command in a terminal, the sites you are signed in to in a browser. */
+  reach?: "terminal" | "browser";
+}
+
 /** A tool the agent waits for your approval of: what it would do, and the answers the agent offers. */
 export interface PendingPermissionRequest {
   kind: "permission";
@@ -690,6 +699,7 @@ export interface PendingPermissionRequest {
   command: string | null;
   description: string | null;
   options: PermissionOption[];
+  computer?: ComputerRequest;
 }
 
 /** A canvas question the agent waits on: its first question and that question's answers, without their pages. */
@@ -851,6 +861,11 @@ export interface Conversation {
   askMode: AskMode;
   /** YOLO: the app approves whatever the agent asks permission for, without asking the user. */
   bypassPermissions: boolean;
+  /**
+   * The computer's own YOLO: the app approves what `computerYoloCovers` without asking, which YOLO itself never does.
+   * Set only when it is on; no other conversation takes it from this one.
+   */
+  computerYolo?: boolean;
   status: ConversationStatus;
   statusDetail: string | null;
   /** What the host is busy with while the conversation starts, for the page to say in its own language; statusDetail says it in English. */
@@ -876,6 +891,8 @@ export interface Conversation {
   lastWords: string | null;
   /** What the agent does now, while a turn runs; kept in memory only. */
   activity: Activity | null;
+  /** When the turn running now began, messages that joined it since not counted; kept in memory only. */
+  turnBegunAt?: number;
   configOptions: SessionConfigOption[];
   /** Its place among its workspace's conversations in the sidebar. */
   position: number;
@@ -1012,8 +1029,11 @@ export type ConversationEvent =
    */
   | { type: "steered-messages-returned"; seqs: number[]; commandIds?: string[] }
   | { type: "acp"; update: SessionUpdate }
-  /** `edits`: the files the tool would change, as the host found the change in each, for a request that changes files. */
-  | { type: "permission"; permissionId: string; toolCall: ToolCallUpdate; options: PermissionOption[]; edits?: EditDiff[] }
+  /**
+   * `edits`: the files the tool would change, as the host found the change in each, for a request that changes files.
+   * `computer`: the host's own request, for a computer tool, which the page words itself.
+   */
+  | { type: "permission"; permissionId: string; toolCall: ToolCallUpdate; options: PermissionOption[]; edits?: EditDiff[]; computer?: ComputerRequest }
   | { type: "permission-resolved"; permissionId: string; optionId: string | null }
   /** `cutShortByRestart`: the host came back up with nobody answering the turn, so it ended without a reply. */
   | ({ type: "turn-end"; stopReason: StopReason; cutShortByRestart?: true } & TurnSpend)

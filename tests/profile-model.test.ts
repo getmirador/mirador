@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
+import type { SessionConfigOption, SessionNotification } from "@agentclientprotocol/sdk/unstable";
 import { loadConfig } from "../host/config.ts";
 import { ConversationService } from "../host/conversations.ts";
 import { Hub } from "../host/hub.ts";
@@ -39,7 +39,7 @@ function optionsOn(model: string, effort: string): SessionConfigOption[] {
 }
 
 /** An agent that writes down each option change it takes and the choices each message went out on. */
-function agentStartingOn(model: string, effort: string) {
+function agentStartingOn(model: string, effort: string, listModelsLate = (_sessionId: string) => {}) {
   const heard: string[] = [];
   let on = { model, effort };
   let sessions = 0;
@@ -57,19 +57,28 @@ function agentStartingOn(model: string, effort: string) {
       return { stopReason: "end_turn" };
     },
     closeSession: async () => {},
+    optionsOnceOffering: async (sessionId: string, answered: SessionConfigOption[]) => {
+      listModelsLate(sessionId);
+      return answered;
+    },
   };
   return { agent, heard };
 }
 
 /** A workspace whose new conversations run on one profile, on `model` and `effort` where the profile names them. */
-function hostOnProfile({ model = null, effort = null }: { model?: string | null; effort?: string | null } = {}) {
+function hostOnProfile({ model = null, effort = null, listsLate = [] }: { model?: string | null; effort?: string | null; listsLate?: string[] } = {}) {
   const store = new Store(":memory:");
   const project = join(scratch, `project-${crypto.randomUUID()}`);
   mkdirSync(project);
   store.saveProfile({ id: "p1", name: "p", harness: "opencode", environment: "", prelaunch: "", model, mode: null, effort, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [], createdAt: 1 });
   store.insertWorkspace({ id: "w1", name: "p", path: project, defaultLaunch: { harness: "opencode", profileId: "p1" }, createdAt: 1 });
   const config = loadConfig({ MIRADOR_DATA_DIR: join(scratch, `data-${crypto.randomUUID()}`) });
-  const { agent, heard } = agentStartingOn("default", "medium");
+  const { agent, heard } = agentStartingOn("default", "medium", (sessionId) => {
+    const [models, ...others] = optionsOn("default", "medium");
+    const configOptions = [{ ...models, options: listsLate.map((value) => ({ value, name: value })) } as SessionConfigOption, ...others];
+    if (listsLate.length > 0) hearUpdate({ sessionId, update: { sessionUpdate: "config_option_update", configOptions } });
+  });
+  const hearUpdate = (notification: SessionNotification) => (conversations as unknown as { handleSessionUpdate(notification: SessionNotification): void }).handleSessionUpdate(notification);
   const conversations = new ConversationService(store, new Hub(), config, {} as never, {} as never, {} as never, new SystemNotifications(store, new Hub()));
   (conversations as unknown as { agentProcesses: Map<string, unknown> }).agentProcesses.set("p1", agent);
   const conversation = conversations.create("w1", { harness: "opencode", profileId: "p1" });
@@ -120,6 +129,15 @@ test("a model the agent does not offer leaves the conversation on its own and sa
 
   expect(heard).toEqual(["prompt on default at medium"]);
   expect(problems()).toEqual(["could-not-set-option"]);
+});
+
+test("a model of a provider the agent lists a moment after it opened the session is taken before the first message goes out", async () => {
+  const { conversations, heard, problems, conversationId } = hostOnProfile({ model: "corp/fast", listsLate: ["default", "corp/fast"] });
+
+  await conversations.send(conversationId, "go");
+
+  expect(heard).toEqual(["set model to corp/fast", "prompt on corp/fast at medium"]);
+  expect(problems()).toEqual([]);
 });
 
 test("a model the profile named for its whole conversation goes under the one a plugin asked this one to start on", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { awakeCommand, KeepAwakeHold, wantsAwake, type HoldAwake } from "../host/keep-awake.ts";
+import { awakeCommand, displayAwakeCommand, KeepAwakeHold, wantsAwake, type HoldAwake } from "../host/keep-awake.ts";
 
 function recordedHolds() {
   const events: string[] = [];
@@ -51,5 +51,11 @@ describe("keeping the computer awake", () => {
     expect(awakeCommand("darwin", 42)).toEqual(["caffeinate", "-i", "-w", "42"]);
     expect(awakeCommand("linux", 42)).toEqual(expect.arrayContaining(["systemd-inhibit", "--what=idle", "tail", "--pid=42"]));
     expect(awakeCommand("win32", 42)).toBeNull();
+  });
+
+  test("holds the display awake on macOS for as long as the host's process lives", () => {
+    expect(displayAwakeCommand("darwin", 42)).toEqual(["caffeinate", "-d", "-w", "42"]);
+    expect(displayAwakeCommand("linux", 42)).toBeNull();
+    expect(displayAwakeCommand("win32", 42)).toBeNull();
   });
 });

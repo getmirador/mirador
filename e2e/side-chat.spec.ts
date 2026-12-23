@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, clickWorkspaceButton, conversationSettings, createProfile, openProfiles, openSettings, sendMessage, signIn, startConversation, turnOnYolo, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
+import { addWorkspace, chooseFromConversationMore, clickWorkspaceButton, conversationSettings, createProfile, openProfiles, openSettings, sendMessage, signIn, startConversation, turnOnYolo, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 import type { ClientMessage } from "../shared/protocol.ts";
 
@@ -229,7 +229,7 @@ test("text selected in the conversation is quoted into a new side chat, or into 
   await expect(sideChat().locator(".composer .stop")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(sideChat()).toHaveCount(0);
-  await mainChat().getByRole("button", { name: "Side chat", exact: true }).click();
+  await chooseFromConversationMore(page, "Side chat");
   await expect(sideChat().locator(".side-chat-heading h2")).toHaveText("New question");
   await page.keyboard.press("Alt+KeyB");
   await expect(sideChat()).toHaveCount(0);
@@ -334,7 +334,7 @@ test("an agent that can't copy its session hears the conversation as text with t
 test("the divider beside a side chat drags it wider, keeps that width after a reload and gives way to the conversation in a smaller window, the arrow keys step it, and a double-click puts it back", async () => {
   await startOn("Fresh");
   await page.locator(".layout-toggles:visible").getByRole("button", { name: "Hide canvas" }).click();
-  await mainChat().getByRole("button", { name: "Side chat", exact: true }).click();
+  await chooseFromConversationMore(page, "Side chat");
   const divider = page.getByRole("separator", { name: "Resize the side panel" });
   await expect(divider).toHaveAttribute("aria-orientation", "vertical");
   const sideWidth = async () => (await sideChat().boundingBox())!.width;
@@ -402,7 +402,7 @@ test("Antigravity's side chats only read, unless Settings or their workspace let
     await expect(dialog).toBeHidden();
     await sideChat().locator(".composer textarea").focus();
     await page.keyboard.press("Escape");
-    await mainChat().getByRole("button", { name: "Side chat", exact: true }).click();
+    await chooseFromConversationMore(page, "Side chat");
     await expect(sideChat().locator(".side-chat-heading h2")).toHaveText("New question");
     await expect(sideChat().locator(".side-chat-access")).toHaveText("Read-only");
     await page.keyboard.press("Alt+KeyB");
@@ -636,7 +636,7 @@ test("a side chat that fails to start shows the error, clears Starting, and keep
   await profiles.getByRole("button", { name: "Confirm: Delete profile" }).click();
   await profiles.getByRole("button", { name: "Close" }).click();
 
-  await page.locator(".chat-header:visible").getByRole("button", { name: "Side chat" }).click();
+  await chooseFromConversationMore(page, "Side chat");
   const textarea = sideChat().getByPlaceholder("Ask about this conversation…");
   await textarea.fill("Why did this test fail?");
   await sideChat().getByRole("button", { name: "Ask" }).click();

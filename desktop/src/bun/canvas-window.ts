@@ -5,6 +5,7 @@ import { navigationRules } from "../core/navigation.ts";
 import { frameAtDrop, frameToOpenWith, readWindowFrame, WindowFrameKeeper } from "../core/window-frame.ts";
 import { giveWindowIcon } from "../core/window-icon.ts";
 import { giveNonceScript, onOriginScript, pageRequest } from "../core/window-menu.ts";
+import { prepareNativeFileDrag, startNativeFileDrag } from "./file-drag.ts";
 import { guardWindowOrigin, type WindowOriginGuard } from "./window-origin-guard.ts";
 
 interface HostMessageEvent {
@@ -63,6 +64,7 @@ export class CanvasWindow {
         spellCheck: this.spellCheckEnabled(),
       });
       if (process.platform === "win32" && window.ptr !== null) giveWindowIcon(BigInt(window.ptr), join(PATHS.RESOURCES_FOLDER, "app.ico"));
+      prepareNativeFileDrag(window);
       // The navigationRules constructor option is ignored by Electrobun 2.0.2; only this call takes effect.
       window.webview.setNavigationRules(navigationRules([this.appOrigin, ...this.framedOrigins]));
       const rememberFrame = () => this.frameKeeper.remember(window.getFrame());
@@ -126,6 +128,7 @@ export class CanvasWindow {
     if (request?.type === "window-title") window.setTitle(request.title);
     if (request?.type === "close-canvas-window") window.close();
     if (request?.type === "canvas-sync") this.onCanvasSync(request.message);
+    if (request?.type === "start-file-drag") startNativeFileDrag(window, request.paths);
     if (request?.type === "open-link" && !request.url.startsWith(`${this.appOrigin}/`)) Utils.openExternal(request.url);
   }
 }

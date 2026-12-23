@@ -32,11 +32,11 @@ export interface WorkspaceOpenState {
   currentWorkspaceId: string | null;
 }
 
-/** The shown workspace's plugin tabs follow their host code: now, after each reconnect, and on every change. */
-export function useWorkspaceTabsSubscribed(status: ConnectionStatus, workspaceId: string | undefined, pluginsWithTabs: number) {
+/** The shown workspace's plugin tabs follow their host code, in the conversation whose canvas is in front: now, after each reconnect, and on every change. */
+export function useWorkspaceTabsSubscribed(status: ConnectionStatus, workspaceId: string | undefined, conversationId: string | null, pluginsWithTabs: number) {
   useEffect(() => {
-    if (status === "open" && workspaceId && pluginsWithTabs > 0) connection.send({ type: "plugin-tab.subscribe", workspaceId });
-  }, [status, workspaceId, pluginsWithTabs]);
+    if (status === "open" && workspaceId && conversationId !== null && pluginsWithTabs > 0) connection.send({ type: "plugin-tab.subscribe", workspaceId, conversationId });
+  }, [status, workspaceId, conversationId, pluginsWithTabs]);
 }
 
 /** The shown room's enabled plugin tabs follow their host code: now, after each reconnect, and whenever plugins are enabled. */
@@ -55,7 +55,7 @@ export const tabsOfRoom = (
   Object.entries(titles).flatMap(([plugin, title]) => {
     if (!roomPlugins.includes(plugin)) return [];
     const tab = states?.[plugin];
-    return tab?.shown ? [{ plugin, title, state: tab.state, problem: tab.problem }] : [];
+    return tab?.shown ? [{ plugin, title, state: tab.state, problem: tab.problem, perConversation: false }] : [];
   });
 
 /** A plugin's tab starts a conversation in its workspace, which then shows, as one the user started would. */

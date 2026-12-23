@@ -304,27 +304,31 @@ export function AppView({
         </p>
       )}
       {page && <CanvasFrame frameId={frameId} html={page} assetsOrigin={assetsOrigin} className="app" frameRef={frame} onMessage={received} />}
-      <AppHistory
-        changes={documentState?.history ?? []}
-        canAct={canAct}
-        onUndo={() => connection.send({ type: "app.undo", workspaceId, app, documentId })}
-        onRedo={() => connection.send({ type: "app.redo", workspaceId, app, documentId })}
-      />
-      {agentChange && (
-        <div className="app-agent-change" role="status">
-          {t.shell.appView.agentChanged(agentChange.summary)}
-        </div>
-      )}
-      {sent && (
-        <div className="app-sent" role="status">
-          {t.shell.appView.sent}
-          {fullscreen?.isFullscreen && (
-            <button type="button" className="link" onClick={() => fullscreen.setFullscreen(false)}>
-              {t.shell.appView.showChat}
-            </button>
+      <div className="app-foot">
+        <AppHistory
+          changes={documentState?.history ?? []}
+          canAct={canAct}
+          onUndo={() => connection.send({ type: "app.undo", workspaceId, app, documentId })}
+          onRedo={() => connection.send({ type: "app.redo", workspaceId, app, documentId })}
+        />
+        <div className="app-notes">
+          {agentChange && (
+            <div className="app-agent-change" role="status">
+              <span>{t.shell.appView.agentChanged(agentChange.summary)}</span>
+            </div>
+          )}
+          {sent && (
+            <div className="app-sent" role="status">
+              <span>{t.shell.appView.sent}</span>
+              {fullscreen?.isFullscreen && (
+                <button type="button" className="link" onClick={() => fullscreen.setFullscreen(false)}>
+                  {t.shell.appView.showChat}
+                </button>
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
