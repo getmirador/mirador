@@ -78,6 +78,8 @@ describe("a pending ask", () => {
     expect(pendingAsk(ask({ question: "Which colours?", options: [{ label: "Red" }, { label: "Blue" }], multiple: true })).multiple).toBe(true);
     expect(pendingAsk(ask({ question: "Which colour?", html: "<p>Why</p>", options: [{ label: "Red" }] })).previews).toBe(true);
     expect(pendingAsk(ask({ question: "Which colour?", options: [{ label: "Red", html: "<div>Red</div>" }] })).previews).toBe(true);
+    expect(pendingAsk(ask({ question: "Which colour?", options: [{ label: "Red", file: "shots/red.png" }] })).previews).toBe(true);
+    expect(pendingAsk(ask({ question: "Which colour?", options: [{ label: "Red", file: "" }] })).previews, "a model that fills in every field").toBe(false);
   });
 
   test("of several questions carries the first, and how many there are", () => {

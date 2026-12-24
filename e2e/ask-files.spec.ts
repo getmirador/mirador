@@ -79,6 +79,12 @@ test("the user hears and sees the files of a question's options on the canvas, o
   expect(seeking.status()).toBe(206);
   expect(await seeking.text()).toBe("RIFF");
 
+  await page.goto(host.origin);
+  const waiting = page.locator(".home").getByRole("region", { name: "Waiting for you" }).locator("li");
+  await expect(waiting).toContainText("Which voice?");
+  await expect(waiting.getByRole("button", { name: "Warm" }), "the home page doesn't answer what it can't play").toHaveCount(0);
+  await waiting.locator(".home-row-words").click();
+
   await options.nth(1).getByRole("radio").check();
   await page.locator(".ask").getByRole("button", { name: "Submit" }).click();
   expect(await answer).toContain("Bright");

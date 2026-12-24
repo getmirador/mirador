@@ -713,7 +713,7 @@ export interface PendingAsk {
   multiple: boolean;
   /** How many questions it asks; the ones after the first show only in the conversation. */
   questions: number;
-  /** It shows a page or previews, which only the conversation shows. */
+  /** It shows a page, previews or files, which only the conversation shows. */
   previews: boolean;
   /** The first question's answer is typed out of sight, which only the conversation does. */
   secret?: true;
