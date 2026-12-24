@@ -1057,6 +1057,8 @@ export type ConversationEvent =
   | { type: "agent-reloaded" }
   /** The agent's process or session ended, and took the background work it had started with it, such as a subagent whose task ran. */
   | { type: "agent-process-ended" }
+  /** A subagent's run state observed by the host (e.g. Antigravity's local summary DB), persisted so mid-turn completion survives reload. */
+  | { type: "subagent-status"; toolCallId: string; status: "running" | "completed" | "stopped" | "killed"; childSessionId?: string }
   /** A newer release of the agent is out; `command` runs its updater on the program the agent runs, as a `!` command. */
   | { type: "update-available"; harness: HarnessId; installed: string; latest: string; command: string }
   /**

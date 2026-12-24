@@ -238,6 +238,7 @@ export function scrubbedRoomEvent(event: ConversationEvent, scrubbing: Scrubbing
 
 function shownAt(event: ConversationEvent, visibility: ShareVisibility) {
   if (event.type === "permission" || event.type === "permission-resolved") return false;
+  if (event.type === "subagent-status") return visibility !== "replies";
   if (event.type !== "acp") return true;
   return UPDATES_SEEN[visibility].has(event.update.sessionUpdate) && (visibility === "everything" || !embedsAFile(event.update));
 }

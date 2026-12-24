@@ -75,6 +75,8 @@ export interface HostConfig {
   testSkipsUserSettings: boolean;
   /** How long a canvas question waits in an Antigravity tool call; e2e shortens it with MIRADOR_ANTIGRAVITY_ASK_WAIT_MS. */
   antigravityAskWaitMs: number;
+  /** How often to poll Antigravity's local conversation_summaries.db while subagents may be active; tests shorten it. */
+  antigravitySubagentPollMs?: number;
   /** How long a canvas question waits in a DeepSeek Harness tool call; e2e shortens it with MIRADOR_DEEPSEEK_ASK_WAIT_MS. */
   deepseekAskWaitMs: number;
   /** How long a room's agent process stays up idle; tests shorten it with MIRADOR_ROOM_AGENT_IDLE_MS. */

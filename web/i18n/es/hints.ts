@@ -195,7 +195,7 @@ export const hints: Messages["hints"] = {
   terminalCloseSplit: "Termina este shell y cierra su división.",
   terminalCloseSplitArmed: "Haz clic de nuevo para terminar este shell y lo que esté ejecutando.",
   subagentsRunning:
-    "Subagentes que el agente inició y que siguen trabajando, también enumerados sobre el cuadro de mensaje; haz clic para abrir el primero. Uno iniciado en segundo plano cuenta hasta que termina el turno que lo inició, ya que nada avisa de cuándo acabó antes.",
+    "Subagentes que el agente inició y que siguen trabajando, también enumerados sobre el cuadro de mensaje; haz clic para abrir el primero. Uno iniciado en segundo plano cuenta hasta que avisa de que acabó, o hasta que termina el turno que lo inició cuando nada lo avisa.",
   find: "Busca texto en cualquier parte de esta conversación: en entradas anteriores que aún no se han cargado y en tarjetas contraídas, que se expanden donde se encuentra.",
   findInRoom: "Busca texto en cualquier parte de esta sala, incluidos sus hilos, que se abren donde se encuentra.",
   conversationMore: "Pregunta sobre esta conversación en un chat lateral, haz un fork, pide que se te recuerde más tarde o haz que llene el espacio de trabajo.",

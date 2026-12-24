@@ -97,7 +97,7 @@ import { isPending, isPutAway, isReminder, reminderCommandIn, reminderFromComman
 import { agentAnsweredIn, lastWordsOf, replyOf } from "../shared/last-words.ts";
 import { isRealModel } from "../shared/claude-models.ts";
 import { cutWithEllipsis, firstGraphemes } from "../shared/text-cut.ts";
-import { antigravitySessionOfCall, isInformational, isSubagentTaskEnd, subagentTaskLeftRunning } from "../shared/timeline.ts";
+import { ANTIGRAVITY_SUBAGENT_META_KEY, antigravitySessionOfCall, isInformational, isSubagentTaskEnd, startsAgentAfresh, subagentTaskLeftRunning } from "../shared/timeline.ts";
 import type { ConversationChoices, ConversationReply, ConversationUsage, ModelRequestSample, RanOn, StartedConversation, WorkspaceConversationStart } from "../shared/canvas-plugins.ts";
 import { canTryAgain, messageLeftForSandboxSignIn } from "../shared/try-again.ts";
 import { currentActivity, isAgentsNextStep, OpenToolCalls, toolCallFinishedBy } from "./activity.ts";
@@ -203,7 +203,7 @@ import { isInWorktreesDirectory, Worktrees, workingCopyOf } from "./worktrees.ts
 import { ConversationSessions } from "./conversation-sessions.ts";
 import { SubagentSessions } from "./subagent-sessions.ts";
 import { SubagentUsageReader } from "./subagent-usage.ts";
-import { AntigravitySubagentLinks, antigravityAppDataDir, readAntigravitySubagentLaunch } from "./antigravity-subagents.ts";
+import { AntigravitySubagentLinks, AntigravitySubagentTracker, antigravityAppDataDir, readAntigravitySubagentLaunch, readAntigravitySubagentSummaries, type AntigravitySubagentStatus, type AntigravitySubagentTransition } from "./antigravity-subagents.ts";
 import { antigravityTranscriptPath } from "./antigravity-cache.ts";
 import { ClaudeRequestLog } from "./claude-requests.ts";
 import { IDLE_COMPACT_MIN_TOKENS, idleCompactionFrom, KEEP_WARM_PROMPT, PromptCacheKeepAlive, type KeepAliveHost, type TurnToKeepWarm } from "./prompt-cache-keep-alive.ts";
@@ -569,6 +569,8 @@ interface Runtime {
   /** Whether each tool call reported in this turn is of a computer tool. */
   computerToolCalls: Map<string, boolean>;
   antigravitySubagents?: AntigravitySubagentLinks;
+  antigravitySubagentTracker?: AntigravitySubagentTracker;
+  antigravitySubagentPollTimer?: ReturnType<typeof setInterval>;
   usageLimit?: { wait: UsageLimitWait; timer?: ReturnType<typeof setTimeout> };
   /** How often in a row the agent continued by itself after a usage limit's reset, without a turn that succeeded. */
   automaticContinues: number;
@@ -3494,6 +3496,11 @@ export class ConversationService {
         this.showHeldBackReply(conversationId);
         const conversation = this.store.findConversation(conversationId);
         if (conversation) {
+          if (response.stopReason === "cancelled") {
+            this.stopAntigravitySubagentsOnCancel(conversationId);
+          } else {
+            this.pollAntigravitySubagentsIfActive(conversationId, { turnEnded: true });
+          }
           const harnessId = conversation.harness;
           const limitReply = usageLimitReplyIn({ stopReason: response.stopReason, lastMessage: turn.lastMessage, messageId: turn.lastReplyMessageId }, harnessId);
           const errorReply = limitReply === null ? antigravityErrorReplyIn({ stopReason: response.stopReason, lastChunk: turn.lastChunk }, harnessId) : null;
@@ -3518,9 +3525,11 @@ export class ConversationService {
       this.endComputerWork(conversationId);
       this.failOpenToolCalls(conversationId);
       if (runtime.killedOnPurpose) {
+        this.stopAntigravitySubagentPoll(conversationId);
         this.append(conversationId, { type: "turn-end", stopReason: "cancelled", ...this.measuredTurn(conversationId, turn) });
         this.notifyTurnEnded(conversationId, { stopReason: "cancelled" });
       } else {
+        this.pollAntigravitySubagentsIfActive(conversationId, { turnEnded: true });
         if (this.agentProcessDiedWaitingOnAnswer(conversationId, runtime, turn)) this.withdrawQuestions(conversationId);
         this.notifyTurnEnded(conversationId, this.recordTurnFailure(conversationId, error, turn.promptSent !== undefined, this.measuredTurn(conversationId, turn)));
       }
@@ -3542,6 +3551,7 @@ export class ConversationService {
         console.error(`could not tell whether the agent answered the messages that joined the turn of conversation ${conversationId}: ${errorMessage(error)}`),
       );
       runtime.running = false;
+      if (runtime.subagentTasksAtWork.size === 0) this.stopAntigravitySubagentPoll(conversationId);
       this.announceRunningTurnsCount();
       this.hearActivity(conversationId, { kind: "turn-ended", ended: turnEndedAs(endedOnItsOwn?.stopReason, runtime.killedOnPurpose === true || turn.stoppedWaitingForSandboxFolders === true) });
       runtime.killedOnPurpose = false;
@@ -4738,6 +4748,7 @@ export class ConversationService {
     clearTimeout(this.reminderTimer);
     this.jobWaits.stopAll();
     this.antigravityQuotas.stopAll();
+    for (const conversationId of this.runtimes.keys()) this.stopAntigravitySubagentPoll(conversationId);
     await Promise.all([this.commands.shutdown(), ...[...this.agentProcesses.values()].map((harness) => harness.stop({ kind: "stopped" }))]);
     await this.turnsOfStoppedAgentsEnded();
   }
@@ -4868,9 +4879,11 @@ export class ConversationService {
 
   private releaseSession(conversationId: string, runtime: Runtime, sessionId: string | null) {
     const harness = runtime.harness;
+    this.stopAntigravitySubagentPoll(conversationId);
     runtime.harness = undefined;
     runtime.sessionId = undefined;
     runtime.antigravitySubagents = undefined;
+    runtime.antigravitySubagentTracker = undefined;
     this.sessions.forget(conversationId);
     if (!harness || !sessionId) return Promise.resolve();
     // Once the session is released, nothing can stop or report its background tasks through this conversation.
@@ -6115,8 +6128,14 @@ export class ConversationService {
     if (isTurnsOwnToolCall(update)) this.showHeldBackReply(conversationId);
     const activityBefore = this.activity(conversationId);
     this.trackReplyProgress(conversationId, update);
-    const annotated = this.withAntigravitySubagent(conversationId, this.withModeName(conversationId, update));
+    const { update: annotated, managedKills } = this.withAntigravitySubagent(conversationId, this.withModeName(conversationId, update));
     this.append(conversationId, { type: "acp", update: this.withComputerToolMarked(conversationId, annotated) });
+    if (managedKills) {
+      for (const { toolCallId, childSessionId, status } of managedKills) {
+        this.append(conversationId, { type: "subagent-status", toolCallId, ...(childSessionId !== undefined && { childSessionId }), status });
+        this.followSubagentTaskStatus(conversationId, toolCallId, status);
+      }
+    }
     if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") this.runtime(conversationId).toolCallReportsHeard.heard(update.toolCallId);
     this.followToolCalls(conversationId, update, activityBefore);
   }
@@ -6152,13 +6171,17 @@ export class ConversationService {
 
   private followSubagentTask(conversationId: string, update: acp.SessionUpdate) {
     const task = subagentTaskStatusOf(update);
-    if (!task) return;
+    if (task) this.followSubagentTaskStatus(conversationId, task.toolCallId, task.status);
+  }
+
+  private followSubagentTaskStatus(conversationId: string, toolCallId: string, status: string) {
     const runtime = this.runtime(conversationId);
     const { subagentTasksAtWork } = runtime;
-    if (task.status === "running") subagentTasksAtWork.add(task.toolCallId);
-    else if (isSubagentTaskEnd(task.status)) {
-      subagentTasksAtWork.delete(task.toolCallId);
+    if (status === "running") subagentTasksAtWork.add(toolCallId);
+    else if (isSubagentTaskEnd(status)) {
+      subagentTasksAtWork.delete(toolCallId);
       if (subagentTasksAtWork.size > 0 || runtime.running) return;
+      this.stopAntigravitySubagentPoll(conversationId);
       this.stopOwnProcessOnceIdle(conversationId);
       this.restartOutdatedAgentsNowIdle();
     }
@@ -6279,21 +6302,172 @@ export class ConversationService {
   }
 
   /** Pairs Antigravity subagent tool calls (`<childUuid>:call_...`) with the `invoke_subagent` call that started them. */
-  private withAntigravitySubagent(conversationId: string, update: acp.SessionUpdate): acp.SessionUpdate {
-    if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return update;
+  private withAntigravitySubagent(
+    conversationId: string,
+    update: acp.SessionUpdate,
+  ): { update: acp.SessionUpdate; managedKills?: AntigravitySubagentTransition[] } {
+    if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return { update };
     const conversation = this.get(conversationId);
-    if (conversation.harness !== "antigravity") return update;
+    if (conversation.harness !== "antigravity") return { update };
     const runtime = this.runtime(conversationId);
-    const links = (runtime.antigravitySubagents ??= new AntigravitySubagentLinks((childId) =>
-      readAntigravitySubagentLaunch(this.antigravityAppDataDirOf(conversation), childId),
-    ));
+    const links = this.ensureAntigravitySubagentLinks(conversation);
+    const prevStatus = links.toolCallInfo(update.toolCallId)?.status;
     links.note(update);
-    if (antigravitySessionOfCall(update.toolCallId) !== null && !links.hasInvocations) {
-      this.store.toolCallEventsFrom(conversationId, 0).forEach(({ event }) => {
-        if (event.type === "acp") links.note(event.update);
-      });
+    const isChildCall = antigravitySessionOfCall(update.toolCallId) !== null;
+    const tracksInDb = this.tracksAntigravitySubagentsInDb(conversation);
+    let managedKills: AntigravitySubagentTransition[] | undefined;
+    if (tracksInDb) {
+      const info = links.toolCallInfo(update.toolCallId);
+      if (info?.name === "invoke_subagent") {
+        this.ensureAntigravitySubagentTracker(conversationId).noteInvoked(update.toolCallId);
+        this.ensureAntigravitySubagentPoll(conversationId);
+      } else if (isChildCall) {
+        this.ensureAntigravitySubagentPoll(conversationId);
+      }
+      if (info?.name === "send_message" && update.status === "completed" && prevStatus !== "completed") {
+        const { Recipient } = (info.rawInput ?? {}) as { Recipient?: unknown };
+        if (typeof Recipient === "string") {
+          this.ensureAntigravitySubagentTracker(conversationId).noteSentMessage(Recipient);
+          this.ensureAntigravitySubagentPoll(conversationId);
+        }
+      }
+      if (!isChildCall && info?.name === "manage_subagents" && update.status === "completed" && prevStatus !== "completed") {
+        const action = (info.rawInput as { Action?: unknown } | null | undefined)?.Action;
+        const tracker = action === "kill" ? this.ensureAntigravitySubagentTracker(conversationId) : runtime.antigravitySubagentTracker;
+        managedKills = tracker?.noteManagedKill(info.rawInput);
+      }
     }
-    return links.annotate(update, conversation.acpSessionId);
+    return { update: links.annotate(update, conversation.acpSessionId), managedKills };
+  }
+
+  /** Sandboxed conversations mount their config folder into the VM, so the host must not open their SQLite DB. */
+  private tracksAntigravitySubagentsInDb(conversation: Conversation) {
+    return conversation.harness === "antigravity" && !this.sandboxOf(conversation);
+  }
+
+  private ensureAntigravitySubagentLinks(conversation: Conversation) {
+    const runtime = this.runtime(conversation.id);
+    if (runtime.antigravitySubagents) return runtime.antigravitySubagents;
+    const links = new AntigravitySubagentLinks((childId) =>
+      readAntigravitySubagentLaunch(this.antigravityAppDataDirOf(conversation), childId),
+    );
+    for (const { event } of this.store.toolCallEventsFrom(conversation.id, 0)) {
+      if (event.type !== "acp") continue;
+      links.note(event.update);
+      if (event.update.sessionUpdate !== "tool_call" && event.update.sessionUpdate !== "tool_call_update") continue;
+      const meta = event.update._meta?.[ANTIGRAVITY_SUBAGENT_META_KEY] as { id?: unknown; parentToolCallId?: unknown } | undefined;
+      if (typeof meta?.id === "string" && typeof meta.parentToolCallId === "string") {
+        links.restore(meta.id, meta.parentToolCallId);
+      }
+    }
+    for (const { event } of this.store.listEventsOfTypes(conversation.id, ["subagent-status"])) {
+      if (event.type === "subagent-status" && event.childSessionId) {
+        links.restore(event.childSessionId, event.toolCallId);
+      }
+    }
+    runtime.antigravitySubagents = links;
+    return links;
+  }
+
+  private ensureAntigravitySubagentTracker(conversationId: string): AntigravitySubagentTracker {
+    const runtime = this.runtime(conversationId);
+    if (runtime.antigravitySubagentTracker) return runtime.antigravitySubagentTracker;
+    const tracker = new AntigravitySubagentTracker();
+    const seeded = new Map<string, AntigravitySubagentStatus>();
+    const firstInvokeSeq = new Map<string, number>();
+    for (const { seq, event } of this.store.toolCallEventsFrom(conversationId, 0)) {
+      if (event.type !== "acp" || (event.update.sessionUpdate !== "tool_call" && event.update.sessionUpdate !== "tool_call_update")) continue;
+      if ((event.update as { name?: unknown }).name === "invoke_subagent" && !firstInvokeSeq.has(event.update.toolCallId)) {
+        firstInvokeSeq.set(event.update.toolCallId, seq);
+      }
+    }
+    const hostEvents = this.store.listHostAndSubagentTaskEvents(conversationId);
+    const turnEnders: { seq: number; status: AntigravitySubagentStatus }[] = [];
+    for (const { seq, event } of hostEvents) {
+      if (event.type === "turn-end") {
+        turnEnders.push({ seq, status: event.stopReason === "end_turn" ? "completed" : "stopped" });
+      } else if (event.type === "error" && event.endsTurn) {
+        turnEnders.push({ seq, status: "stopped" });
+      }
+    }
+    for (const [toolCallId, invokeSeq] of firstInvokeSeq) {
+      const ended = turnEnders.find(({ seq }) => seq > invokeSeq);
+      if (ended) seeded.set(toolCallId, ended.status);
+    }
+    for (const { event } of hostEvents) {
+      if (event.type === "subagent-status") seeded.set(event.toolCallId, event.status);
+      else if (startsAgentAfresh(event)) {
+        for (const [id, status] of seeded) {
+          if (status === "running") seeded.set(id, "stopped");
+        }
+      }
+    }
+    tracker.seed(seeded);
+    runtime.antigravitySubagentTracker = tracker;
+    return tracker;
+  }
+
+  private ensureAntigravitySubagentPoll(conversationId: string) {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation || !this.tracksAntigravitySubagentsInDb(conversation)) return;
+    const runtime = this.runtime(conversationId);
+    this.ensureAntigravitySubagentTracker(conversationId);
+    if (runtime.antigravitySubagentPollTimer) return;
+    const intervalMs = this.config.antigravitySubagentPollMs ?? 1_500;
+    const timer = setInterval(() => this.pollAntigravitySubagents(conversationId, { turnEnded: !this.runtime(conversationId).running }), intervalMs);
+    timer.unref();
+    runtime.antigravitySubagentPollTimer = timer;
+  }
+
+  private stopAntigravitySubagentPoll(conversationId: string) {
+    const runtime = this.runtimes.get(conversationId);
+    if (!runtime?.antigravitySubagentPollTimer) return;
+    clearInterval(runtime.antigravitySubagentPollTimer);
+    runtime.antigravitySubagentPollTimer = undefined;
+  }
+
+  private stopAntigravitySubagentsOnCancel(conversationId: string) {
+    this.stopAntigravitySubagentPoll(conversationId);
+    if (!this.store.hasConversation(conversationId)) return;
+    if (!this.tracksAntigravitySubagentsInDb(this.get(conversationId))) return;
+    const tracker = this.runtime(conversationId).antigravitySubagentTracker;
+    if (!tracker) return;
+    for (const { toolCallId, childSessionId, status } of tracker.noteCancelled()) {
+      this.append(conversationId, { type: "subagent-status", toolCallId, ...(childSessionId !== undefined && { childSessionId }), status });
+      this.followSubagentTaskStatus(conversationId, toolCallId, status);
+    }
+  }
+
+  private pollAntigravitySubagentsIfActive(conversationId: string, opts: { turnEnded: boolean }) {
+    if (!this.runtimes.get(conversationId)?.antigravitySubagentPollTimer) return;
+    this.pollAntigravitySubagents(conversationId, opts);
+  }
+
+  private pollAntigravitySubagents(conversationId: string, opts: { turnEnded: boolean }) {
+    if (this.stopping || !this.store.hasConversation(conversationId)) {
+      this.stopAntigravitySubagentPoll(conversationId);
+      return;
+    }
+    const conversation = this.get(conversationId);
+    const runtime = this.runtime(conversationId);
+    if (!this.tracksAntigravitySubagentsInDb(conversation) || conversation.acpSessionId === null) {
+      this.stopAntigravitySubagentPoll(conversationId);
+      return;
+    }
+    if (runtime.turn?.stopping && !opts.turnEnded) return;
+    const links = this.ensureAntigravitySubagentLinks(conversation);
+    const tracker = this.ensureAntigravitySubagentTracker(conversationId);
+    const rows = readAntigravitySubagentSummaries(this.antigravityAppDataDirOf(conversation), conversation.acpSessionId);
+    if (rows !== null) {
+      const transitions = tracker.reconcile(rows, links, conversation.acpSessionId, opts);
+      for (const { toolCallId, childSessionId, status } of transitions) {
+        this.append(conversationId, { type: "subagent-status", toolCallId, ...(childSessionId !== undefined && { childSessionId }), status });
+        this.followSubagentTaskStatus(conversationId, toolCallId, status);
+      }
+    }
+    if (!runtime.running && runtime.subagentTasksAtWork.size === 0) {
+      this.stopAntigravitySubagentPoll(conversationId);
+    }
   }
 
   /** Where a conversation's Antigravity writes its brain folders: the folder Mirador gives it in a sandbox, a room or a room's workspace, else its profile's. */
@@ -7225,7 +7399,11 @@ export class ConversationService {
 
   /** The agent's process or session is gone, so its background tasks and the subagents whose tasks ran end with it, and no terminal update can arrive. */
   private endBackgroundWorkOf(conversationId: string) {
-    const { subagentTasksAtWork } = this.runtime(conversationId);
+    this.stopAntigravitySubagentPoll(conversationId);
+    const runtime = this.runtime(conversationId);
+    runtime.antigravitySubagents = undefined;
+    runtime.antigravitySubagentTracker = undefined;
+    const { subagentTasksAtWork } = runtime;
     if (subagentTasksAtWork.size > 0) {
       subagentTasksAtWork.clear();
       this.append(conversationId, { type: "agent-process-ended" });
