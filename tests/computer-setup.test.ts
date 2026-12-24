@@ -1,17 +1,18 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ComputerSetup } from "../host/computer/computer-setup.ts";
 import type { ComputerStatus } from "../shared/computer-setup.ts";
 import { serveFakeDriverRelease } from "./fake-driver-release.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 const onWindows = process.platform === "win32";
 const root = mkdtempSync(join(tmpdir(), "computer-setup-"));
 const download = await serveFakeDriverRelease(join(root, "release"));
 afterAll(async () => {
   download.stop();
-  rmSync(root, { recursive: true, force: true });
+  await removeOnceFree(root);
 });
 
 const changedVariables = ["FAKE_DRIVER_GRANTS", "FAKE_DRIVER_LOG", "DISPLAY", "WAYLAND_DISPLAY", "PATH"] as const;
