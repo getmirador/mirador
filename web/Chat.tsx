@@ -1611,14 +1611,14 @@ export function useScrollAnchor() {
     });
     resizes.observe(timeline);
     /**
-     * A section the reader opens or closes, or whose text arrives once it opens, leaves the view where it is, and
-     * whether they are at the bottom is taken anew.
+     * A section the reader opens or closes, or whose text arrives once it opens, and a code block they wrap, whose button
+     * then changes its label, leave the view where it is, and whether they are at the bottom is taken anew.
      */
     const elementOf = (node: Node) => (node instanceof Element ? node : node.parentElement);
-    const fromOpen = (record: MutationRecord) =>
-      record.type === "attributes" || Boolean(elementOf(record.target)?.closest("details.raw[data-fetched]"));
+    const madeByTheReader = (record: MutationRecord) =>
+      record.type === "attributes" || Boolean(elementOf(record.target)?.closest("details.raw[data-fetched], .code-actions"));
     const changes = new MutationObserver((records) => {
-      if (!records.every(fromOpen)) return followGrowth();
+      if (!records.every(madeByTheReader)) return followGrowth();
       if (timeline.clientHeight) rememberPlaceIn(timeline);
       heightSeen.current = timeline.scrollHeight;
     });

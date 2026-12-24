@@ -297,3 +297,35 @@ test("in a narrow window the setting's longer translations wrap within Settings 
   expect(words[1], "the words take more than one line").toBeGreaterThan(checkbox.height * 2);
   expect(checkbox.width, "the checkbox keeps its size beside the wrapped words").toBeGreaterThan(10);
 });
+
+test("At the newest line, a code block's Wrap and Unwrap leave the block where it is", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 460 });
+  await signInWithWorkspace(page, host);
+  const conversationId = await startConversation(page);
+  await host.stop();
+  execFileSync("bun", [join(import.meta.dirname, "seed-events.ts"), join(host.dataDir, "state.sqlite"), conversationId, JSON.stringify(turn)]);
+  await host.start();
+  await reloadFromRestartedHost(page);
+
+  const timeline = page.locator(".timeline");
+  const lastBlock = page.locator(".message.agent").first().locator(".copyable-code").last();
+  const distanceFromBottom = () => timeline.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
+  const topOfBlock = () => lastBlock.evaluate((element) => element.getBoundingClientRect().top);
+  const heightOfBlock = () => lastBlock.evaluate((element) => element.getBoundingClientRect().height);
+  await expect(lastBlock.locator("pre")).toContainText("console.log(loadBalancer.arn);");
+  expect(await timeline.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(100);
+  await expect.poll(distanceFromBottom).toBeLessThan(2);
+
+  await lastBlock.hover({ position: { x: 8, y: 8 } });
+  const [top, height] = [await topOfBlock(), await heightOfBlock()];
+  await lastBlock.locator(".code-wrap").click();
+  await expect(lastBlock.locator("pre")).toHaveAttribute("data-wrap", "wrap");
+  expect(await heightOfBlock()).toBeGreaterThan(height + 60);
+  expect(Math.abs((await topOfBlock()) - top), "the block's first line moved when it was wrapped").toBeLessThan(2);
+
+  await lastBlock.hover({ position: { x: 8, y: 8 } });
+  await lastBlock.locator(".code-wrap").click();
+  await expect(lastBlock.locator("pre")).toHaveAttribute("data-wrap", "scroll");
+  await expect.poll(distanceFromBottom).toBeLessThan(2);
+  expect(Math.abs((await topOfBlock()) - top)).toBeLessThan(2);
+});
