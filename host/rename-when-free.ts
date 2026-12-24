@@ -1,7 +1,10 @@
 import { renameSync } from "node:fs";
 
-/** What Windows answers while another process, such as an antivirus scanning new files, still has a file in the folder open. */
-const HELD_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+/**
+ * What a rename answers while another process, such as an antivirus scanning new files, still has a file in the folder
+ * open. Only Windows says so with a permission error; elsewhere that one means what it says, and waiting doesn't lift it.
+ */
+const HELD_CODES = new Set(process.platform === "win32" ? ["EPERM", "EACCES", "EBUSY"] : ["EBUSY"]);
 const RETRY_FOR_MS = 10_000;
 const RETRY_EVERY_MS = 100;
 

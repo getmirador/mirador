@@ -423,6 +423,63 @@ describe("AppDocuments", () => {
     }
   });
 
+  describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)("in a folder Mirador can't write to", () => {
+    const REFUSED = "counter.json can't be written (EACCES).";
+
+    async function refusedAtOnce(asked: () => Promise<unknown>, words = REFUSED) {
+      const startedAt = Date.now();
+      const refusal = await asked().catch((error: Error) => error);
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+      expect(refusal).toBeInstanceOf(AppProblem);
+      expect((refusal as Error).message).toBe(words);
+    }
+
+    test("an operation is refused by the file's name, and goes through once the folder can be written to", async () => {
+      const { apps, workspacePath, fileText } = await setUp();
+      await apps.open("c1", "counter", "counter.json");
+      await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+      const textBefore = fileText();
+      chmodSync(workspacePath, 0o555);
+      try {
+        await refusedAtOnce(() => apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" }));
+        await refusedAtOnce(() => apps.undoFromView(documentOf(apps)));
+        expect(fileText()).toBe(textBefore);
+      } finally {
+        chmodSync(workspacePath, 0o755);
+      }
+      expect(await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).toMatchObject({ summary: "Added 1; the count is 2." });
+      apps.stop();
+    });
+
+    test("an operation is refused without a wait when the folder turns read-only while it is being written", async () => {
+      const { apps, workspacePath, fileText } = await setUp();
+      await apps.open("c1", "counter", "counter.json");
+      await apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" });
+      const textBefore = fileText();
+      apps.afterTemporaryWrite = () => chmodSync(workspacePath, 0o555);
+      try {
+        await refusedAtOnce(() => apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" }));
+        expect(fileText()).toBe(textBefore);
+      } finally {
+        chmodSync(workspacePath, 0o755);
+        apps.stop();
+      }
+    });
+
+    test("a new file is refused by its name, in a new folder too", async () => {
+      const { apps, workspacePath } = await setUp();
+      chmodSync(workspacePath, 0o555);
+      try {
+        await refusedAtOnce(() => apps.open("c1", "counter", "counter.json"));
+        await refusedAtOnce(() => apps.open("c1", "counter", "tallies/counter.json"), "tallies/counter.json can't be made: its folder can't be (EACCES).");
+        expect(apps.openApps()).toEqual([]);
+      } finally {
+        chmodSync(workspacePath, 0o755);
+        apps.stop();
+      }
+    });
+  });
+
   test("refuses cleanly when the file becomes a directory or its folder becomes a file while being written", async () => {
     {
       const { apps, workspacePath, states } = await setUp();

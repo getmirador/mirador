@@ -244,6 +244,16 @@ function folderMadeFor(opened: AppDocument) {
   }
 }
 
+function copiedUnlessOneIsThere(from: string, to: string): boolean {
+  try {
+    copyFileSync(from, to, constants.COPYFILE_EXCL);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw error;
+  }
+}
+
 /** Which folder is at that path, by device and number, so a folder put back in its place is told apart from it; null when none is. */
 function folderIdentity(path: string): string | null {
   try {
@@ -284,6 +294,14 @@ class ChangedWhileWriting extends AppProblem {
   constructor(file: string) {
     super(`${file} changed outside Mirador while it was being written, so nothing was written; try it again.`);
   }
+}
+
+/** Why a write failed, as the user and the agent read it: named from the workspace, as the computer's path is no one else's business. */
+function writeRefusal(file: string, error: unknown): unknown {
+  const { code } = error as NodeJS.ErrnoException;
+  if (error instanceof AppProblem || !code) return error;
+  const isElsewhereNow = code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR";
+  return isElsewhereNow ? new ChangedWhileWriting(file) : new AppProblem(`${file} can't be written (${code}).`);
 }
 
 /** The workspace's folder as links lead to it, which is how the document's own path is named. */
@@ -1744,9 +1762,7 @@ export class AppDocuments {
       this.assertTargetInsideWorkspace(opened);
       await this.writeTemporaryWithoutFollowing(temporary, text, modeToKeep(opened.path));
     } catch (error) {
-      const { code } = error as NodeJS.ErrnoException;
-      if (code === "ENOENT" || code === "ENOTDIR") throw new ChangedWhileWriting(opened.file);
-      throw error;
+      throw writeRefusal(opened.file, error);
     }
     try {
       this.afterTemporaryWrite?.(opened.path);
@@ -1756,7 +1772,7 @@ export class AppDocuments {
       });
     } catch (error) {
       removeLeavingErrorAlone(temporary);
-      throw error;
+      throw writeRefusal(opened.file, error);
     }
     opened.knownHash = hashOf(text);
   }
@@ -1780,17 +1796,16 @@ export class AppDocuments {
 
   /** Makes the document's new file unless one is there by then, made by another conversation or program meanwhile: false then, and nothing is written. */
   private async madeFirst(opened: AppDocument, text: string): Promise<boolean> {
-    this.assertTargetInsideWorkspace(opened);
-    folderMadeFor(opened);
-    this.assertTargetInsideWorkspace(opened);
     const temporary = this.temporaryOf(opened);
-    await this.writeTemporaryWithoutFollowing(temporary, text, null);
     try {
       this.assertTargetInsideWorkspace(opened);
-      copyFileSync(temporary, opened.path, constants.COPYFILE_EXCL);
+      folderMadeFor(opened);
+      this.assertTargetInsideWorkspace(opened);
+      await this.writeTemporaryWithoutFollowing(temporary, text, null);
+      this.assertTargetInsideWorkspace(opened);
+      if (!copiedUnlessOneIsThere(temporary, opened.path)) return false;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
-      throw error;
+      throw writeRefusal(opened.file, error);
     } finally {
       removeLeavingErrorAlone(temporary);
     }
