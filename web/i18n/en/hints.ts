@@ -178,7 +178,7 @@ export const hints = {
   terminalCloseSplit: "End this shell and close its split.",
   terminalCloseSplitArmed: "Click again to end this shell and whatever it is running.",
   subagentsRunning:
-    "Subagents the agent started that are still at work, also listed above the message box; click to open the first one. One started in the background counts until the turn that started it ends, since nothing tells when it finished before that.",
+    "Subagents the agent started that are still at work, also listed above the message box; click to open the first one. One started in the background counts until it reports finishing, or until the turn that started it ends when nothing does.",
   find: "Find text anywhere in this conversation: in earlier entries not loaded yet, and in folded cards, which unfold where it is found.",
   findInRoom: "Find text anywhere in this room, including its threads, which open where it is found.",
   conversationMore: "Ask about this conversation in a side chat, fork it, be reminded of it later, or fill the workspace with it.",

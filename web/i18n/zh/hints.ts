@@ -174,7 +174,7 @@ export const hints: Messages["hints"] = {
   terminalCloseSplit: "结束这个 shell 并关闭它的分屏。",
   terminalCloseSplitArmed: "再次点击，将结束这个 shell 以及它正在运行的所有内容。",
   subagentsRunning:
-    "Agent 启动的、仍在工作的子 Agent，也列在消息框上方；点击可打开第一个。在后台启动的子 Agent 会一直计入，直到启动它的轮次结束，因为在此之前没有任何信号表明它何时完成。",
+    "Agent 启动的、仍在工作的子 Agent，也列在消息框上方；点击可打开第一个。在后台启动的子 Agent 会一直计入，直到它报告完成；若没有任何完成信号，则直到启动它的轮次结束。",
   find: "在这个对话的任何位置查找文本：包括尚未加载的较早条目，以及已折叠的卡片，找到时会展开。",
   findInRoom: "在这个房间的任何位置查找文本，包括其中的话题，找到时会打开。",
   conversationMore: "在旁聊中询问这个对话、Fork 它、稍后收到提醒，或让它占满工作区。",

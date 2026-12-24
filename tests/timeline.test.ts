@@ -962,6 +962,225 @@ describe("Antigravity subagents", () => {
     const [waiting] = approvalsWaiting(timeline);
     expect(subagentAsking(timeline, waiting!)?.toolCallId).toBe("call_sub");
   });
+
+  const sendMessage = (toolCallId: string, rawInput: Record<string, unknown>, status: "in_progress" | "completed" = "completed"): ConversationEvent[] => [
+    acp({ sessionUpdate: "tool_call", toolCallId, name: "send_message", title: "Run send_message", kind: "other", status: "in_progress", rawInput } as SessionUpdate),
+    acp({ sessionUpdate: "tool_call_update", toolCallId, name: "send_message", title: "Run send_message", kind: "other", status, rawInput } as SessionUpdate),
+  ];
+  const subagentStatus = (toolCallId: string, status: "running" | "completed" | "stopped" | "killed", childSessionId?: string): ConversationEvent => ({
+    type: "subagent-status",
+    toolCallId,
+    status,
+    ...(childSessionId !== undefined && { childSessionId }),
+  });
+
+  test("subagent-status completed marks an Antigravity subagent done while busy and freezes subagentEndedAt", () => {
+    const events = stored([
+      ...invoke("call_1", { Role: "Worker", TypeName: "research", Prompt: "Investigate" }),
+      subagentStatus("call_1", "completed"),
+      agentText("Continuing main work."),
+    ]);
+    const statusAt = events[2]!.at;
+    const block = card(buildTimeline(events), "call_1")!;
+
+    expect(subagentState(block, true)).toBe("done");
+    expect(subagentEndedAt(block)).toBe(statusAt);
+  });
+
+  test("subagent-status with childSessionId links a read-only subagent so send_message and manage_subagents kill find it", () => {
+    const childId = "0cdf8688-2808-4832-b8d6-60f43ab88484";
+    const afterStatus = buildTimeline(
+      stored([
+        ...invoke("call_ro", { Role: "Reader", TypeName: "research", Prompt: "Read files" }),
+        subagentStatus("call_ro", "completed", childId),
+      ]),
+    );
+    expect(subagentState(card(afterStatus, "call_ro")!, true)).toBe("done");
+
+    const afterWake = buildTimeline(
+      stored([
+        ...invoke("call_ro", { Role: "Reader", TypeName: "research", Prompt: "Read files" }),
+        subagentStatus("call_ro", "completed", childId),
+        ...sendMessage("call_msg", { Recipient: childId, Message: "Check one more file" }),
+      ]),
+    );
+    expect(subagentState(card(afterWake, "call_ro")!, true)).toBe("running");
+
+    const afterKill = buildTimeline(
+      stored([
+        ...invoke("call_ro", { Role: "Reader", TypeName: "research", Prompt: "Read files" }),
+        subagentStatus("call_ro", "completed", childId),
+        ...sendMessage("call_msg", { Recipient: childId, Message: "Check one more file" }),
+        ...manage("call_kill", { Action: "kill", ConversationIds: [childId] }),
+      ]),
+    );
+    expect(subagentState(card(afterKill, "call_ro")!, true)).toBe("stopped");
+  });
+
+  test("send_message re-opens done and stopped subagents, ignores killed ones, and closes on the next turn-end", () => {
+    const childId = "0cdf8688-2808-4832-b8d6-60f43ab88484";
+    const stoppedId = "c59719b3-d2d5-4f44-a030-7d18632a07af";
+    const killedId = "11111111-1111-4111-8111-111111111111";
+
+    const midTurn = buildTimeline(
+      stored([
+        ...invoke("call_1", { Role: "Worker", TypeName: "self", Prompt: "Do task" }),
+        subagentStatus("call_1", "completed", childId),
+        ...sendMessage("call_msg_mid", { Recipient: childId, Message: "Follow up" }),
+      ]),
+    );
+    expect(subagentState(card(midTurn, "call_1")!, true)).toBe("running");
+
+    const laterTurn = buildTimeline(
+      stored([
+        ...invoke("call_1", { Role: "Worker", TypeName: "self", Prompt: "Do task" }),
+        subagentStatus("call_1", "completed", childId),
+        { type: "turn-end", stopReason: "end_turn" },
+        { type: "user-message", text: "Ask again" },
+        ...sendMessage("call_msg_later", { Recipient: childId, Message: "One more thing" }),
+      ]),
+    );
+    expect(subagentState(card(laterTurn, "call_1")!, true)).toBe("running");
+
+    const closedByNextTurnEnd = buildTimeline(
+      stored([
+        ...invoke("call_1", { Role: "Worker", TypeName: "self", Prompt: "Do task" }),
+        subagentStatus("call_1", "completed", childId),
+        { type: "turn-end", stopReason: "end_turn" },
+        { type: "user-message", text: "Ask again" },
+        ...sendMessage("call_msg_later", { Recipient: childId, Message: "One more thing" }),
+        { type: "turn-end", stopReason: "end_turn" },
+      ]),
+    );
+    expect(subagentState(card(closedByNextTurnEnd, "call_1")!, false)).toBe("done");
+
+    const wakeStopped = buildTimeline(
+      stored([
+        ...invoke("call_stopped", { Role: "Stopped", TypeName: "self", Prompt: "Stop me" }),
+        subagentStatus("call_stopped", "stopped", stoppedId),
+        ...sendMessage("call_msg_stopped", { Recipient: stoppedId, Message: "Still there?" }),
+      ]),
+    );
+    expect(subagentState(card(wakeStopped, "call_stopped")!, true)).toBe("running");
+
+    const wakeAfterProcessEnd = buildTimeline(
+      stored([
+        ...invoke("call_crashed", { Role: "Crashed", TypeName: "self", Prompt: "Crash" }),
+        subagentStatus("call_crashed", "running", stoppedId),
+        { type: "turn-end", stopReason: "end_turn" },
+        { type: "agent-process-ended" },
+        { type: "user-message", text: "Continue" },
+        ...sendMessage("call_msg_after_crash", { Recipient: stoppedId, Message: "Resume" }),
+      ]),
+    );
+    expect(subagentState(card(wakeAfterProcessEnd, "call_crashed")!, true)).toBe("running");
+
+    const wakeAfterCancel = buildTimeline(
+      stored([
+        ...invoke("call_cancelled", { Role: "Cancelled", TypeName: "self", Prompt: "Cancel" }),
+        childCommand(stoppedId, "call_r1", "pwd", "call_cancelled"),
+        { type: "turn-end", stopReason: "cancelled" },
+        { type: "user-message", text: "Resume" },
+        ...sendMessage("call_msg_after_cancel", { Recipient: stoppedId, Message: "Pick up" }),
+      ]),
+    );
+    expect(subagentState(card(wakeAfterCancel, "call_cancelled")!, true)).toBe("running");
+
+    const wakeKilledStatus = buildTimeline(
+      stored([
+        ...invoke("call_killed", { Role: "Killed", TypeName: "self", Prompt: "Kill me" }),
+        subagentStatus("call_killed", "killed", killedId),
+        ...sendMessage("call_msg_killed", { Recipient: killedId, Message: "Still there?" }),
+      ]),
+    );
+    expect(subagentState(card(wakeKilledStatus, "call_killed")!, true)).toBe("stopped");
+
+    const wakeManagedKill = buildTimeline(
+      stored([
+        ...invoke("call_mkill", { Role: "Killed", TypeName: "self", Prompt: "Kill me" }),
+        childCommand(killedId, "call_r1", "ls", "call_mkill"),
+        ...manage("call_manage_kill", { Action: "kill", ConversationIds: [killedId] }),
+        ...sendMessage("call_msg_mkill", { Recipient: killedId, Message: "Still there?" }),
+      ]),
+    );
+    expect(subagentState(card(wakeManagedKill, "call_mkill")!, true)).toBe("stopped");
+
+    const wakeManagedKillAll = buildTimeline(
+      stored([
+        ...invoke("call_mkill_all", { Role: "Killed", TypeName: "self", Prompt: "Kill all" }),
+        childCommand(killedId, "call_r1", "ls", "call_mkill_all"),
+        ...manage("call_manage_kill_all", { Action: "kill_all" }),
+        ...sendMessage("call_msg_mkill_all", { Recipient: killedId, Message: "Still there?" }),
+      ]),
+    );
+    expect(subagentState(card(wakeManagedKillAll, "call_mkill_all")!, true)).toBe("stopped");
+  });
+
+  test("child-prefixed manage_subagents kill_all does not stop the caller's own card or siblings", () => {
+    const childA = "0cdf8688-2808-4832-b8d6-60f43ab88484";
+    const childB = "c59719b3-d2d5-4f44-a030-7d18632a07af";
+    const timeline = buildTimeline(
+      stored([
+        ...invoke("call_a", { Role: "First", TypeName: "self", Prompt: "One" }),
+        ...invoke("call_b", { Role: "Second", TypeName: "self", Prompt: "Two" }),
+        childCommand(childA, "call_1", "ls", "call_a"),
+        childCommand(childB, "call_2", "pwd", "call_b"),
+        ...manage(`${childA}:call_kill_all`, { Action: "kill_all" }),
+      ]),
+    );
+    expect(subagentState(card(timeline, "call_a")!, true)).toBe("running");
+    expect(subagentState(card(timeline, "call_b")!, true)).toBe("running");
+  });
+
+  test("duplicate completed tool_call_update on send_message does not re-open a subagent that became done", () => {
+    const childId = "0cdf8688-2808-4832-b8d6-60f43ab88484";
+    const beforeDuplicate: ConversationEvent[] = [
+      ...invoke("call_1", { Role: "Worker", TypeName: "self", Prompt: "Do task" }),
+      subagentStatus("call_1", "completed", childId),
+      ...sendMessage("call_msg", { Recipient: childId, Message: "Follow up" }),
+    ];
+    expect(subagentState(card(buildTimeline(stored(beforeDuplicate)), "call_1")!, true)).toBe("running");
+
+    const timeline = buildTimeline(
+      stored([
+        ...beforeDuplicate,
+        subagentStatus("call_1", "completed", childId),
+        acp({
+          sessionUpdate: "tool_call_update",
+          toolCallId: "call_msg",
+          name: "send_message",
+          title: "Run send_message",
+          kind: "other",
+          status: "completed",
+          rawInput: { Recipient: childId, Message: "Follow up" },
+        } as SessionUpdate),
+      ]),
+    );
+    expect(subagentState(card(timeline, "call_1")!, true)).toBe("done");
+  });
+
+  test("subagent-status running holds a subagent running past turn-end until completed, stopped, kill_all, or agent-process-ended", () => {
+    const base: ConversationEvent[] = [
+      ...invoke("call_1", { Role: "Long Worker", TypeName: "self", Prompt: "Long job" }),
+      subagentStatus("call_1", "running", "0cdf8688-2808-4832-b8d6-60f43ab88484"),
+      { type: "turn-end", stopReason: "end_turn" },
+    ];
+
+    expect(subagentState(card(buildTimeline(stored(base)), "call_1")!, false)).toBe("running");
+    expect(subagentState(card(buildTimeline(stored([...base, subagentStatus("call_1", "completed")])), "call_1")!, false)).toBe("done");
+    expect(subagentState(card(buildTimeline(stored([...base, subagentStatus("call_1", "stopped")])), "call_1")!, false)).toBe("stopped");
+    expect(subagentState(card(buildTimeline(stored([...base, ...manage("call_kill_all", { Action: "kill_all" })])), "call_1")!, false)).toBe("stopped");
+    expect(subagentState(card(buildTimeline(stored([...base, { type: "agent-process-ended" }])), "call_1")!, false)).toBe("stopped");
+  });
+
+  test("subagentTaskLeftRunning tracks subagent-status running until completed, stopped, killed, or agent-process-ended", () => {
+    const running = stored([...invoke("call_1", { Role: "Worker", TypeName: "self", Prompt: "Run" }), subagentStatus("call_1", "running")]);
+    expect(subagentTaskLeftRunning(running)).toBe(true);
+    expect(subagentTaskLeftRunning([...running, { seq: 4, at: 4000, event: subagentStatus("call_1", "completed") }])).toBe(false);
+    expect(subagentTaskLeftRunning([...running, { seq: 4, at: 4000, event: subagentStatus("call_1", "stopped") }])).toBe(false);
+    expect(subagentTaskLeftRunning([...running, { seq: 4, at: 4000, event: subagentStatus("call_1", "killed") }])).toBe(false);
+    expect(subagentTaskLeftRunning([...running, { seq: 4, at: 4000, event: { type: "agent-process-ended" } }])).toBe(false);
+  });
 });
 
 const planEvent = (seq: number, entries: { content: string; status: "pending" | "in_progress" | "completed" }[], meta?: Record<string, unknown>): StoredEvent => ({

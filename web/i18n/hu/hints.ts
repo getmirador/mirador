@@ -187,7 +187,7 @@ export const hints: Messages["hints"] = {
   terminalCloseSplit: "A shell leállítása és a felosztásának bezárása.",
   terminalCloseSplitArmed: "Kattints újra, hogy leállítsd ezt a shellt és mindazt, ami benne fut.",
   subagentsRunning:
-    "Az ágens által indított, még dolgozó alágensek, amelyek az üzenetmező fölött is szerepelnek; kattints az első megnyitásához. A háttérben indított alágens addig számít, amíg az őt indító kör véget nem ér, mert addig semmi sem jelzi, hogy befejeződött.",
+    "Az ágens által indított, még dolgozó alágensek, amelyek az üzenetmező fölött is szerepelnek; kattints az első megnyitásához. A háttérben indított alágens addig számít, amíg nem jelzi a befejezését, vagy — ha semmi sem jelzi — amíg az őt indító kör véget nem ér.",
   find: "Szöveg keresése bárhol ebben a beszélgetésben: a még be nem töltött korábbi bejegyzésekben és az összecsukott kártyákban is, amelyek ott nyílnak ki, ahol találat van.",
   findInRoom: "Szöveg keresése bárhol ebben a szobában, a témáiban is, amelyek ott nyílnak ki, ahol találat van.",
   conversationMore: "Kérdezhetsz erről a beszélgetésről egy mellékszálban, elágaztathatod, emlékeztetőt kérhetsz rá, vagy kitöltheted vele a munkaterületet.",

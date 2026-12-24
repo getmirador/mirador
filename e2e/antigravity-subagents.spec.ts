@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addWorkspace, createProfile, lastAgentMessage, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, lastAgentMessage, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { ScriptedModel, antigravityProgram, scriptedAntigravityEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -64,4 +64,40 @@ test("an Antigravity subagent shows as a running subagent card whose tool calls 
   await expect(card).toHaveCount(1, { timeout: 30_000 });
   await expect(card).toHaveClass(/subagent-done/);
   await expect(page.locator(".timeline:visible > .timeline-entry > .shell")).toHaveCount(0);
+});
+
+test("an Antigravity subagent flips to done before the parent turn ends", async ({ page }) => {
+  await signInWithWorkspace(page, host);
+  const dialog = await createProfile(page, `${PROFILE} mid-turn`, scriptedAntigravityEnvironment(model, host.root), "", "Antigravity");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${PROFILE} mid-turn · Antigravity` });
+  await startConversation(page);
+
+  const card = page.locator(".timeline:visible .tool.subagent");
+  const chip = page.locator(".chat-header:visible .subagents-running");
+  const permission = page.locator(".permission.pending");
+
+  await sendMessage(page, "DELEGATE_THEN RUN echo after-subagent || RUN echo inside-subagent");
+
+  await expect(card).toHaveCount(1, { timeout: 60_000 });
+  await expect(card).toHaveClass(/subagent-running/);
+
+  // Approve the subagent's command first.
+  await expect(permission).toBeVisible({ timeout: 60_000 });
+  await expect(permission).toContainText("inside-subagent");
+  await permission.locator("button.option-allow_once").click();
+
+  // Wait for the parent's follow-up command permission: the parent turn is still OPEN.
+  await expect(permission).toContainText("after-subagent", { timeout: 60_000 });
+  await expect(card).toHaveClass(/subagent-done/, { timeout: 15_000 });
+  await expect(chip).toHaveCount(0);
+
+  await permission.locator("button.option-allow_once").click();
+  await waitForTurnToEnd(page);
+  await expect(lastAgentMessage(page)).toContainText("after-subagent", { timeout: 60_000 });
+  await expect(card).toHaveClass(/subagent-done/);
+
+  await page.reload();
+  await expect(card).toHaveCount(1, { timeout: 30_000 });
+  await expect(card).toHaveClass(/subagent-done/);
 });

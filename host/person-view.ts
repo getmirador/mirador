@@ -242,6 +242,12 @@ const EVENT_VIEWS: { [K in ConversationEvent["type"]]: EventView<K> } = {
   "context-cleared": () => ({ type: "context-cleared" }),
   "agent-reloaded": () => ({ type: "agent-reloaded" }),
   "agent-process-ended": () => ({ type: "agent-process-ended" }),
+  "subagent-status": ({ toolCallId, status, childSessionId }) => ({
+    type: "subagent-status",
+    toolCallId,
+    status,
+    ...(childSessionId !== undefined && { childSessionId }),
+  }),
   "usage-limit-wait-stopped": () => ({ type: "usage-limit-wait-stopped" }),
   "files-kept": EVENT_HIDDEN,
   "user-command": EVENT_HIDDEN,

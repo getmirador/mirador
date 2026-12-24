@@ -65,6 +65,8 @@ export interface Subagent {
   turnEnded: StopReason | null;
   /** How it ended, when claude-agent-acp said: one in the background can end before the turn that started it. */
   ended?: Exclude<SubagentState, "running">;
+  /** Explicitly killed by manage_subagents or killed=1 in Antigravity, so send_message does not revive it. */
+  killed?: true;
   /** claude-agent-acp said its task runs, which holds it beyond any turn's end. */
   taskRunning?: true;
 }
@@ -76,6 +78,7 @@ export type SubagentState = "running" | "done" | "failed" | "stopped";
 const OPENCODE_SUBAGENT_TOOL = "subagent";
 const ANTIGRAVITY_SUBAGENT_TOOL = "invoke_subagent";
 const ANTIGRAVITY_MANAGE_SUBAGENTS_TOOL = "manage_subagents";
+const ANTIGRAVITY_SEND_MESSAGE_TOOL = "send_message";
 const SUBAGENT_TOOLS = new Set(["Agent", "Task", OPENCODE_SUBAGENT_TOOL, ANTIGRAVITY_SUBAGENT_TOOL]);
 export const ANTIGRAVITY_SUBAGENT_META_KEY = "mirador/antigravity-subagent";
 
@@ -364,6 +367,7 @@ function followSubagentTask(subagent: Subagent, status: string) {
   const ended = subagentEnds.get(status);
   if (ended) {
     subagent.ended = ended;
+    if (status === "killed") subagent.killed = true;
     delete subagent.taskRunning;
   } else delete subagent.ended;
 }
@@ -619,6 +623,8 @@ class TimelineBuilder {
         return this.push(noticeBlock(origin, { kind: "agent-reloaded" }));
       case "agent-process-ended":
         return;
+      case "subagent-status":
+        return this.followSubagentStatus(event, at);
       case "update-available": {
         const { harness, installed, latest, command } = event;
         return this.push(noticeBlock(origin, { kind: "update-available", harness, installed, latest, command }));
@@ -741,20 +747,48 @@ class TimelineBuilder {
     return candidates.find((block) => block.subagent!.turnEnded === null) ?? candidates[0];
   }
 
+  private followSubagentStatus(event: Extract<ConversationEvent, { type: "subagent-status" }>, at: number) {
+    const existing = this.toolBlocks.get(event.toolCallId);
+    if (!existing?.subagent) return;
+    if (event.childSessionId) {
+      this.subagentByAntigravitySession.set(event.childSessionId, existing.subagent);
+      this.takenSubagents.add(existing.subagent);
+    }
+    followSubagentTask(existing.subagent, event.status);
+    existing.subagent.lastActivityAt = at;
+  }
+
+  private followAntigravitySendMessage(rawInput: unknown, at: number) {
+    const { Recipient } = (rawInput ?? {}) as { Recipient?: unknown };
+    if (typeof Recipient !== "string") return;
+    const subagent = this.subagentByAntigravitySession.get(Recipient) ?? this.antigravityCallNaming(Recipient)?.subagent;
+    if (!subagent || subagent.killed) return;
+    delete subagent.ended;
+    subagent.turnEnded = null;
+    subagent.lastActivityAt = at;
+    if (!this.subagentsOfThisTurn.includes(subagent)) this.subagentsOfThisTurn.push(subagent);
+  }
+
   private followAntigravityManageSubagents(rawInput: unknown) {
     const { Action, ConversationIds } = (rawInput ?? {}) as { Action?: unknown; ConversationIds?: unknown };
     if (Action === "kill" && Array.isArray(ConversationIds)) {
       for (const id of ConversationIds) {
         if (typeof id !== "string") continue;
         const subagent = this.subagentByAntigravitySession.get(id) ?? this.antigravityCallNaming(id)?.subagent;
-        if (subagent && !subagent.ended) subagent.ended = "stopped";
+        if (subagent && !subagent.ended) {
+          subagent.ended = "stopped";
+          subagent.killed = true;
+          delete subagent.taskRunning;
+        }
       }
       return;
     }
     if (Action === "kill_all") {
       for (const block of this.toolBlocks.values()) {
-        if (block.toolName === ANTIGRAVITY_SUBAGENT_TOOL && block.subagent && block.subagent.turnEnded === null && !block.subagent.ended) {
+        if (block.toolName === ANTIGRAVITY_SUBAGENT_TOOL && block.subagent && (block.subagent.turnEnded === null || block.subagent.taskRunning) && !block.subagent.ended) {
           block.subagent.ended = "stopped";
+          block.subagent.killed = true;
+          delete block.subagent.taskRunning;
         }
       }
     }
@@ -873,6 +907,7 @@ class TimelineBuilder {
     const background = launchedInBackground || askedForBackground(update.rawInput) || name === ANTIGRAVITY_SUBAGENT_TOOL;
     const terminal = terminalMeta(update);
     if (existing) {
+      const wasCompleted = existing.status === "completed";
       if (name) this.name(existing, name, origin.at);
       if (background) existing.launchedInBackground = true;
       if (title) existing.title = title;
@@ -886,7 +921,8 @@ class TimelineBuilder {
       if (terminal.output) existing.terminalOutput = (existing.terminalOutput ?? "") + terminal.output;
       if (terminal.exitCode !== undefined) existing.terminalExitCode = terminal.exitCode;
       if (existing.subagent && subagentTaskStatus) followSubagentTask(existing.subagent, subagentTaskStatus);
-      if (existing.toolName === ANTIGRAVITY_MANAGE_SUBAGENTS_TOOL && update.status === "completed") this.followAntigravityManageSubagents(existing.rawInput);
+      if (existing.toolName === ANTIGRAVITY_MANAGE_SUBAGENTS_TOOL && update.status === "completed" && !wasCompleted && antigravitySessionOfCall(update.toolCallId) === null) this.followAntigravityManageSubagents(existing.rawInput);
+      if (existing.toolName === ANTIGRAVITY_SEND_MESSAGE_TOOL && update.status === "completed" && !wasCompleted) this.followAntigravitySendMessage(existing.rawInput, origin.at);
       return;
     }
     // A subagent's task can be reported where its tool call isn't in the log, hidden with a keep-alive, or isn't loaded.
@@ -908,7 +944,8 @@ class TimelineBuilder {
       ...(background && { launchedInBackground: true }),
     };
     if (name) this.name(block, name, origin.at);
-    if (block.toolName === ANTIGRAVITY_MANAGE_SUBAGENTS_TOOL && update.status === "completed") this.followAntigravityManageSubagents(block.rawInput);
+    if (block.toolName === ANTIGRAVITY_MANAGE_SUBAGENTS_TOOL && update.status === "completed" && antigravitySessionOfCall(update.toolCallId) === null) this.followAntigravityManageSubagents(block.rawInput);
+    if (block.toolName === ANTIGRAVITY_SEND_MESSAGE_TOOL && update.status === "completed") this.followAntigravitySendMessage(block.rawInput, origin.at);
     this.toolBlocks.set(update.toolCallId, block);
     this.toolsOfThisTurn.push(block);
     this.push(block, into);
@@ -969,7 +1006,7 @@ export function buildTimeline(events: StoredEvent[]): TimelineBlock[] {
   return builder.blocks;
 }
 
-const startsAgentAfresh = (event: ConversationEvent) =>
+export const startsAgentAfresh = (event: ConversationEvent) =>
   event.type === "agent-process-ended" ||
   event.type === "context-cleared" ||
   event.type === "agent-reloaded" ||
@@ -984,6 +1021,7 @@ export function subagentTaskLeftRunning(events: StoredEvent[]): boolean {
   const statusOf = new Map<string, string>();
   for (const { event } of events) {
     if (startsAgentAfresh(event)) statusOf.clear();
+    else if (event.type === "subagent-status") statusOf.set(event.toolCallId, event.status);
     else if (event.type === "acp" && event.update.sessionUpdate === "tool_call_update") {
       const { subagentTaskStatus } = claudeCodeMeta(event.update);
       if (subagentTaskStatus === "running" || (subagentTaskStatus && isSubagentTaskEnd(subagentTaskStatus))) statusOf.set(event.update.toolCallId, subagentTaskStatus);
