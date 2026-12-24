@@ -3551,6 +3551,7 @@ export class ConversationService {
         console.error(`could not tell whether the agent answered the messages that joined the turn of conversation ${conversationId}: ${errorMessage(error)}`),
       );
       runtime.running = false;
+      runtime.antigravitySubagentTracker?.noteTurnEnded();
       if (runtime.subagentTasksAtWork.size === 0) this.stopAntigravitySubagentPoll(conversationId);
       this.announceRunningTurnsCount();
       this.hearActivity(conversationId, { kind: "turn-ended", ended: turnEndedAs(endedOnItsOwn?.stopReason, runtime.killedOnPurpose === true || turn.stoppedWaitingForSandboxFolders === true) });

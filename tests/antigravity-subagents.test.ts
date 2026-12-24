@@ -762,6 +762,24 @@ describe("AntigravitySubagentTracker", () => {
     expect(tracker.reconcile([summaryRow({ conversationId: childKillAll, status: "CASCADE_RUN_STATUS_IDLE", killed: true, stepCount: 2 })], links, parentSession, { turnEnded: false })).toEqual([]);
   });
 
+  test("noteTurnEnded keeps a later Stop off a subagent no status came for, which still shows running once its row says so", () => {
+    const childId = "child-unknown";
+    const links = linksFor([{ toolCallId: "call_unknown", childId, prompt: "Unknown" }]);
+    const tracker = new AntigravitySubagentTracker();
+    tracker.noteInvoked("call_unknown");
+    tracker.noteInvoked("call_never_paired");
+    expect(tracker.reconcile([summaryRow({ conversationId: childId, status: "CASCADE_RUN_STATUS_UNSPECIFIED", stepCount: 4 })], links, parentSession, { turnEnded: true })).toEqual([]);
+
+    tracker.noteTurnEnded();
+    expect(tracker.noteCancelled()).toEqual([]);
+
+    expect(tracker.reconcile([summaryRow({ conversationId: childId, status: "CASCADE_RUN_STATUS_RUNNING", stepCount: 5 })], links, parentSession, { turnEnded: false })).toEqual([
+      { toolCallId: "call_unknown", childSessionId: childId, status: "running" },
+    ]);
+    tracker.noteTurnEnded();
+    expect(tracker.noteCancelled()).toEqual([{ toolCallId: "call_unknown", childSessionId: childId, status: "stopped" }]);
+  });
+
   test("noteCancelled clears pending resumedRecipients so a pre-poll send_message cancelled before reconcile does not revive later", () => {
     const childId = "child-cancelled-resume";
     const links = linksFor([{ toolCallId: "call_res", childId, prompt: "Resume" }]);

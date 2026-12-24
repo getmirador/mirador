@@ -1025,6 +1025,47 @@ describe("Antigravity subagent lifecycle in ConversationService", () => {
     }
   });
 
+  test("Stop leaves an earlier turn's finished subagent done when no status ever came for it", async () => {
+    const fixture = createFixture();
+    try {
+      const runtime = fixture.internals.runtime(fixture.conversationId);
+      const cardStates = () =>
+        subagentsIn(buildTimeline(fixture.store.listEvents(fixture.conversationId))).map((block) => [block.toolCallId, subagentState(block, runtime.running)]);
+      const childWithoutStatus = "77777777-bbbb-4bbb-8bbb-777777777777";
+      fixture.writeChildTranscript(childWithoutStatus, "Status we do not know");
+      fixture.upsertSummary({ conversationId: childWithoutStatus, status: "CASCADE_RUN_STATUS_UNSPECIFIED", stepCount: 6 });
+
+      const turn1 = fixture.conversations.send(fixture.conversationId, "Turn 1");
+      await waitUntil(() => runtime.running, "turn 1 running");
+      fixture.emit(invokeUpdate("call_unknown_status", "Status we do not know"));
+      fixture.emit(invokeUpdate("call_without_row", "No row at all"));
+      await Bun.sleep(60);
+      fixture.resolvePrompt("end_turn");
+      await turn1;
+      expect(cardStates()).toEqual([
+        ["call_unknown_status", "done"],
+        ["call_without_row", "done"],
+      ]);
+
+      fixture.prepareNextPrompt();
+      const turn2 = fixture.conversations.send(fixture.conversationId, "Turn 2");
+      await waitUntil(() => runtime.running, "turn 2 running");
+      fixture.emit(invokeUpdate("call_stopped", "Stopped at work"));
+      await fixture.conversations.cancel(fixture.conversationId);
+      fixture.resolvePrompt("cancelled");
+      await turn2;
+
+      expect(cardStates()).toEqual([
+        ["call_unknown_status", "done"],
+        ["call_without_row", "done"],
+        ["call_stopped", "stopped"],
+      ]);
+      expect(fixture.subagentStatuses()).toEqual([{ type: "subagent-status", toolCallId: "call_stopped", status: "stopped" }]);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   test("reviving a restart-stopped subagent via send_message tracks it through completion", async () => {
     const caseDir = join(scratch, `revive-restart-stopped-${crypto.randomUUID()}`);
     const project = join(caseDir, "project");

@@ -334,6 +334,11 @@ export class AntigravitySubagentTracker {
     return transitions;
   }
 
+  /** A subagent no status came for by its turn's end shows how that turn ended, which a Stop in a later turn must not change. */
+  noteTurnEnded() {
+    for (const tracked of this.tracked.values()) tracked.emitted ??= "completed";
+  }
+
   noteSentMessage(recipientChildId: string) {
     const toolCallId = this.childToToolCall.get(recipientChildId);
     const tracked = toolCallId ? this.tracked.get(toolCallId) : undefined;
