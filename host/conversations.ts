@@ -1322,7 +1322,7 @@ export class ConversationService {
   }
 
   private userWroteIn(conversationId: string): boolean {
-    const queuedByUser = this.runtime(conversationId).queuedMessages.some(({ fromScript, fromMirador, fromPlugin }) => !fromScript && !fromMirador && !fromPlugin);
+    const queuedByUser = this.runtime(conversationId).queuedMessages.some(isFromUser);
     return queuedByUser || !this.lastWrittenInByAPlugin(conversationId);
   }
 
@@ -6642,7 +6642,7 @@ export class ConversationService {
     if (keptOutBy !== null || !harness || !sessionId || !first) return;
     this.setQueue(conversationId, runtime, runtime.queuedMessages.filter((message) => !messages.includes(message)));
     this.publish(this.get(conversationId));
-    const notes = this.notesForAgent(conversationId);
+    const notes = this.notesForAgent(conversationId, { fromUser: messages.some(isFromUser) });
     const text = messages.map((message) => message.text).join("\n\n");
     const imageIds = messages.flatMap((message) => message.imageIds);
     const steeredAt = Date.now();
@@ -7668,6 +7668,8 @@ export const sessionIsSettled = (use: SessionUse) =>
   use.asyncTasks === 0 &&
   use.subagentTasks === 0 &&
   !use.watched;
+
+const isFromUser = ({ fromScript, fromMirador, fromPlugin }: QueuedMessage) => !fromScript && !fromMirador && !fromPlugin;
 
 /** Messages queued after a /clear or a /reload wait for it, rather than join the turn in the session it replaces. */
 export const queuedBeforeSessionChange = (queue: QueuedMessage[]) => {
