@@ -21,6 +21,8 @@ export function ConfirmButton({
   onConfirm,
   armRequest,
   confirmsOnCloseKey = false,
+  confirmsOnEscape = false,
+  requestedHint = armedHint,
   onArmedChange,
   shortcut,
   children,
@@ -34,11 +36,15 @@ export function ConfirmButton({
   onConfirm: () => void;
   /**
    * Each new request arms it and gives it the focus, so Enter confirms, e.g. after ⌘W met a terminal running a command.
-   * Esc, or waiting, gives the focus back.
+   * Waiting, or Esc where it doesn't confirm, gives the focus back.
    */
   armRequest?: object | null;
   /** ⌘W raised the request, so ⌘W again confirms it, as a second click does. */
   confirmsOnCloseKey?: boolean;
+  /** Esc raised the request, so Esc again confirms it. Asked by a click, Esc still takes the question back. */
+  confirmsOnEscape?: boolean;
+  /** The hint while it asks for a request, where the keys that confirm differ from a click's. */
+  requestedHint?: string;
   onArmedChange?: (armed: boolean) => void;
   /** The key that does what a first click does, shown with its hint until it asks. */
   shortcut?: string;
@@ -105,7 +111,7 @@ export function ConfirmButton({
       role={role}
       className={armed ? `${className} armed` : className}
       aria-label={armed ? t.shell.confirmLabel(label) : label}
-      data-hint={armed ? armedHint : hint}
+      data-hint={armedBy === "request" ? requestedHint : armed ? armedHint : hint}
       data-shortcut={armed ? undefined : shortcut}
       onClick={(event) => {
         event.stopPropagation();
@@ -122,7 +128,8 @@ export function ConfirmButton({
         if (event.key !== "Escape" || !armed) return;
         event.preventDefault();
         event.stopPropagation();
-        cancel();
+        if (armedBy !== "request" || !confirmsOnEscape) cancel();
+        else if (!event.repeat) confirm();
       }}
     >
       {armed ? armedText : children}

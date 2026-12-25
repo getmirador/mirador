@@ -68,6 +68,8 @@ export const hints: Messages["hints"] = {
     `请求 Agent 停止它的轮次，这也会结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n这个 Agent 工作时不接收你的消息。“停止”会先再问一次。`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `再次点击或按 Enter，停止 Agent 并结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n按 Esc 让它继续运行。`,
+  stopEndsCommandsArmedByEsc: (commands: string[]) =>
+    `再按一次 Esc、按 Enter 或点击，停止 Agent 并结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n等待几秒则让它继续运行。`,
   promptTemplates: "你经常发送的消息，其中的值每次填写。可在设置中添加、修改和删除。",
   deleteTemplateArmed: "再次点击，将删除这个模板。在这里删除的默认模板不会恢复。",
   findAddress:

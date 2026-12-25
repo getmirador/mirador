@@ -47,7 +47,7 @@ import { END_OF_OTHERS_WORDS, ROOM_MESSAGES_HEADING } from "../shared/rooms.ts";
  * answers it under the next id. `ENDS UNREAD ` begins a reply, takes a message steered into the turn and ends it without
  * reading it, saying so, as pi does when the message came after its last look at its queue. `TOOL UNTIL ` and a path
  * runs a command until that file exists, then ends the turn at once, before a steer the command's end set off can reach
- * the agent.
+ * the agent. `TOOL THEN WEDGE ` and a path runs one the same way, but the turn never ends.
  * `ASYNC TASK` starts a background task the way claude-agent-acp does with its `asyncTasks` capability: a spawn update,
  * a progress beat shortly after, and output lines appended to a file under `FAKE_ACP_TASK_OUTPUT_DIR`; with ` DONE`
  * after it the task completes on its own too, with ` STUCK` a Stop fails on it with an error, and with ` LONG` it
@@ -822,6 +822,7 @@ const agentConnection = acp
     if (startsWith(prompt, "STOPPED QUIET ")) return stoppedQuietly(ctx.params.sessionId);
     if (startsWith(prompt, "REPLY TOOL REPLY ")) return replyAroundATool(ctx.client, ctx.params.sessionId, text.slice("REPLY TOOL REPLY ".length));
     if (startsWith(prompt, "TOOL UNTIL ")) return toolUntil(ctx.client, ctx.params.sessionId, text.slice("TOOL UNTIL ".length));
+    if (startsWith(prompt, "TOOL THEN WEDGE ")) return toolUntil(ctx.client, ctx.params.sessionId, text.slice("TOOL THEN WEDGE ".length)).then(() => new Promise<never>(() => {}));
     if (startsWith(prompt, "ENDS UNREAD ")) return endsWithSteerUnread(ctx.client, ctx.params.sessionId, text.slice("ENDS UNREAD ".length));
     if (startsWith(prompt, "REPLY STEERED ")) return replyThenSteered(ctx.client, ctx.params.sessionId, text.slice("REPLY STEERED ".length));
     if (text.includes(ROOM_MESSAGES_HEADING)) return answerInRoom(ctx.client, ctx.params.sessionId, text);

@@ -2438,6 +2438,12 @@ function Composer({
     escArmedUntil.current = 0;
     setEscArmed(false);
   };
+  const armEsc = () => {
+    setEscArmed(true);
+    escArmedUntil.current = Date.now() + ESC_AGAIN_MS;
+    clearTimeout(escDisarmTimer.current);
+    escDisarmTimer.current = setTimeout(disarmEsc, ESC_AGAIN_MS);
+  };
   /** A hidden conversation keeps its state but loses its effects, so this also runs when it shows again. */
   useEffect(() => {
     disarmEsc();
@@ -2902,16 +2908,12 @@ function Composer({
     } else if (event.key === "Escape" && busy && !event.nativeEvent.isComposing) {
       event.preventDefault();
       const action = escapeAction(escStops, escArmedUntil.current, Date.now(), event.repeat);
+      if (action === "arm") armEsc();
       if (asksBeforeStopping) {
         if (action !== "ignore") setStopConfirmRequest({});
       } else if (action === "stop") {
         disarmEsc();
         stop();
-      } else if (action === "arm") {
-        setEscArmed(true);
-        escArmedUntil.current = Date.now() + ESC_AGAIN_MS;
-        clearTimeout(escDisarmTimer.current);
-        escDisarmTimer.current = setTimeout(disarmEsc, ESC_AGAIN_MS);
       }
     } else if (event.key === "Escape" && stoppedEdit.editing) {
       event.preventDefault();
@@ -3087,6 +3089,8 @@ function Composer({
               hint={hints.stopEndsCommands(commandsStopEnds)}
               armedText={words.composer.stopAndEndCommands(commandsStopEnds.length)}
               armedHint={hints.stopEndsCommandsArmed(commandsStopEnds)}
+              requestedHint={hints.stopEndsCommandsArmedByEsc(commandsStopEnds)}
+              confirmsOnEscape
               armRequest={stopConfirmRequest}
               onArmedChange={(armed) => armed && setStopConfirmRequest(null)}
               shortcut={escStops === "never" ? undefined : shortcuts.stop || undefined}

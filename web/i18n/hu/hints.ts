@@ -72,6 +72,8 @@ export const hints: Messages["hints"] = {
     `Megkéri az ágenst, hogy állítsa le a körét, és ezzel ${commands.length === 1 ? "a futó parancsa is leáll" : "a futó parancsai is leállnak"}:\n${commands.join("\n")}\n\nEz az ágens munka közben nem fogadja az üzeneteidet. A Leállítás előbb még egyszer rákérdez.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Kattints újra, vagy nyomj Entert, hogy leállítsd az ágenst, és vele ${commands.length === 1 ? "a futó parancsát" : "a futó parancsait"}:\n${commands.join("\n")}\n\nAz Esc tovább futni hagyja.`,
+  stopEndsCommandsArmedByEsc: (commands: string[]) =>
+    `Nyomd meg újra az Esc-et vagy az Entert, vagy kattints, hogy leállítsd az ágenst, és vele ${commands.length === 1 ? "a futó parancsát" : "a futó parancsait"}:\n${commands.join("\n")}\n\nHa vársz néhány másodpercet, tovább fut.`,
   promptTemplates: "Gyakran küldött üzenetek, azokkal az értékekkel, amelyeket minden alkalommal kitöltesz. A Beállításokban adhatsz hozzá, módosíthatod és törölheted őket.",
   deleteTemplateArmed: "Kattints újra a sablon törléséhez. Az itt törölt alapértelmezett sablonok nem jönnek vissza.",
   findAddress:

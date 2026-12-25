@@ -7,6 +7,8 @@ import { bunProgramPath, TestHost, writeBunProgram } from "./test-host.ts";
 const host = new TestHost({ fakePrograms: true, environment: () => ({ AGY_PATH: bunProgramPath(host.fakeProgramsDir, "agy") }) });
 const commandDone = join(host.root, "command-done");
 const laterCommandDone = join(host.root, "later-command-done");
+const commandAfterHeldEscDone = join(host.root, "command-after-held-esc-done");
+const commandBeforeMoreWorkDone = join(host.root, "command-before-more-work-done");
 const commandTitle = `wait for ${commandDone}`;
 const containing = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 
@@ -39,12 +41,12 @@ test("Stop asks again and names the command it ends when the agent can't take me
     await expect(stop).toHaveAttribute("data-shortcut");
     await stop.click();
     await expect(stop).toHaveText("Stop and end its command?");
-    await expect(stop).toHaveAttribute("data-hint", containing(`stop the agent and end the command it runs:\n${commandTitle}`));
+    await expect(stop).toHaveAttribute("data-hint", containing(`Click again or press Enter to stop the agent and end the command it runs:\n${commandTitle}`));
     await expect(stop, "Esc no longer stops while it asks, so its key is not shown").not.toHaveAttribute("data-shortcut");
     await expect(status).toHaveText("running");
   });
 
-  await test.step("Esc on the question keeps the agent running", async () => {
+  await test.step("Esc on the question a click asked keeps the agent running", async () => {
     await page.keyboard.press("Escape");
     await expect(stop).toHaveText("Stop");
     await expect(status).toHaveText("running");
@@ -55,6 +57,7 @@ test("Stop asks again and names the command it ends when the agent can't take me
     await page.keyboard.press("Escape");
     await expect(stop).toHaveText("Stop and end its command?");
     await expect(stop).toBeFocused();
+    await expect(stop).toHaveAttribute("data-hint", containing(`Press Esc again or Enter, or click, to stop the agent and end the command it runs:\n${commandTitle}`));
     await page.keyboard.press("Enter");
     await expect(stop).toHaveText("Stopping…");
     await expect(messageBox).toBeFocused();
@@ -81,11 +84,40 @@ test("Stop asks again and names the command it ends when the agent can't take me
     await expect(messageBox).toBeFocused();
   });
 
+  await test.step("Esc held down in the message box only asks, and Esc pressed again stops the agent", async () => {
+    await sendMessage(page, `TOOL UNTIL ${commandAfterHeldEscDone}`);
+    await expect(stop).toHaveAttribute("data-hint", containing(`wait for ${commandAfterHeldEscDone}`));
+    await messageBox.focus();
+    await page.keyboard.down("Escape");
+    await expect(stop).toBeFocused();
+    await page.keyboard.down("Escape");
+    await expect(stop).toHaveText("Stop and end its command?");
+    await page.keyboard.up("Escape");
+    await page.keyboard.press("Escape");
+    await expect(stop).toHaveText("Stopping…");
+    await expect(messageBox).toBeFocused();
+    writeFileSync(commandAfterHeldEscDone, "");
+    await waitForTurnToEnd(page);
+  });
+
   await test.step("without a command running, Stop stops at once", async () => {
     await sendMessage(page, "WEDGE");
     await expect(status).toHaveText("running");
     await expect(stop).toHaveText("Stop");
     await stop.click();
+    await expect(stop).toHaveText("Stopping…");
+  });
+
+  await test.step("a command that ends between the two presses of Esc leaves the second one stopping the agent", async () => {
+    await page.getByRole("button", { name: "+ New conversation" }).click();
+    await sendMessage(page, `TOOL THEN WEDGE ${commandBeforeMoreWorkDone}`);
+    await expect(stop).toHaveAttribute("data-hint", containing(`wait for ${commandBeforeMoreWorkDone}`));
+    await messageBox.focus();
+    await page.keyboard.press("Escape");
+    await expect(stop).toBeFocused();
+    writeFileSync(commandBeforeMoreWorkDone, "");
+    await expect(stop).toHaveText("Press Esc again to stop");
+    await page.keyboard.press("Escape");
     await expect(stop).toHaveText("Stopping…");
   });
 });

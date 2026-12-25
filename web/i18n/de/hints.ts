@@ -75,6 +75,8 @@ export const hints: Messages["hints"] = {
     `Bittet den Agenten, seine Runde zu stoppen, was auch ${commands.length === 1 ? "den Befehl beendet, den er ausführt" : "die Befehle beendet, die er ausführt"}:\n${commands.join("\n")}\n\nDieser Agent nimmt deine Nachrichten nicht an, während er arbeitet. Stoppen fragt vorher noch einmal nach.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Klicke erneut oder drücke Enter, um den Agenten zu stoppen und ${commands.length === 1 ? "den Befehl zu beenden, den er ausführt" : "die Befehle zu beenden, die er ausführt"}:\n${commands.join("\n")}\n\nEsc lässt ihn weiterlaufen.`,
+  stopEndsCommandsArmedByEsc: (commands: string[]) =>
+    `Drücke noch einmal Esc oder Enter, oder klicke, um den Agenten zu stoppen und ${commands.length === 1 ? "den Befehl zu beenden, den er ausführt" : "die Befehle zu beenden, die er ausführt"}:\n${commands.join("\n")}\n\nWenn du ein paar Sekunden wartest, läuft er weiter.`,
   promptTemplates: "Nachrichten, die du oft sendest, mit den Werten, die du jedes Mal ausfüllst. In den Einstellungen kannst du sie hinzufügen, ändern und löschen.",
   deleteTemplateArmed: "Klicke erneut, um diese Vorlage zu löschen. Hier gelöschte Standardvorlagen kommen nicht zurück.",
   findAddress:

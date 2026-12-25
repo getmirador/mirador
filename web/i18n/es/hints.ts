@@ -75,6 +75,8 @@ export const hints: Messages["hints"] = {
     `Pide al agente que detenga su turno, lo que también termina ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nEste agente no recibe tus mensajes mientras trabaja. Detener vuelve a preguntar antes.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Haz clic de nuevo o pulsa Enter para detener al agente y terminar ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nEsc lo deja seguir.`,
+  stopEndsCommandsArmedByEsc: (commands: string[]) =>
+    `Pulsa Esc otra vez o Enter, o haz clic, para detener al agente y terminar ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nSi esperas unos segundos, sigue trabajando.`,
   promptTemplates: "Mensajes que envías a menudo, con los valores que rellenas cada vez. En Configuración se agregan, cambian y eliminan.",
   deleteTemplateArmed: "Haz clic de nuevo para eliminar esta plantilla. Las predeterminadas eliminadas aquí no vuelven.",
   findAddress:
