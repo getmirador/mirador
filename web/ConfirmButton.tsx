@@ -81,8 +81,12 @@ export function ConfirmButton({
     if (!armRequest) return;
     if (!hasFocus()) focusBeforeRequest.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setArmedBy("request");
-    button.current?.focus();
   }, [armRequest]);
+
+  /** Once its armed hint is drawn, so that the tooltip the focus brings shows that one. */
+  useLayoutEffect(() => {
+    if (armedBy === "request") button.current?.focus();
+  }, [armedBy]);
 
   /** Taken away while it asks for a request, as when what it asks about ended, it gives the focus back rather than leave it nowhere. */
   useLayoutEffect(() => {
