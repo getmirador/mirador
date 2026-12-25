@@ -3,7 +3,7 @@ import { harnessLabels, type JobWait } from "../shared/model.ts";
 import type { NoticeAbout } from "../shared/notices.ts";
 import { t } from "./i18n/index.ts";
 import { whatWasLeft } from "./revert-text.ts";
-import { formatDuration } from "./timestamps.ts";
+import { formatDuration, formatResetTime } from "./timestamps.ts";
 
 const words = t.chat.notice;
 
@@ -13,6 +13,15 @@ function describeJob({ job, sshHost }: Pick<JobWait, "job" | "sshHost">) {
 }
 
 const stopReasonText = (stopReason: string) => words.stopReasons[stopReason as keyof typeof words.stopReasons] ?? stopReason.replaceAll("_", " ");
+
+const usageLimitReachedText = ({ profileName, resetsAt }: { profileName: string; resetsAt: number | null }) =>
+  words.usageLimitReached(profileName, resetsAt === null ? null : formatResetTime(resetsAt));
+
+function profileChangedText({ profileName, agent, handsOver }: Extract<NoticeAbout, { kind: "profile-changed" }>) {
+  if (!profileName) return words.agentsOwnSetup;
+  if (!agent) return handsOver ? words.profileHandedOver(profileName) : words.profile(profileName);
+  return handsOver ? words.agentWithProfileHandedOver(harnessLabels[agent], profileName) : words.agentWithProfile(harnessLabels[agent], profileName);
+}
 
 /** A notice of the conversation in the page's language. */
 export function noticeText(about: NoticeAbout) {
@@ -51,9 +60,7 @@ export function noticeText(about: NoticeAbout) {
     case "update-available":
       return words.updateAvailable(harnessLabels[about.harness], about.latest, about.installed);
     case "profile-changed":
-      if (!about.profileName) return words.agentsOwnSetup;
-      if (!about.agent) return about.handsOver ? words.profileHandedOver(about.profileName) : words.profile(about.profileName);
-      return about.handsOver ? words.agentWithProfileHandedOver(harnessLabels[about.agent], about.profileName) : words.agentWithProfile(harnessLabels[about.agent], about.profileName);
+      return [about.atUsageLimit && usageLimitReachedText(about.atUsageLimit), profileChangedText(about)].filter(Boolean).join(" ");
     case "mode":
       return words.mode(about.modeName ?? about.modeId);
   }

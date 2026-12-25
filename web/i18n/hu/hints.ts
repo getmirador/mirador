@@ -299,6 +299,10 @@ export const hints: Messages["hints"] = {
     "Amíg távol vagy, a Mirador pár percenként egy rövid, a beszélgetésben nem látszó üzenettel melegen tartja a prompt gyorsítótárát, legfeljebb egy óráig, és csak amíg ez olcsóbb, mint gyorsítótár nélkül újraolvasni a beszélgetést; utána tömöríti a hosszú beszélgetést, ha az ágens kínál /compact parancsot.",
   profileFreeModel:
     "Figyelmen kívül hagyja az ágens által becsült költséget ennél a profilnál, pl. ha a Claude Code ingyenes helyi szerverrel beszél: az állapotsor elrejti a becslést, a szoba használata pedig $0.00-ként számolja.",
+  profileFallback:
+    "Ha ennek a profilnak a használati korlátja megállít egy beszélgetést, az üzenetmező fölötti értesítés felajánlja, hogy egy kattintással az itt kiválasztott profillal folytasd. Az az ágens, amelyik nem látja az eddigi munkamenetet, szövegként kapja meg a beszélgetést.\n\nOlyan profilt válassz, amelyik másik fiókba jelentkezik be: az ugyanazon a fiókon lévőnek ugyanaz a korlátja.",
+  profileFallsBackWithoutAsking:
+    "Azonnal azzal a profillal folytatja, rád sem vár, és ezt a beszélgetésben jelzi is. Minden elküldött üzenetedre egyszer teszi meg, így két, a korlátját elért profil nem adogatja egymásnak a beszélgetést. A bővítmények indította beszélgetések, például az átadott feladatok, megvárják a visszaállást, és csak felajánlják. A másik profil pénzbe kerülhet.",
   onlyProfile: "Ez az egyetlen profilod, és minden beszélgetésnek kell egy, ezért megmarad, amíg nem hozol létre másikat.",
   unsavedProfileEdits: "Még nem mentett módosítások. Megmaradnak, amíg a Profilok nyitva van; a Mentés őrzi meg őket.",
   splitter: "Húzd az átméretezéshez, dupla kattintással visszaáll.",
@@ -319,6 +323,8 @@ export const hints: Messages["hints"] = {
     "Az ágens munkája közben küldött üzeneteid itt várakoznak.\n\nA Claude Code-dal, a pi-vel és a Codexszel egy „a körhöz csatlakozik” címkéjű üzenet csak addig vár itt, amíg az ágens eszközöket futtat: amint végeznek, a futó körbe kerül, így az ágens a következő lépése előtt elolvassa. Egy „a kör után” címkéjű üzenet a kör végéig vár, majd a következő üzenetedként megy ki. Az Enter és az ⌥Enter (Alt+Enter) egy-egy módon küld; a Beállításokban választhatod ki, melyik melyiket. Az opencode nem tud üzenetet fogadni futó körbe, így vele mind várakozik.\n\nA várakozó üzenetek egyenként mennek ki, mindegyik akkor, amikor az előtte lévő kör véget ér, akkor is, ha megnyomod a Leállítás gombot. Egy üzenetet a ⋮⋮ fogójánál húzva változtathatsz a kimenési sorrenden. A Szerkesztés visszateszi az üzenetet az üzenetmezőbe; üres mezőben a ↑ ugyanezt teszi az utolsóval. A sort a host őrzi, így túléli az oldal újratöltését és a host újraindítását.",
   usageLimit:
     "Az ágens elérte a használati korlátját. Ahelyett, hogy a sorba állított üzeneteidet ugyanebbe a falba küldené, a host megtartja őket, és egy perccel a korlát lejárta után megkéri az ágenst, hogy folytassa, ahol abbahagyta; a sorba állított üzeneteid ezt követik. Ezt legfeljebb kétszer egymás után teszi meg magától; ezután, vagy ha az üzenet nem nevez meg lejárati időt, rád vár.\n\nA várakozás túléli a host újraindítását.",
+  continueOnFallback:
+    "Átviszi a beszélgetést erre a profilra, és megkéri az ágenst, hogy most folytassa, ahol abbahagyta. A sorba állított üzenetek ezt követik. A beszélgetés profilja ezt a profilt nevezi meg a használati korlát esetére, a Profilok Alapértékek lapján.",
   continueAfterUsageLimit:
     "Megkéri az ágenst, hogy most folytassa, ahol abbahagyta, például miután olyan profilra váltottál, amely egy másik fiókba jelentkezik be. A sorba állított üzenetek ezt követik.",
   tryAgain: "Megkéri az ágenst, hogy folytassa, ahol abbahagyta. Az az üzenet, amellyel a sikertelen kör kezdődött, még megvan neki.",

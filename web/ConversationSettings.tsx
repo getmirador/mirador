@@ -15,7 +15,7 @@ import {
 import { chosenModel, flatSelectOptions } from "../shared/config-options.ts";
 import { nameWithPrice } from "./model-names.ts";
 import { harnessLabels, worksForARoom, type AskMode, type Conversation, type Profile } from "../shared/model.ts";
-import { agentBesideProfile } from "../shared/profile-label.ts";
+import { agentBesideProfile, nameBesideAgent } from "../shared/profile-label.ts";
 import { offeredConfigOption, permissionsRuledByRoom } from "../shared/room-permissions.ts";
 import { sharesKernel, type WorkspaceSandboxCheck } from "../shared/sandbox.ts";
 import { placedBelowOnItsSide, useClosing, useKeptInWindow } from "./BarMenu.tsx";
@@ -115,14 +115,11 @@ function ProfilePicker({ conversation, profiles, begun }: { conversation: Conver
         ))}
         {otherAgents.length > 0 && (
           <optgroup label={otherAgentsOffered.label}>
-            {otherAgents.map(({ id, name, harness }) => {
-              const agent = agentBesideProfile(name, harness);
-              return (
-                <option key={id} value={id} disabled={otherAgentsOffered.disabled}>
-                  {agent ? `${name} · ${agent}` : name}
-                </option>
-              );
-            })}
+            {otherAgents.map((other) => (
+              <option key={other.id} value={other.id} disabled={otherAgentsOffered.disabled}>
+                {nameBesideAgent(other)}
+              </option>
+            ))}
           </optgroup>
         )}
       </select>

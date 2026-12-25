@@ -250,6 +250,12 @@ export interface PromptTemplate {
   createdAt: number;
 }
 
+/** The profile a conversation goes on with once its own reached its usage limit: offered there, or, `withoutAsking`, at once. */
+export interface UsageLimitFallback {
+  profileId: string;
+  withoutAsking: boolean;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -277,6 +283,8 @@ export interface Profile {
   keepCacheWarm?: boolean;
   /** True when the profile runs a free or local model: Mirador ignores agent-reported cost in the statusline and counts room usage as $0.00. */
   freeModel?: boolean;
+  /** Where a conversation its usage limit stopped can go on; unset where it waits for the reset. */
+  usageLimitFallback?: UsageLimitFallback;
   /** Shown as a dot wherever the profile is named, so a workspace on the wrong one stands out. */
   color: Pastel | null;
   /** What it set for plugins' profile settings, by plugin and setting id; a setting it didn't set has its default. */
@@ -726,6 +734,8 @@ export type PendingRequest = PendingPermissionRequest | PendingAsk;
 export interface UsageLimitWait {
   resetsAt: number | null;
   continuesAt: number | null;
+  /** The profile its own falls back to, where the conversation can go on with that one now. */
+  fallbackProfileId?: string;
 }
 
 /** A job an agent left running: a process, or a Docker or Podman container. */
@@ -1041,7 +1051,8 @@ export type ConversationEvent =
    * `agent`: the conversation moved to another agent. `freshSession`: it moved to a profile that keeps the agent's
    * sessions in another folder, so the agent starts a fresh session of its own. `handsOver`: it had begun, so the agent
    * at the move hears the conversation so far as text with its next message.
-   * `from`: the profile it left; a profile id without a name is one deleted by then.
+   * `from`: the profile it left; a profile id without a name is one deleted by then. `atUsageLimit`: that one reached
+   * its usage limit, and the conversation went on with its fallback without asking.
    */
   | {
       type: "profile-changed";
@@ -1050,6 +1061,7 @@ export type ConversationEvent =
       freshSession?: true;
       handsOver?: true;
       from?: { profileId: string | null; profileName: string | null; harness: HarnessId };
+      atUsageLimit?: { resetsAt: number | null };
     }
   /** From here on the agent works in a fresh session, with nothing of the conversation before in its context. */
   | { type: "context-cleared" }

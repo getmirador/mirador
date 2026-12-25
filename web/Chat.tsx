@@ -181,7 +181,7 @@ import type { NoticeAbout } from "../shared/notices.ts";
 import { noticeText } from "./notice-text.ts";
 import { errorText } from "./problem-text.ts";
 import { statusDetailOf } from "./status-detail.ts";
-import { formatClockTime, formatDuration, formatFullTime } from "./timestamps.ts";
+import { formatClockTime, formatDuration, formatFullTime, formatResetTime } from "./timestamps.ts";
 import { useSpellCheck } from "./spell-check.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 import { FullscreenToggle, PaneGrip, usePaneFullscreen } from "./Workspace.tsx";
@@ -1868,14 +1868,13 @@ export function QueuedMessages({
   );
 }
 
-const weekday = new Intl.DateTimeFormat(locale, { weekday: "long" });
-const resetTime = (at: number) => (new Date(at).toDateString() === new Date().toDateString() ? formatClockTime(at) : `${weekday.format(at)} ${formatClockTime(at)}`);
-
 function usageLimitStatus({ resetsAt, continuesAt }: UsageLimitWait) {
-  if (continuesAt !== null) return words.usageLimit.continuesAt(resetTime(continuesAt));
-  if (resetsAt !== null) return words.usageLimit.resetsAt(resetTime(resetsAt));
+  if (continuesAt !== null) return words.usageLimit.continuesAt(formatResetTime(continuesAt));
+  if (resetsAt !== null) return words.usageLimit.resetsAt(formatResetTime(resetsAt));
   return words.usageLimit.reached;
 }
+
+const fallbackOffered = ({ usageLimit }: Conversation, profiles: Profile[]) => profiles.find(({ id }) => id === usageLimit?.fallbackProfileId);
 
 const whoHears = (wait: JobWait) => (wait.resume ? words.jobs.agentGets : words.jobs.youAreTold);
 
@@ -2237,10 +2236,15 @@ function DelegatedTaskRow({ task, profile }: { task: Conversation; profile: stri
   );
 }
 
-function UsageLimitNotice({ conversationId, wait }: { conversationId: string; wait: UsageLimitWait }) {
+function UsageLimitNotice({ conversationId, wait, fallback }: { conversationId: string; wait: UsageLimitWait; fallback: Profile | undefined }) {
   return (
     <section className="usage-limit" aria-label={words.usageLimit.label}>
       <span data-hint={hints.usageLimit}>{usageLimitStatus(wait)}</span>
+      {fallback && (
+        <button type="button" data-hint={hints.continueOnFallback} onClick={() => connection.send({ type: "conversation.usage-limit.continue", conversationId, onProfileId: fallback.id })}>
+          {words.usageLimit.continueOn(fallback.name)}
+        </button>
+      )}
       <button type="button" data-hint={hints.continueAfterUsageLimit} onClick={() => connection.send({ type: "conversation.usage-limit.continue", conversationId })}>
         {words.usageLimit.continueNow}
       </button>
@@ -2924,7 +2928,7 @@ function Composer({
   return (
     <div ref={messageArea} className="composer-area">
       <ComposerGrip textarea={textarea} />
-      {conversation.usageLimit && <UsageLimitNotice conversationId={conversation.id} wait={conversation.usageLimit} />}
+      {conversation.usageLimit && <UsageLimitNotice conversationId={conversation.id} wait={conversation.usageLimit} fallback={fallbackOffered(conversation, profiles)} />}
       {conversation.asyncTasks.length > 0 && <BackgroundTasks conversationId={conversation.id} tasks={conversation.asyncTasks} />}
       {delegatedTasks.length > 0 && <DelegatedTasks conversationId={conversation.id} tasks={delegatedTasks} profiles={profiles} />}
       {conversation.jobWaits.length > 0 && <JobWaits conversationId={conversation.id} waits={conversation.jobWaits} />}

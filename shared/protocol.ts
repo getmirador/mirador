@@ -147,7 +147,7 @@ export const DESKTOP_APP_CODE_PARAMETER = "desktop-app-code";
 /** Whose plugin settings a plugin describes: a profile as the Profiles dialog holds it, or a conversation. */
 export type SettingsDescribed = { profile: ProfileDraft } | { conversationId: string };
 
-export type ProfileDraft = Pick<Profile, "name" | "harness" | "environment" | "prelaunch" | "model" | "mode" | "effort" | "bypassPermissions" | "askMode" | "idleCompaction" | "keepCacheWarm" | "freeModel" | "color" | "pluginSettings" | "pluginsOff"> & { id?: string };
+export type ProfileDraft = Pick<Profile, "name" | "harness" | "environment" | "prelaunch" | "model" | "mode" | "effort" | "bypassPermissions" | "askMode" | "idleCompaction" | "keepCacheWarm" | "freeModel" | "usageLimitFallback" | "color" | "pluginSettings" | "pluginsOff"> & { id?: string };
 
 /** What a profile editor's test found: what the agent offers, or why it could not say. */
 export type ProfileTestResult =
@@ -400,7 +400,7 @@ export type ClientMessage =
   | { type: "images.discard"; conversationId: string; imageIds: string[] }
   | { type: "conversation.queue.move"; conversationId: string; messageId: string; beforeMessageId: string | null }
   | { type: "conversation.queue.set-after-turn"; conversationId: string; messageId: string; afterTurn: boolean }
-  | { type: "conversation.usage-limit.continue"; conversationId: string }
+  | { type: "conversation.usage-limit.continue"; conversationId: string; onProfileId?: string }
   | { type: "conversation.try-again"; conversationId: string; errorSeq: number }
   | { type: "conversation.usage-limit.stop-waiting"; conversationId: string }
   | { type: "conversation.job-wait.stop"; conversationId: string; waitId: string }

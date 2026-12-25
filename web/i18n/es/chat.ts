@@ -124,6 +124,8 @@ export const chat: Messages["chat"] = {
     signInUnfinished: "El inicio de sesión no terminó.",
     sandboxSignedIn: "Sesión iniciada para el sandbox.",
     sandboxSignInUnfinished: "El inicio de sesión para el sandbox no terminó.",
+    usageLimitReached: (profile, resetsAt) =>
+      resetsAt ? `El perfil “${profile}” alcanzó su límite de uso, que se restablece a esta hora: ${resetsAt}.` : `El perfil “${profile}” alcanzó su límite de uso.`,
     usageLimitWaitStopped: "Se dejó de esperar a que se restablezca el límite de uso",
     jobEnded: (job) => `Terminó: ${job}`,
     jobEndedSaying: (job, message) => `Terminó: ${job}. ${message}`,
@@ -198,6 +200,7 @@ export const chat: Messages["chat"] = {
     continuesAt: (time) => `Se alcanzó el límite de uso · el agente continúa por sí solo a esta hora: ${time}`,
     resetsAt: (time) => `Se alcanzó el límite de uso · se restablece a esta hora: ${time}`,
     reached: "Se alcanzó el límite de uso",
+    continueOn: (profile) => `Continuar con ${profile}`,
     continueNow: "Continuar ahora",
     stopWaiting: "Dejar de esperar",
   },

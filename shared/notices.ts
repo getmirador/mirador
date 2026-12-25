@@ -17,7 +17,7 @@ export type NoticeAbout =
   | { kind: "plan-usage-alert"; alert: PlanUsageAlert; outcome: PlanUsageAlertOutcome; usedPercent: number | null }
   | { kind: "context-cleared" }
   | { kind: "agent-reloaded" }
-  | { kind: "profile-changed"; profileName: string | null; agent?: HarnessId; handsOver?: true }
+  | { kind: "profile-changed"; profileName: string | null; agent?: HarnessId; handsOver?: true; atUsageLimit?: { profileName: string; resetsAt: number | null } }
   | { kind: "update-available"; harness: HarnessId; installed: string; latest: string; command: string }
   | { kind: "mode"; modeId: string; modeName?: string };
 
@@ -83,7 +83,7 @@ export function englishNoticeText(about: NoticeAbout) {
     case "update-available":
       return `${harnessLabels[about.harness]} ${about.latest} is out; you have ${about.installed}`;
     case "profile-changed":
-      return profileChangedNotice(about.profileName, about.agent, about.handsOver === true);
+      return [about.atUsageLimit && `The profile “${about.atUsageLimit.profileName}” reached its usage limit.`, profileChangedNotice(about.profileName, about.agent, about.handsOver === true)].filter(Boolean).join(" ");
     case "mode":
       return `Mode: ${about.modeName ?? about.modeId}`;
   }

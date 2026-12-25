@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { addWorkspace, createProfile, openProfiles, reloadFromRestartedHost, sendMessage, signIn, startConversation, waitForTurnToEnd, conversationSettings, openProfileTab } from "./helpers.ts";
+import { addWorkspace, createProfile, openProfiles, reloadFromRestartedHost, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd, conversationSettings, openProfileTab } from "./helpers.ts";
 import { ScriptedModel, scriptedOpencodeEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -77,4 +77,46 @@ test("a profile sets the mode, YOLO and Questions of the conversations that star
     await expect(page.locator(".timeline:visible .message.agent", { hasText: "hello after the restart" })).toBeVisible();
     await expect(await sessionMode()).toHaveValue("plan");
   });
+});
+
+test("a profile keeps which profile to go on with at its usage limit, and whether to ask first", async ({ page }) => {
+  await signInWithWorkspace(page, host);
+  const spare = await createProfile(page, "reserve", scriptedOpencodeEnvironment(model, `${host.root}/reserve`), "", "opencode");
+  await spare.getByRole("button", { name: "Close" }).click();
+  const editor = await createProfile(page, "steady", scriptedOpencodeEnvironment(model, `${host.root}/steady`), "", "opencode");
+  const fallback = editor.getByLabel("Profile to continue on at the usage limit");
+  const picked = fallback.locator("option:checked");
+  const withoutAsking = editor.getByLabel("Continue there without asking");
+
+  const save = async () => {
+    await editor.getByRole("button", { name: "Save" }).click();
+    await expect(editor.locator(".saved")).toHaveText("Saved");
+  };
+  const reopenAfterReload = async () => {
+    await page.reload();
+    await openProfiles(page);
+    await editor.locator(".profile-list li", { hasText: "steady" }).click();
+    await openProfileTab(editor, "Defaults");
+  };
+
+  await openProfileTab(editor, "Defaults");
+  await expect(picked).toHaveText("Wait for the reset");
+  await expect(fallback.locator("option", { hasText: "steady" })).toHaveCount(0);
+  await expect(withoutAsking).toBeHidden();
+  await fallback.selectOption({ label: "reserve · opencode" });
+  await withoutAsking.check();
+  await save();
+
+  await reopenAfterReload();
+  await expect(picked).toHaveText("reserve · opencode");
+  await expect(withoutAsking).toBeChecked();
+  await fallback.selectOption({ label: "Wait for the reset" });
+  await expect(withoutAsking).toBeHidden();
+  await save();
+
+  await reopenAfterReload();
+  await expect(picked).toHaveText("Wait for the reset");
+  await expect(withoutAsking).toBeHidden();
+  await fallback.selectOption({ label: "reserve · opencode" });
+  await expect(withoutAsking).not.toBeChecked();
 });

@@ -40,6 +40,11 @@ export const profiles: Messages["profiles"] = {
   keepCacheWarm: "Prompt-Cache warm halten",
   freeModelLabel: "Profil nutzt ein kostenloses oder lokales Modell",
   freeModel: "Kostenloses oder lokales Modell",
+  fallbackProfileLabel: "Profil, mit dem es beim Nutzungslimit weitergeht",
+  fallbackProfile: "Beim Nutzungslimit weitermachen mit",
+  noFallbackProfile: "Auf das Zurücksetzen warten",
+  fallsBackWithoutAskingLabel: "Dort ohne Nachfrage weitermachen",
+  fallsBackWithoutAsking: "Ohne Nachfrage",
   environmentFormat: {
     commandHintBefore: "Mit ",
     commandHintAfter: " liest du ein Token aus einem Schlüsselbund oder Tresor, statt es zu speichern.",

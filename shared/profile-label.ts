@@ -9,3 +9,8 @@ export function agentBesideProfile(profileName: string | null, harness: HarnessI
   const nameWords = wordsOf(profileName);
   return [agent, harness].some((agentName) => nameWords.includes(wordsOf(agentName))) ? null : agent;
 }
+
+export function nameBesideAgent({ name, harness }: { name: string; harness: HarnessId }) {
+  const agent = agentBesideProfile(name, harness);
+  return agent ? `${name} · ${agent}` : name;
+}

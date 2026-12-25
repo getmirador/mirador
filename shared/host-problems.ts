@@ -26,6 +26,7 @@ export type PrelaunchFailure = { kind: "timed-out"; seconds: number } | { kind: 
 export type HostProblem =
   | { code: keyof ProblemWords["fixed"] }
   | { code: "could-not-resume"; cause: string; causeProblem?: HostProblem }
+  | { code: "could-not-go-on-with-profile"; profile: string; cause: string; causeProblem?: HostProblem }
   | { code: "could-not-set-option"; option: string; value: string; cause: string; causeProblem?: HostProblem }
   | { code: "option-change-unanswered"; option: string; current: string; value: string; seconds: number }
   | { code: "room-agent-model-not-offered"; agent: string; model: string; heldBack: string[] }

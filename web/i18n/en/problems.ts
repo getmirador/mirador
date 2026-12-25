@@ -249,6 +249,7 @@ export const problems = {
     "landing-needs-worktree": "Only a conversation in its own worktree has commits to merge into the project folder's branch.",
   },
   couldNotResume: (cause: string) => `Could not resume the previous agent session (${cause}); starting a fresh one.`,
+  couldNotGoOnWithProfile: (profile: string, cause: string) => `Could not go on with the profile “${profile}”: ${cause}`,
   couldNotSetOption: (option: string, value: string, cause: string) => `Could not set ${option} to ${value}: ${cause}`,
   roomAgentModelNotOffered: (agent: string, model: string, heldBack: string[]) =>
     `${agent} did not answer: its model, ${model}, is not offered in this room, and another model could bill another account.` +

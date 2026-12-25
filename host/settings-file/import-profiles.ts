@@ -1,12 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import { harnessLabels, type Profile } from "../../shared/model.ts";
+import { harnessLabels, type Profile, type UsageLimitFallback } from "../../shared/model.ts";
 import { assignmentLine, commandLineOf, parseEnvironment, type ProfileEnvironment } from "../../shared/profile-environment.ts";
 import type { ProfileDraft } from "../../shared/protocol.ts";
 import type { FileEnvironmentValue, FilePluginSettingValue, FileProfile, FileProfileReference, SettingsCaution } from "../../shared/settings-file.ts";
 import { profileReferredTo, referredName, type ImportContext, type ImportStep } from "./import-step.ts";
 import { isNeedsValue } from "./read-settings-file.ts";
 
-const comparedFields = ["model", "mode", "effort", "bypassPermissions", "askMode", "idleCompaction", "keepCacheWarm", "freeModel", "color", "prelaunch", "environment", "pluginSettings", "pluginsOff"] as const;
+const comparedFields = ["model", "mode", "effort", "bypassPermissions", "askMode", "idleCompaction", "keepCacheWarm", "freeModel", "usageLimitFallback", "color", "prelaunch", "environment", "pluginSettings", "pluginsOff"] as const;
 type ComparedField = (typeof comparedFields)[number];
 
 /** A profile is the one here of its name and agent, as an agent is fixed once a profile is made. */
@@ -28,7 +28,7 @@ function profileStep(entry: FileProfile, existing: Profile | undefined, { store,
   const planned = draftOf(entry, existing, (reference) => profileReferredTo(store, reference));
   planned.unwritable.forEach((variable) => problems.push({ code: "settings-value-not-writable", profile: entry.name, variable }));
   const differs: ComparedField[] = existing
-    ? comparedFields.filter((field) => !isDeepStrictEqual(comparable(planned.draft, field), comparable(existing, field)) || (field === "pluginSettings" && planned.missingProfiles.length > 0))
+    ? comparedFields.filter((field) => !isDeepStrictEqual(comparable(planned.draft, field), comparable(existing, field)) || planned.missingProfiles.some((missing) => missing.field === field))
     : [];
   const cautions = profileCautions(entry, planned.draft, existing);
   let savedId = existing?.id;
@@ -36,7 +36,7 @@ function profileStep(entry: FileProfile, existing: Profile | undefined, { store,
     const now = savedId === undefined ? undefined : store.findProfile(savedId);
     const { draft, missingProfiles } = draftOf(entry, now, (reference) => profileReferredTo(store, reference));
     savedId = save(draft).id;
-    return missingProfiles;
+    return missingProfiles.map(({ reference }) => reference);
   };
   return {
     item: {
@@ -90,7 +90,13 @@ interface FilledIn {
   needs: string[];
   /** The variables whose value no line of an environment can hold. */
   unwritable: string[];
-  missingProfiles: FileProfileReference[];
+  missingProfiles: MissingProfile[];
+}
+
+/** A profile the file names that isn't here, at least not yet, and the field naming it. */
+interface MissingProfile {
+  field: ComparedField;
+  reference: FileProfileReference;
 }
 
 type ProfileFinder = (reference: FileProfileReference) => Profile | undefined;
@@ -101,6 +107,7 @@ const inFileOrHere = <Value>(inFile: Value | undefined, here: Value | undefined,
 function draftOf(entry: FileProfile, existing: Profile | undefined, find: ProfileFinder): FilledIn {
   const environment = entry.environment ? environmentFrom(entry.environment, existing?.environment) : { text: existing?.environment ?? "", needs: [], unwritable: [] };
   const plugins = pluginSettingsFrom(entry.pluginSettings ?? {}, existing?.pluginSettings ?? {}, find);
+  const fallback = usageLimitFallbackFrom(entry.usageLimitFallback, existing?.usageLimitFallback, find);
   return {
     draft: {
       id: existing?.id,
@@ -114,6 +121,7 @@ function draftOf(entry: FileProfile, existing: Profile | undefined, find: Profil
       idleCompaction: inFileOrHere(entry.idleCompaction, existing?.idleCompaction, true),
       keepCacheWarm: inFileOrHere(entry.keepCacheWarm, existing?.keepCacheWarm, false),
       freeModel: inFileOrHere(entry.freeModel, existing?.freeModel, false),
+      ...(fallback.value && { usageLimitFallback: fallback.value }),
       color: inFileOrHere(entry.color, existing?.color, null),
       prelaunch: inFileOrHere(entry.prelaunch, existing?.prelaunch, ""),
       environment: environment.text,
@@ -122,8 +130,16 @@ function draftOf(entry: FileProfile, existing: Profile | undefined, find: Profil
     },
     needs: [...environment.needs, ...plugins.needs],
     unwritable: environment.unwritable,
-    missingProfiles: plugins.missingProfiles,
+    missingProfiles: [...plugins.missingProfiles, ...fallback.missingProfiles],
   };
+}
+
+function usageLimitFallbackFrom(inFile: FileProfile["usageLimitFallback"], here: UsageLimitFallback | undefined, find: ProfileFinder): { value: UsageLimitFallback | undefined; missingProfiles: MissingProfile[] } {
+  if (inFile === undefined) return { value: here, missingProfiles: [] };
+  if (inFile === null) return { value: undefined, missingProfiles: [] };
+  const profile = find(inFile.profile);
+  if (!profile) return { value: here, missingProfiles: [{ field: "usageLimitFallback", reference: inFile.profile }] };
+  return { value: { profileId: profile.id, withoutAsking: inFile.withoutAsking }, missingProfiles: [] };
 }
 
 /** The environment as the file has it, with what it leaves out as it is here; text that means the same stays as it is, its comments with it. */
@@ -151,7 +167,7 @@ const meansTheSame = (one: ProfileEnvironment, other: ProfileEnvironment) => isD
 
 /** The settings here with the file's over them, so those of plugins the file doesn't name stay. */
 function pluginSettingsFrom(entries: Record<string, Record<string, FilePluginSettingValue>>, here: Record<string, Record<string, string>>, find: ProfileFinder) {
-  const missingProfiles: FileProfileReference[] = [];
+  const missingProfiles: MissingProfile[] = [];
   const needs: string[] = [];
   const valueOf = (plugin: string, id: string, value: FilePluginSettingValue): string | undefined => {
     const valueHere = here[plugin]?.[id];
@@ -161,7 +177,7 @@ function pluginSettingsFrom(entries: Record<string, Record<string, FilePluginSet
       return valueHere;
     }
     const profile = find(value.profile);
-    if (!profile) missingProfiles.push(value.profile);
+    if (!profile) missingProfiles.push({ field: "pluginSettings", reference: value.profile });
     return profile?.id ?? valueHere;
   };
   const merged = Object.entries(entries).flatMap(([plugin, values]) => {

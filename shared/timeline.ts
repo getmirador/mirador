@@ -215,6 +215,9 @@ const modeNameIn = (meta: { [key: string]: unknown } | null | undefined) => {
   return typeof modeName === "string" ? { modeName } : {};
 };
 
+const usageLimitLeft = ({ from, atUsageLimit }: Extract<ConversationEvent, { type: "profile-changed" }>) =>
+  atUsageLimit && from?.profileName ? { atUsageLimit: { profileName: from.profileName, ...atUsageLimit } } : {};
+
 const noticeBlock = (origin: Origin, about: NoticeAbout): NoticeBlock => ({ kind: "notice", ...origin, text: englishNoticeText(about), about });
 
 export type TimelineBlock =
@@ -630,7 +633,7 @@ class TimelineBuilder {
         return this.push(noticeBlock(origin, { kind: "update-available", harness, installed, latest, command }));
       }
       case "profile-changed":
-        return this.push(noticeBlock(origin, { kind: "profile-changed", profileName: event.profileName, agent: event.agent, ...(event.handsOver && { handsOver: true }) }));
+        return this.push(noticeBlock(origin, { kind: "profile-changed", profileName: event.profileName, agent: event.agent, ...(event.handsOver && { handsOver: true }), ...usageLimitLeft(event) }));
       case "permission": {
         const block: PermissionBlock = {
           kind: "permission",

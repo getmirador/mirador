@@ -46,6 +46,7 @@ const fieldNames: Record<string, string> = {
   idleCompaction: t.profiles.idleCompaction,
   keepCacheWarm: t.profiles.keepCacheWarm,
   freeModel: t.profiles.freeModel,
+  usageLimitFallback: t.profiles.fallbackProfileLabel,
   color: t.profiles.colour,
   prelaunch: t.profiles.prelaunch,
   environment: t.profiles.environment,

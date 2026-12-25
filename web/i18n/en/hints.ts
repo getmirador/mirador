@@ -288,6 +288,10 @@ export const hints = {
     "While you're away, Mirador keeps the prompt cache warm with a short message every few minutes that the conversation doesn't show, for up to an hour and only while that costs less than reading the conversation uncached again; then it compacts a long conversation where the agent offers /compact.",
   profileFreeModel:
     "Ignore the dollar cost the agent estimates for this profile, e.g. when Claude Code talks to a free local server: the statusline hides the estimate and room usage counts it as $0.00.",
+  profileFallback:
+    "When this profile's usage limit stops a conversation, the notice above the message box offers to go on with the profile you pick here, in one click. An agent that can't see the session so far gets the conversation as text.\n\nPick a profile that signs in to another account: one on the same account has the same limit.",
+  profileFallsBackWithoutAsking:
+    "Goes on with that profile at once, without waiting for you, and says so in the conversation. It does so once for each message you send, so two profiles at their limits don't hand a conversation back and forth. Conversations a plugin starts, such as delegated tasks, wait for the reset and only offer it. The other profile may cost money.",
   onlyProfile: "This is your only profile, and every conversation needs one, so it stays until you create another.",
   unsavedProfileEdits: "Changes that are not saved yet. They stay while Profiles is open; Save keeps them.",
   splitter: "Drag to resize, double-click to reset.",
@@ -305,6 +309,8 @@ export const hints = {
     "Messages you send while the agent works wait here.\n\nWith Claude Code, pi and Codex, a message tagged \"joins the turn\" waits here only while the agent runs tools: it goes into the running turn as soon as they finish, so the agent reads it before its next step. One tagged \"after the turn\" waits until the turn ends, then goes out as your next message. Enter and ⌥Enter (Alt+Enter) send one way each; Settings picks which. opencode can't take messages into a running turn, so with it they all wait.\n\nMessages that wait go out one at a time, each when the turn before it ends, also after you press Stop. Drag a message by its ⋮⋮ to change the order they go out in. Edit moves a message back into the message box; ↑ in an empty box does the same for the last one. The queue is kept by the host, so it survives a page reload and a host restart.",
   usageLimit:
     "The agent stopped at its usage limit. Instead of sending your queued messages into the same wall, the host keeps them, and asks the agent to continue where it left off a minute after the limit resets; your queued messages follow. It does that at most twice in a row by itself; after that, or when the message names no reset time, it waits for you.\n\nThe wait survives a host restart.",
+  continueOnFallback:
+    "Move the conversation to this profile and ask the agent to continue where it left off, now. Queued messages follow. It is the one this conversation's profile names for its usage limit, under Defaults in Profiles.",
   continueAfterUsageLimit: "Ask the agent to continue where it left off now, e.g. after switching to a profile that signs in to another account. Queued messages follow.",
   tryAgain: "Ask the agent to continue where it left off. It still has the message the failed turn began with.",
   stopWaitingForUsageLimit: "Stop waiting for the reset: the agent does not continue by itself, and messages you queued go out now.",

@@ -241,6 +241,7 @@ export const problems: Messages["problems"] = {
     "landing-needs-worktree": "Nur eine Unterhaltung in ihrem eigenen Worktree hat Commits, die in den Branch des Projektordners gemergt werden können.",
   },
   couldNotResume: (cause) => `Die vorherige Sitzung des Agenten ließ sich nicht fortsetzen (${cause}); eine neue wird gestartet.`,
+  couldNotGoOnWithProfile: (profile, cause) => `Mit dem Profil „${profile}“ ließ sich nicht weitermachen: ${cause}`,
   couldNotSetOption: (option, value, cause) => `${option} ließ sich nicht auf ${value} setzen: ${cause}`,
   roomAgentModelNotOffered: (agent, model, heldBack) =>
     `Keine Antwort von ${agent}: Sein Modell, ${model}, wird in diesem Raum nicht angeboten, und ein anderes Modell könnte einem anderen Konto berechnet werden.` +

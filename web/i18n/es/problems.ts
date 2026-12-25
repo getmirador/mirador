@@ -241,6 +241,7 @@ export const problems: Messages["problems"] = {
     "landing-needs-worktree": "Solo una conversación en su propio worktree tiene commits para fusionar en la rama de la carpeta del proyecto.",
   },
   couldNotResume: (cause) => `No se pudo reanudar la sesión anterior del agente (${cause}); se empieza una nueva.`,
+  couldNotGoOnWithProfile: (profile, cause) => `No se pudo continuar con el perfil “${profile}”: ${cause}`,
   couldNotSetOption: (option, value, cause) => `No se pudo cambiar ${option} a ${value}: ${cause}`,
   roomAgentModelNotOffered: (agent, model, heldBack) =>
     `No respondió: ${agent}. Su modelo, ${model}, no se ofrece en esta sala, y otro modelo podría cobrarse a otra cuenta.` +

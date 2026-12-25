@@ -38,6 +38,11 @@ export const profiles: Messages["profiles"] = {
   keepCacheWarm: "保持提示缓存预热",
   freeModelLabel: "配置使用免费或本地模型",
   freeModel: "免费或本地模型",
+  fallbackProfileLabel: "达到用量上限时用来继续的配置",
+  fallbackProfile: "达到用量上限时，改用此配置继续",
+  noFallbackProfile: "等待重置",
+  fallsBackWithoutAskingLabel: "不询问，直接在那里继续",
+  fallsBackWithoutAsking: "不询问",
   environmentFormat: {
     commandHintBefore: "使用 ",
     commandHintAfter: " 从钥匙串或密码库读取令牌，而无需将其保存。",

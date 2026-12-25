@@ -240,6 +240,7 @@ export const problems: Messages["problems"] = {
     "landing-needs-worktree": "只有在自己的工作树中的对话，才有可以合并到项目文件夹分支的提交。",
   },
   couldNotResume: (cause) => `无法恢复 Agent 之前的会话（${cause}），将开始一个新会话。`,
+  couldNotGoOnWithProfile: (profile, cause) => `无法改用配置“${profile}”继续：${cause}`,
   couldNotSetOption: (option, value, cause) => `无法将 ${option} 设为 ${value}：${cause}`,
   roomAgentModelNotOffered: (agent, model, heldBack) =>
     `${agent} 没有回答：它的模型 ${model} 在这个房间中不可用，而换用其他模型可能会记到另一个账户上。` +

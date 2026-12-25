@@ -4,6 +4,7 @@ import { categoryChoices, flatSelectOptions, knownChoices } from "../shared/conf
 import { nameWithPrice } from "./model-names.ts";
 import { harnessIds, harnessLabels, type AskMode, type Conversation, type HarnessId, type Pastel, type Profile } from "../shared/model.ts";
 import { maskSecrets, parseEnvironment } from "../shared/profile-environment.ts";
+import { nameBesideAgent } from "../shared/profile-label.ts";
 import type { ProfileDraft, ProfileTestResult } from "../shared/protocol.ts";
 import { ColorSwatches } from "./ColorSwatches.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
@@ -167,6 +168,7 @@ function EnvironmentField({
 }
 
 const AGENTS_OWN_CHOICE = "";
+const WAIT_FOR_THE_RESET = "";
 
 /** Agent's default first, then the choices the agent lists, and the profile's own if the agent has not offered it. A model says what it costs where the agent says. */
 function dropdownChoices(conversations: Conversation[], harness: HarnessId, category: "mode" | "thought_level" | "model", saved: string, fetched: SessionConfigOption[] | null) {
@@ -205,6 +207,8 @@ interface ProfileForm {
   idleCompaction: boolean;
   keepCacheWarm: boolean;
   freeModel: boolean;
+  fallbackProfileId: string;
+  fallsBackWithoutAsking: boolean;
   color: Pastel | null;
   pluginSettings: ProfilePluginSettings;
   pluginsOff: string[];
@@ -223,6 +227,8 @@ const savedForm = (profile: Profile): ProfileForm => ({
   idleCompaction: profile.idleCompaction ?? true,
   keepCacheWarm: profile.keepCacheWarm ?? false,
   freeModel: profile.freeModel ?? false,
+  fallbackProfileId: profile.usageLimitFallback?.profileId ?? WAIT_FOR_THE_RESET,
+  fallsBackWithoutAsking: profile.usageLimitFallback?.withoutAsking ?? false,
   color: profile.color,
   pluginSettings: profile.pluginSettings ?? {},
   pluginsOff: profile.pluginsOff,
@@ -241,6 +247,8 @@ const blankForm = (harness: HarnessId, name: string): ProfileForm => ({
   idleCompaction: true,
   keepCacheWarm: false,
   freeModel: false,
+  fallbackProfileId: WAIT_FOR_THE_RESET,
+  fallsBackWithoutAsking: false,
   color: null,
   pluginSettings: {},
   pluginsOff: [],
@@ -253,7 +261,7 @@ type EditorTab = (typeof editorTabs)[number];
 
 const fieldsOfTab: Record<EditorTab, FormField[]> = {
   launch: ["name", "harness", "color", "environment", "prelaunch"],
-  defaults: ["model", "mode", "effort", "bypassPermissions", "askMode", "idleCompaction", "keepCacheWarm", "freeModel"],
+  defaults: ["model", "mode", "effort", "bypassPermissions", "askMode", "idleCompaction", "keepCacheWarm", "freeModel", "fallbackProfileId", "fallsBackWithoutAsking"],
   plugins: ["pluginSettings", "pluginsOff"],
 };
 
@@ -300,7 +308,9 @@ function ProfileEditor({
   onMoreOptions?: () => void;
   onSaved: (profileId: string) => void;
 }) {
-  const { name, harness, environment, prelaunch, model, mode, effort, bypassPermissions, askMode, idleCompaction, keepCacheWarm, freeModel, color, pluginSettings, pluginsOff } = form;
+  const { name, harness, environment, prelaunch, model, mode, effort, bypassPermissions, askMode, idleCompaction, keepCacheWarm, freeModel, fallbackProfileId, fallsBackWithoutAsking, color, pluginSettings, pluginsOff } = form;
+  const otherProfiles = profiles.filter(({ id }) => id !== profile?.id);
+  const pickedFallback = otherProfiles.find(({ id }) => id === fallbackProfileId);
   const set = (fields: Partial<ProfileForm>) => onChange((current) => ({ ...current, ...fields }));
   const choosePluginSetting = (plugin: string, settingId: string, value: string, legacyId?: string) =>
     onChange((current) => {
@@ -346,6 +356,7 @@ function ProfileEditor({
     ...(harness === "claude" && !idleCompaction && { idleCompaction: false }),
     ...(keepCacheWarm && { keepCacheWarm: true }),
     ...(freeModel && { freeModel: true }),
+    ...(pickedFallback && { usageLimitFallback: { profileId: pickedFallback.id, withoutAsking: fallsBackWithoutAsking } }),
     color,
     pluginSettings,
     pluginsOff,
@@ -609,6 +620,29 @@ function ProfileEditor({
             <input type="checkbox" aria-label={words.freeModelLabel} checked={freeModel} onChange={(event) => set({ freeModel: event.target.checked })} />
             <span>{words.freeModel}</span>
           </label>
+          {(otherProfiles.length > 0 || fallbackProfileId !== WAIT_FOR_THE_RESET) && (
+            <label data-hint={hints.profileFallback}>
+              <span>{words.fallbackProfile}</span>
+              <select
+                aria-label={words.fallbackProfileLabel}
+                value={pickedFallback?.id ?? WAIT_FOR_THE_RESET}
+                onChange={(event) => set({ fallbackProfileId: event.target.value, ...(event.target.value === WAIT_FOR_THE_RESET && { fallsBackWithoutAsking: false }) })}
+              >
+                <option value={WAIT_FOR_THE_RESET}>{words.noFallbackProfile}</option>
+                {otherProfiles.map((other) => (
+                  <option key={other.id} value={other.id}>
+                    {nameBesideAgent(other)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {pickedFallback && (
+            <label className="checkbox" data-hint={hints.profileFallsBackWithoutAsking}>
+              <input type="checkbox" aria-label={words.fallsBackWithoutAskingLabel} checked={fallsBackWithoutAsking} onChange={(event) => set({ fallsBackWithoutAsking: event.target.checked })} />
+              <span>{words.fallsBackWithoutAsking}</span>
+            </label>
+          )}
         </div>
         {pluginsTabHasRows && (
           <div {...panelOf("plugins")}>

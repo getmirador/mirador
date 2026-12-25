@@ -36,6 +36,11 @@ export const profiles = {
   keepCacheWarm: "Keep the prompt cache warm",
   freeModelLabel: "Profile runs a free or local model",
   freeModel: "Free or local model",
+  fallbackProfileLabel: "Profile to continue on at the usage limit",
+  fallbackProfile: "At its usage limit, continue on",
+  noFallbackProfile: "Wait for the reset",
+  fallsBackWithoutAskingLabel: "Continue there without asking",
+  fallsBackWithoutAsking: "Without asking",
   environmentFormat: {
     commandHintBefore: "Use ",
     commandHintAfter: " to read a token from a keychain or vault instead of storing it.",

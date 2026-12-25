@@ -308,6 +308,10 @@ export const hints: Messages["hints"] = {
     "Mientras no estás, Mirador mantiene caliente la caché del prompt con un mensaje corto cada pocos minutos que la conversación no muestra, hasta una hora y solo mientras cueste menos que volver a leer la conversación sin caché; después compacta una conversación larga cuando el agente ofrece /compact.",
   profileFreeModel:
     "Ignora el costo que estima el agente para este perfil, p. ej. cuando Claude Code habla con un servidor local gratuito: la línea de estado oculta la estimación y el uso de la sala lo cuenta como $0.00.",
+  profileFallback:
+    "Cuando el límite de uso de este perfil detiene una conversación, el aviso encima del cuadro de mensaje ofrece seguir con el perfil que elijas aquí, con un clic. Un agente que no puede ver lo que va de la sesión recibe la conversación como texto.\n\nElige un perfil que inicie sesión en otra cuenta: uno de la misma cuenta tiene el mismo límite.",
+  profileFallsBackWithoutAsking:
+    "Sigue con ese perfil al instante, sin esperarte, y lo dice en la conversación. Lo hace una vez por cada mensaje que envías, así que dos perfiles que llegaron a su límite no se pasan la conversación de uno a otro. Las conversaciones que inicia un plugin, como las tareas delegadas, esperan al restablecimiento y solo lo ofrecen. El otro perfil puede costar dinero.",
   onlyProfile: "Este es tu único perfil y toda conversación necesita uno, así que se queda hasta que crees otro.",
   unsavedProfileEdits: "Cambios que aún no se han guardado. Se conservan mientras Perfiles esté abierto; Guardar los mantiene.",
   splitter: "Arrastra para cambiar el tamaño, haz doble clic para restablecerlo.",
@@ -328,6 +332,8 @@ export const hints: Messages["hints"] = {
     "Los mensajes que envías mientras trabaja el agente esperan aquí.\n\nCon Claude Code, pi y Codex, un mensaje con la etiqueta “se une al turno” espera aquí solo mientras el agente ejecuta herramientas: entra en el turno en curso en cuanto terminan, así que el agente lo lee antes de su siguiente paso. Uno con la etiqueta “después del turno” espera hasta que el turno termina y luego sale como tu siguiente mensaje. Enter y ⌥Enter (Alt+Enter) envían de una manera cada uno; Configuración elige cuál. opencode no puede aceptar mensajes en un turno en curso, así que con él todos esperan.\n\nLos mensajes que esperan salen de uno en uno, cada uno cuando termina el turno anterior, también después de pulsar Detener. Arrastra un mensaje por su ⋮⋮ para cambiar el orden en que salen. Editar devuelve un mensaje al cuadro de mensaje; ↑ en un cuadro vacío hace lo mismo con el último. El host guarda la cola, así que sobrevive a una recarga de la página y a un reinicio del host.",
   usageLimit:
     "El agente se detuvo en su límite de uso. En lugar de enviar tus mensajes en cola contra el mismo muro, el host los guarda y, un minuto después de que el límite se restablezca le pide al agente que continúe donde se quedó; tus mensajes en cola salen a continuación. Lo hace por sí solo como máximo dos veces seguidas; después de eso, o cuando el mensaje no indica una hora de restablecimiento, te espera a ti.\n\nLa espera sobrevive a un reinicio del host.",
+  continueOnFallback:
+    "Pasa la conversación a este perfil y pide al agente que continúe ahora donde se quedó. Los mensajes en cola salen a continuación. Es el que el perfil de esta conversación indica para su límite de uso, en Valores iniciales, dentro de Perfiles.",
   continueAfterUsageLimit:
     "Pide al agente que continúe ahora donde se quedó, p. ej. tras cambiar a un perfil que inicia sesión en otra cuenta. Los mensajes en cola salen a continuación.",
   tryAgain: "Pide al agente que continúe donde se quedó. Todavía tiene el mensaje con el que empezó el turno fallido.",

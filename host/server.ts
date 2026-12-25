@@ -2921,7 +2921,9 @@ export function startServer(services: HostServices) {
       case "conversation.queue.set-after-turn":
         return conversations.setQueuedMessageAfterTurn(message.conversationId, message.messageId, message.afterTurn);
       case "conversation.usage-limit.continue":
-        return conversations.continueAfterUsageLimit(message.conversationId, { authorId: socket.data.personId });
+        return message.onProfileId === undefined
+          ? conversations.continueAfterUsageLimit(message.conversationId, { authorId: socket.data.personId })
+          : conversations.continueOnProfile(message.conversationId, message.onProfileId, socket.data.personId);
       case "conversation.try-again":
         return conversations.tryAgainAfterError(message.conversationId, message.errorSeq, socket.data.personId);
       case "conversation.usage-limit.stop-waiting":

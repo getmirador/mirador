@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { isProfileSetting, isTextSetting, variableReadBy, type PluginManifest, type PluginProfileSetting, type PluginSource } from "../../shared/apps.ts";
 import type { CanvasPluginStorage, PluginProfile, PluginWorkspaceTransferContext } from "../../shared/canvas-plugins.ts";
-import type { Profile, Workspace } from "../../shared/model.ts";
+import type { Profile, UsageLimitFallback, Workspace } from "../../shared/model.ts";
 import { parseEnvironment } from "../../shared/profile-environment.ts";
 import { imageSetupOf } from "../../shared/sandbox.ts";
 import {
@@ -15,6 +15,7 @@ import {
   type FileProfile,
   type FileProfileReference,
   type FileSidebarEntry,
+  type FileUsageLimitFallback,
   type FileVoiceSettings,
   type FileWorkspace,
   type NeedsValue,
@@ -157,7 +158,7 @@ class SettingsExport {
   private ownWorkspaces = () => this.store.listWorkspaces().filter(({ forBroughtAgents }) => !forBroughtAgents);
 
   private profile(profile: Profile): FileProfile {
-    const { name, harness, model, mode, effort, bypassPermissions, askMode, idleCompaction, keepCacheWarm, freeModel, color, prelaunch, environment, pluginSettings, pluginsOff } = profile;
+    const { name, harness, model, mode, effort, bypassPermissions, askMode, idleCompaction, keepCacheWarm, freeModel, usageLimitFallback, color, prelaunch, environment, pluginSettings, pluginsOff } = profile;
     return {
       name,
       harness,
@@ -169,12 +170,18 @@ class SettingsExport {
       idleCompaction: idleCompaction ?? true,
       keepCacheWarm: keepCacheWarm ?? false,
       ...(freeModel && { freeModel: true }),
+      usageLimitFallback: this.usageLimitFallback(usageLimitFallback),
       color,
       prelaunch,
       environment: this.environment(environment),
       pluginSettings: this.pluginSettings(pluginSettings ?? {}),
       pluginsOff,
     };
+  }
+
+  private usageLimitFallback(fallback: UsageLimitFallback | undefined): FileUsageLimitFallback | null {
+    const reference = fallback && this.reference(fallback.profileId);
+    return reference ? { ...reference, withoutAsking: fallback.withoutAsking } : null;
   }
 
   private environment(text: string): Record<string, FileEnvironmentValue> {

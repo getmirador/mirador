@@ -128,6 +128,8 @@ export const chat = {
     signInUnfinished: "Signing in did not finish.",
     sandboxSignedIn: "Signed in for the sandbox.",
     sandboxSignInUnfinished: "The sandbox sign-in did not finish.",
+    usageLimitReached: (profile: string, resetsAt: string | null) =>
+      resetsAt ? `The profile “${profile}” reached its usage limit, which resets at ${resetsAt}.` : `The profile “${profile}” reached its usage limit.`,
     usageLimitWaitStopped: "Stopped waiting for the usage limit to reset",
     jobEnded: (job: string) => `${capitalized(job)} ended`,
     jobEndedSaying: (job: string, message: string) => `${capitalized(job)} ended: ${message}`,
@@ -202,6 +204,7 @@ export const chat = {
     continuesAt: (time: string) => `Usage limit reached · the agent continues by itself at ${time}`,
     resetsAt: (time: string) => `Usage limit reached · it resets at ${time}`,
     reached: "Usage limit reached",
+    continueOn: (profile: string) => `Continue on ${profile}`,
     continueNow: "Continue now",
     stopWaiting: "Stop waiting",
   },

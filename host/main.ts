@@ -547,6 +547,7 @@ const profiles = new ProfileService(store, hub, conversations, pluginSettings.sh
 profiles.whenProfilesChange(() => {
   canvasPlugins.profilesChanged();
   mcp.forgetDeletedOpencodeProfiles();
+  conversations.republishUsageLimitWaits();
 });
 profiles.whenSavedOver((previous, saved) => {
   const toolsOf = (profile: Profile) => [...canvasPlugins.pluginsOffFor(profile), "|", ...canvasPlugins.directToolsForProfile(profile)].join("\n");

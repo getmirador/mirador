@@ -38,6 +38,11 @@ export const profiles: Messages["profiles"] = {
   keepCacheWarm: "Prompt gyorsítótárának melegen tartása",
   freeModelLabel: "A profil ingyenes vagy helyi modellt használ",
   freeModel: "Ingyenes vagy helyi modell",
+  fallbackProfileLabel: "Profil a használati korlát elérése utáni folytatáshoz",
+  fallbackProfile: "A használati korlátnál folytassa ezen",
+  noFallbackProfile: "Várakozás a visszaállásra",
+  fallsBackWithoutAskingLabel: "Folytatás ott kérdés nélkül",
+  fallsBackWithoutAsking: "Kérdés nélkül",
   environmentFormat: {
     commandHintBefore: "Írj ",
     commandHintAfter: " sort, hogy a tokent kulcstartóból vagy széfből olvassa be tárolás helyett.",

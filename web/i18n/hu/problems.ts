@@ -241,6 +241,7 @@ export const problems: Messages["problems"] = {
     "landing-needs-worktree": "Csak a saját worktree-jében futó beszélgetésnek vannak commitjai, amelyeket a projektmappa ágába lehet beolvasztani.",
   },
   couldNotResume: (cause) => `Az ágens előző munkamenetét nem sikerült folytatni (${cause}), ezért új indul.`,
+  couldNotGoOnWithProfile: (profile, cause) => `Nem sikerült folytatni a(z) „${profile}” profillal: ${cause}`,
   couldNotSetOption: (option, value, cause) => `Nem sikerült átállítani (${option} → ${value}): ${cause}`,
   roomAgentModelNotOffered: (agent, model, heldBack) =>
     `Nem válaszolt: ${agent}. A modellje (${model}) ebben a szobában nem választható, egy másik modell pedig egy másik fiók terhére futhatna.` +
