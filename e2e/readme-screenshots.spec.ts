@@ -209,7 +209,7 @@ const openConversation = (page: Page, conversationId: string) =>
 const save = (page: Page, name: string) => page.screenshot({ path: join(screenshots, `${name}.png`) });
 
 const checkoutDiagram = () => `<style>
-  body { font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 22px 26px; background: #fbfaff; color: #1f1d2b; }
+  body { font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 22px 26px; background: #fff; color: #1f1d2b; }
   h1 { font-size: 21px; margin: 0 0 4px; }
   .lead { color: #5d5a70; margin: 0 0 14px; }
   .diagram { background: #fff; border: 1px solid #e6e3f2; border-radius: 12px; padding: 10px; }
@@ -415,8 +415,13 @@ test("the README's screenshots", async ({ page }) => {
     await callCanvasTool(host, ids.reviewRetries, "use_tool", { tool: "review", input: review });
     const view = walkthroughView(page).locator(".review");
     await expect(view.locator(".verdict")).toBeVisible();
-    await view.getByRole("tab", { name: /Flow/ }).click();
-    await view.getByRole("navigation", { name: "Flow steps" }).getByText("The capture is retried").click();
+    const flowSteps = view.getByRole("navigation", { name: "Flow steps" });
+    // Just after it opens, the review can go back to its overview, and a click before that is lost.
+    await expect(async () => {
+      await view.getByRole("tab", { name: /Flow/ }).click();
+      await expect(flowSteps).toBeVisible({ timeout: 1_000 });
+    }).toPass();
+    await flowSteps.getByText("The capture is retried").click();
     await expect(view.locator(".flow-step-say")).toContainText("up to three attempts");
     await save(page, "review-flow");
     await view.getByRole("tab", { name: /Findings/ }).click();
