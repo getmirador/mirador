@@ -430,6 +430,7 @@ const SHOW_FIELDS: { [K in keyof Required<ShowItem>]: FieldChoice } = {
   html: "shown",
   unverified: "left-out",
   errorsForAgent: "left-out",
+  errorsHeard: "left-out",
 };
 
 /** Every field of a question, shown to readers or not; a field added to questions does not compile until it is one or the other. */

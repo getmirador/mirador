@@ -168,7 +168,7 @@ export function CanvasFrame({
   followsTextSize = false,
   listsErrors = true,
   allow,
-  onRendered,
+  onReport,
   onContentWidth,
   onMessage,
   frameRef,
@@ -193,7 +193,7 @@ export function CanvasFrame({
   listsErrors?: boolean;
   /** Browser features the page may use, as the iframe's allow attribute names them. */
   allow?: string;
-  onRendered?: (errors: string[], spills: PageSpills | null) => void;
+  onReport?: (report: PageReport) => void;
   onContentWidth?: (width: number) => void;
   /** Every message the page posts, for what the frame itself doesn't handle, such as an app view's operations. */
   onMessage?: (message: CanvasFrameMessage) => void;
@@ -218,7 +218,7 @@ export function CanvasFrame({
   // Neither the theme nor the zoom is a dependency: changing one would reload the page, so it reaches a shown page by message instead.
   const imagesFromOtherSites = policy?.imagesFromOtherSites ?? false;
   const measuresNaturalWidth = onContentWidth !== undefined;
-  const findsSpills = onRendered !== undefined;
+  const findsSpills = onReport !== undefined;
   const document = useMemo(
     () => buildCanvasDocument(html, frameId, assetsOrigin, shownTheme(), {
         padded,
@@ -237,8 +237,8 @@ export function CanvasFrame({
   const shown = useContext(CanvasShown);
   const shownRef = useRef(shown);
   shownRef.current = shown;
-  const onRenderedRef = useRef(onRendered);
-  onRenderedRef.current = onRendered;
+  const onReportRef = useRef(onReport);
+  onReportRef.current = onReport;
   const onContentWidthRef = useRef(onContentWidth);
   onContentWidthRef.current = onContentWidth;
   const onMessageRef = useRef(onMessage);
@@ -264,7 +264,8 @@ export function CanvasFrame({
       const message = event.data;
       if (message.kind === "shell-ready") sendPage();
       if (message.kind === "error") setErrors((current) => [...current, message.message]);
-      if (message.kind === "rendered") onRenderedRef.current?.(message.errors, pageSpillsOf(message.spills));
+      if (message.kind === "error" && message.late) onReportRef.current?.({ errors: [message.message], late: true });
+      if (message.kind === "rendered") onReportRef.current?.({ errors: message.errors, spills: pageSpillsOf(message.spills) ?? undefined });
       if (message.kind === "size") {
         const neededWidth = message.overflowWidth && Math.min(message.overflowWidth, MAX_CONTENT_WIDTH);
         setContentSize({ height: message.height, width: neededWidth });
@@ -354,8 +355,15 @@ function postShortcutsTo(frame: RefObject<HTMLIFrameElement | null>, shortcuts: 
   frame.current?.contentWindow?.postMessage(canvasShortcutsMessage(shortcuts), "*");
 }
 
-function reportRender(itemId: string, askPage?: AskPage) {
-  return (errors: string[], spills: PageSpills | null) => connection.send({ type: "canvas.report", itemId, errors, ...(spills && { spills }), ...(askPage && { askPage }) });
+/** How a page rendered, or, `late`, an error it threw after that. */
+interface PageReport {
+  errors: string[];
+  spills?: PageSpills;
+  late?: true;
+}
+
+function reportPageOf(itemId: string, askPage?: AskPage) {
+  return ({ errors, spills, late }: PageReport) => connection.send({ type: "canvas.report", itemId, errors, ...(spills && { spills }), ...(askPage && { askPage }), ...(late && { late }) });
 }
 
 const SOMETHING_ELSE = Symbol("something else");
@@ -439,7 +447,7 @@ function AskQuestionFields({
   /** Where an option's file is played or shown from; without it, as for a reader who is not the owner, no file is. */
   fileUrl?: (option: number) => string;
   /** How a page of the question rendered: an option's, or with null the one above the options. */
-  reportPage?: (option: number | null) => (errors: string[], spills: PageSpills | null) => void;
+  reportPage?: (option: number | null) => (report: PageReport) => void;
 }) {
   const typingAidAttributes = useTypingAidAttributes();
   const [previewWidths, setPreviewWidths] = useState<Record<string, number>>({});
@@ -468,7 +476,7 @@ function AskQuestionFields({
 
   return (
     <>
-      {question.html && <CanvasFrame frameId={`${idPrefix}-context`} label={question.question} html={question.html} assetsOrigin={assetsOrigin} className="ask-context" panelFinds fitsContent followsTextSize onRendered={reportPage?.(null)} />}
+      {question.html && <CanvasFrame frameId={`${idPrefix}-context`} label={question.question} html={question.html} assetsOrigin={assetsOrigin} className="ask-context" panelFinds fitsContent followsTextSize onReport={reportPage?.(null)} />}
       <div className="ask-options" role={multiple ? "group" : "radiogroup"} aria-label={question.question} style={optionsStyle}>
         {question.options.map((option, index) => (
           <label key={option.label} className={`ask-option ${isChosen(option.label) ? "chosen" : ""}`}>
@@ -506,7 +514,7 @@ function AskQuestionFields({
                 panelFinds
                 fitsContent
                 followsTextSize
-                onRendered={reportPage?.(index)}
+                onReport={reportPage?.(index)}
                 onContentWidth={(width) => setPreviewWidths((current) => ({ ...current, [option.label]: width }))}
               />
             )}
@@ -707,7 +715,7 @@ function AskView({
             panelFinds
             fitsContent
             followsTextSize
-            onRendered={readOnly ? undefined : reportRender(before.id)}
+            onReport={readOnly ? undefined : reportPageOf(before.id)}
           />
         </section>
       ))}
@@ -736,7 +744,7 @@ function AskView({
           radioName={several ? `ask-${item.id}-${questionIndex}` : `ask-${item.id}`}
           assetsOrigin={assetsOrigin}
           fileUrl={fileUrlOf(questionIndex)}
-          reportPage={readOnly ? undefined : (option) => reportRender(item.id, { question: questionIndex, option })}
+          reportPage={readOnly ? undefined : (option) => reportPageOf(item.id, { question: questionIndex, option })}
         />
       )}
       {several &&
@@ -1771,7 +1779,7 @@ export function CanvasPanel({
             panelFinds
             followsTextSize
             frameRef={shownPageFrame}
-            onRendered={readOnly ? undefined : reportRender(selected.id)}
+            onReport={readOnly ? undefined : reportPageOf(selected.id)}
             onMessage={receiveShownPageMessage}
           />
         )}

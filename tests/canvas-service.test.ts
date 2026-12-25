@@ -642,6 +642,56 @@ describe("CanvasService pages shown while nobody viewed them", () => {
     expect(canvas.pageErrorsNote("c1")).toBeNull();
   });
 
+  test("an error a page throws after it has drawn reaches the agent once, with the next message, however often and in however many views it comes", async () => {
+    const hub = new Hub();
+    hub.isShown = () => true;
+    const { canvas, store } = setUp(hub);
+    const shown = canvas.show("c1", charts);
+    const [item] = store.listCanvasItems("c1");
+    canvas.reportRender(item!.id, { errors: ["thrown on load, then every second"] });
+    await shown;
+
+    canvas.reportLateErrors(item!.id, ["thrown on load, then every second"]);
+    expect(canvas.pageErrorsNote("c1")).toBeNull();
+    ["thrown on a click", "thrown on a click", "thrown by a timer"].forEach((error) => canvas.reportLateErrors(item!.id, [error]));
+    const note = canvas.pageErrorsNote("c1");
+    expect(note?.text).toBe(`The page "Charts" (canvas item ${item!.id}) reported errors after your show call had returned:\n- thrown on a click\n- thrown by a timer`);
+    note?.heard();
+    canvas.reportLateErrors(item!.id, ["thrown on a click"]);
+    expect(canvas.pageErrorsNote("c1")).toBeNull();
+  });
+
+  test("an error thrown while the message that tells of the others goes out waits for the next one, and the pages aren't sent the item again", async () => {
+    const hub = new Hub();
+    const { canvas } = setUp(hub);
+    const { item } = await canvas.show("c1", charts);
+    canvas.reportRender(item.id, { errors: ["thrown on load"] });
+    const sent: string[] = [];
+    hub.publishToConversation = (_conversationId, message) => void sent.push(message.type);
+    const goingOut = canvas.pageErrorsNote("c1");
+    canvas.reportLateErrors(item.id, ["thrown on a click"]);
+    goingOut?.heard();
+    const next = canvas.pageErrorsNote("c1");
+    expect(next?.text).toEndWith("returned:\n- thrown on a click");
+    next?.heard();
+    canvas.reportLateErrors(item.id, ["thrown on load", "thrown on a click"]);
+    expect(canvas.pageErrorsNote("c1")).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  test("a page whose error differs each time tells of its first twenty, over all its views", async () => {
+    const { canvas } = setUp();
+    const { item } = await canvas.show("c1", charts);
+    canvas.reportRender(item.id, { errors: [] });
+    const ticks = (from: number) => Array.from({ length: 15 }, (_, index) => `failed at tick ${from + index}`);
+    ticks(1).forEach((error) => canvas.reportLateErrors(item.id, [error]));
+    const note = canvas.pageErrorsNote("c1");
+    expect(note?.text.match(/tick/g)).toHaveLength(15);
+    note?.heard();
+    canvas.reportLateErrors(item.id, ticks(16));
+    expect(canvas.pageErrorsNote("c1")?.text.match(/tick/g)).toHaveLength(5);
+  });
+
   test("a page that takes too long to render while someone views it tells of its errors with the next message", async () => {
     const hub = new Hub();
     hub.isShown = () => true;
@@ -699,6 +749,17 @@ describe("CanvasService questions whose pages report errors", () => {
     canvas.answer(item.id, { label: "Blue" });
     expect(await answer).toEqual({ label: "Blue" });
     expect(canvas.takeAskErrors(item.id)).toEqual([]);
+  });
+
+  test("an error a page throws after it has drawn doesn't pass for its opening report", async () => {
+    const { canvas } = setUp();
+    const item = canvas.openAsk("c1", withPages);
+    const answer = canvas.waitForAnswerDuringTurn(item, uncancelled());
+    canvas.reportAskPage(item.id, above, FINE);
+    canvas.reportAskPage(item.id, onRed, { ...BROKEN, late: true });
+    canvas.answer(item.id, { label: "Red" });
+    expect(await answer).toEqual({ label: "Red" });
+    expect(canvas.takeAskErrors(item.id)).toEqual(['option "Red": Mermaid: Parse error on line 3']);
   });
 
   test("an answer that comes before every page has reported brings the errors reported by then", async () => {

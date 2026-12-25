@@ -9,7 +9,7 @@ export const CANVAS_MESSAGE_SOURCE = "mirador-canvas";
 export type CanvasFrameMessage =
   /** The shell a canvas frame loads first, ready for the page to write into it. */
   | { source: typeof CANVAS_MESSAGE_SOURCE; kind: "shell-ready" }
-  | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "error"; message: string }
+  | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "error"; message: string; late: boolean }
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "rendered"; errors: string[]; spills: unknown }
   /**
    * `overflowWidth` is how wide a frame shows the content whole, when that is wider than the page's room. `naturalWidth` is
@@ -1916,10 +1916,11 @@ ${PAGE_FIND_SCRIPT}
   const addressOf = (element) => String(element.src || (typeof element.href === "object" ? element.href.baseVal : element.href));
 ${DIAGRAM_ERRORS_SCRIPT}
 ${LAYOUT_SPILLS_SCRIPT}
+  let reportedDrawn = false;
   const record = (message) => {
-    if (errors.length >= 20 || /ResizeObserver loop/.test(message) || toldOfDiagram(message)) return;
+    if (errors.length >= 20 || errors.includes(message) || /ResizeObserver loop/.test(message) || toldOfDiagram(message)) return;
     errors.push(message);
-    post({ kind: "error", message });
+    post({ kind: "error", message, late: reportedDrawn });
   };
   // A script's load event comes before the next script of the page runs, so this hears Mermaid from its first diagram on.
   const isMermaid = (library) => Boolean(library) && typeof library.run === "function" && typeof library.render === "function";
@@ -1961,6 +1962,7 @@ ${HIDDEN_ERROR_SCRIPT}
     // What fails from now on, as in a page that draws what the user types, is the page's to show.
     stopHearingDiagrams();
     post({ kind: "rendered", errors, spills: ${findsSpills} ? pageSpills() : null });
+    reportedDrawn = true;
   };
   addEventListener("load", () => {
     drawingEndsBy = performance.now() + ${LONGEST_DRAWING_MS};

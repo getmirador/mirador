@@ -30,6 +30,8 @@ import { workingCopyOf } from "../worktrees.ts";
 import { authorLine, quotedLines, roomMessageAnswered, shownOnRoomCanvas, type FramedAuthor } from "../../shared/rooms.ts";
 
 const RENDER_REPORT_TIMEOUT_MS = 6000;
+/** A page whose error differs each time, as with a counter in it, would otherwise tell the agent of more with every view. */
+const MOST_ERRORS_TOLD_OF_ITEM = 20;
 
 export interface ShowRequest {
   title: string;
@@ -168,6 +170,7 @@ export class CanvasService {
     });
     const render = await this.waitForRenderReport(item);
     if (render === "no-viewer" || render === "no-report") this.awaitFirstView(item.id);
+    else if (render.errors.length > 0) this.heardErrorsOf(item.id, render.errors);
     return { item, render };
   }
 
@@ -401,7 +404,7 @@ export class CanvasService {
   takeAskErrors(itemId: string): string[] {
     const item = this.store.findCanvasItem(itemId);
     if (item?.kind !== "ask" || !item.errorsForAgent) return [];
-    this.heardErrorsOf(itemId);
+    this.heardErrorsOf(itemId, item.errorsForAgent);
     return item.errorsForAgent;
   }
 
@@ -586,13 +589,19 @@ export class CanvasService {
     else this.keepFirstViewForAgent(itemId, report);
   }
 
+  /** Errors a page the agent showed threw after it had drawn, as in a click handler, for the agent to hear of with the user's next message. */
+  reportLateErrors(itemId: string, errors: string[]) {
+    this.keepNewErrors(itemId, errors);
+  }
+
   /** How one of a question's pages rendered; a question no longer open has nothing left to fix. */
-  reportAskPage(itemId: string, page: AskPage, report: RenderReport) {
+  reportAskPage(itemId: string, page: AskPage, report: RenderReport & { late?: boolean }) {
     const item = this.store.findCanvasItem(itemId);
     if (item?.kind !== "ask" || item.status !== "waiting") return;
     const errors = report.errors.map((error) => `${askPageName(item, page)}: ${error}`);
     this.keepAskSpills(itemId, (report.spills?.lines ?? []).map((line) => `${askPageName(item, page)}: ${line}`));
-    if (!this.openingPages.get(itemId)?.take(page, errors)) this.keepAskErrors(itemId, errors);
+    const opening = report.late ? undefined : this.openingPages.get(itemId);
+    if (!opening?.take(page, errors)) this.keepNewErrors(itemId, errors);
   }
 
   /** Keeps the note on the owner's answer that a question's tool call returns, for the agent to ask for once the call ends. */
@@ -631,7 +640,7 @@ export class CanvasService {
   pageErrorsNote(conversationId: string): CanvasNote | null {
     const items = this.store.listCanvasItems(conversationId).filter(hasErrorsForAgent);
     if (items.length === 0) return null;
-    return { text: noteOfPageErrors(items), heard: () => items.forEach(({ id }) => this.heardErrorsOf(id)) };
+    return { text: noteOfPageErrors(items), heard: () => items.forEach(({ id, errorsForAgent = [] }) => this.heardErrorsOf(id, errorsForAgent)) };
   }
 
   private hearOpeningPages(item: AskItem, allReported: (errors: string[]) => void) {
@@ -640,7 +649,7 @@ export class CanvasService {
   }
 
   private stopHearingOpeningPages({ id }: AskItem) {
-    this.keepAskErrors(id, this.openingPages.get(id)?.errors ?? []);
+    this.keepNewErrors(id, this.openingPages.get(id)?.errors ?? []);
     this.openingPages.delete(id);
   }
 
@@ -651,33 +660,42 @@ export class CanvasService {
     return errors;
   }
 
-  /** Each view of a question reports its pages' errors again, so only new ones are kept. */
-  private keepAskErrors(itemId: string, errors: string[]) {
+  /** Each view of a page reports its errors again, so only those the agent isn't told of yet are kept for it. */
+  private keepNewErrors(itemId: string, errors: string[]) {
     const item = this.store.findCanvasItem(itemId);
-    if (item?.kind !== "ask") return;
+    if (item?.kind !== "ask" && item?.kind !== "show") return;
     const { errorsForAgent = [], errorsHeard = [] } = item;
-    const newErrors = errors.filter((error) => ![...errorsForAgent, ...errorsHeard].includes(error));
-    if (newErrors.length > 0) this.save({ ...item, errorsForAgent: [...errorsForAgent, ...newErrors] });
+    const known = [...errorsForAgent, ...errorsHeard];
+    const newErrors = [...new Set(errors)].filter((error) => !known.includes(error)).slice(0, Math.max(0, MOST_ERRORS_TOLD_OF_ITEM - known.length));
+    if (newErrors.length > 0) this.saveForAgent({ ...item, errorsForAgent: [...errorsForAgent, ...newErrors] });
   }
 
   /** Nobody saw the page render, so its first view's report goes to the agent instead. */
   private awaitFirstView(itemId: string) {
     const latest = this.store.findCanvasItem(itemId);
-    if (latest?.kind === "show") this.save({ ...latest, unverified: true });
+    if (latest?.kind === "show") this.saveForAgent({ ...latest, unverified: true });
   }
 
   private keepFirstViewForAgent(itemId: string, { errors }: RenderReport) {
     const item = this.store.findCanvasItem(itemId);
     if (item?.kind !== "show" || !item.unverified) return;
     const { unverified: _viewed, ...viewed } = item;
-    this.save(errors.length > 0 ? { ...viewed, errorsForAgent: errors } : viewed);
+    this.saveForAgent(viewed);
+    this.keepNewErrors(itemId, errors);
   }
 
-  private heardErrorsOf(itemId: string) {
+  /** The agent was told of `errors`; one that came since it was told is still to be. */
+  private heardErrorsOf(itemId: string, errors: string[]) {
     const latest = this.store.findCanvasItem(itemId);
-    if (!latest || (latest.kind !== "show" && latest.kind !== "ask")) return;
-    const { errorsForAgent = [], ...heard } = latest;
-    this.save(heard.kind === "ask" ? { ...heard, errorsHeard: [...(heard.errorsHeard ?? []), ...errorsForAgent] } : heard);
+    if (latest?.kind !== "show" && latest?.kind !== "ask") return;
+    const { errorsForAgent = [], errorsHeard = [], ...item } = latest;
+    const untold = errorsForAgent.filter((error) => !errors.includes(error));
+    this.saveForAgent({ ...item, ...(untold.length > 0 && { errorsForAgent: untold }), errorsHeard: [...errorsHeard, ...errors] });
+  }
+
+  /** What only the agent hears of an item changes nothing on the pages that show it, so they aren't sent it again. */
+  private saveForAgent(item: ShowItem | AskItem) {
+    this.store.saveCanvasItem(item);
   }
 
   private waitForRenderReport(item: CanvasItem): Promise<RenderOutcome> {

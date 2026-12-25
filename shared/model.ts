@@ -1229,8 +1229,10 @@ export interface ShowItem extends CanvasItemBase {
   html?: string;
   /** Shown while nobody viewed the conversation, so what its first view reports goes to the agent. */
   unverified?: boolean;
-  /** Errors its first view reported, which the agent hears of with the user's next message. */
+  /** Errors its first view reported, or it threw after it had drawn, which the agent hears of with the user's next message. */
   errorsForAgent?: string[];
+  /** Errors the agent has heard of, as each view of the page can throw them again. */
+  errorsHeard?: string[];
 }
 
 /** A question the user answers from options: the one question in the item's own fields, or several in `questions`. */

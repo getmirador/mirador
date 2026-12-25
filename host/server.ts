@@ -3090,8 +3090,9 @@ export function startServer(services: HostServices) {
         }
       }
       case "canvas.report":
+        if (message.late && !message.askPage) return canvas.reportLateErrors(message.itemId, message.errors);
         return message.askPage
-          ? canvas.reportAskPage(message.itemId, message.askPage, { errors: message.errors, spills: message.spills })
+          ? canvas.reportAskPage(message.itemId, message.askPage, { errors: message.errors, spills: message.spills, late: message.late })
           : canvas.reportRender(message.itemId, { errors: message.errors, spills: message.spills });
       case "canvas.item-action": {
         const actor = pluginActionActor(store, message.itemId, socket.data);

@@ -430,8 +430,8 @@ export type ClientMessage =
   | { type: "conversation.set-config"; conversationId: string; configId: string; value: string | boolean }
   | { type: "permission.respond"; conversationId: string; permissionId: string; optionId: string | null }
   | { type: "ask.answer"; itemId: string; label: string; picked?: PickedSeveral; note?: string; answers?: AskAnswerEntry[] }
-  /** How a page rendered: one the agent showed, or a question's `askPage`. */
-  | { type: "canvas.report"; itemId: string; errors: string[]; spills?: PageSpills; askPage?: AskPage }
+  /** How a page rendered: one the agent showed, or a question's `askPage`. `late`: errors it threw after that, as in a click handler. */
+  | { type: "canvas.report"; itemId: string; errors: string[]; spills?: PageSpills; askPage?: AskPage; late?: true }
   /**
    * The page shows this app's document, and gets its state on every change until it unsubscribes. A phone from before each
    * conversation had a document of its own names no document in this or the view's other messages, and gets the one a
