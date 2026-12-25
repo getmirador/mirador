@@ -149,7 +149,7 @@ function TextView({ text, name, line }: { text: string; name: string; line?: num
 /** The same for every file: a page of the workspace's own is told nothing of where it is shown. */
 const FRAME_ID = "shown-file";
 
-function PdfView({ bytes, assetsOrigin }: { bytes: Blob; assetsOrigin: string }) {
+function PdfView({ bytes, name, assetsOrigin }: { bytes: Blob; name: string; assetsOrigin: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const page = useMemo(() => pdfPage(assetsOrigin, FRAME_ID, { ...words.pdf, pageOf: words.pdf.pageOf("{page}", "{pages}") }), [assetsOrigin]);
   const handOver = async () => {
@@ -159,6 +159,7 @@ function PdfView({ bytes, assetsOrigin }: { bytes: Blob; assetsOrigin: string })
   return (
     <CanvasFrame
       frameId={FRAME_ID}
+      label={name}
       html={page}
       assetsOrigin={assetsOrigin}
       className="show"
@@ -178,13 +179,13 @@ function FileContent({ file, assetsOrigin }: { file: ShownFile; assetsOrigin: st
     <WithBytes file={file}>
       {(bytes) => {
         if (view.kind === "image") return <ImageView bytes={bytes} mimeType={view.mimeType} name={file.name} />;
-        if (view.kind === "pdf") return <PdfView bytes={bytes} assetsOrigin={assetsOrigin} />;
+        if (view.kind === "pdf") return <PdfView bytes={bytes} name={file.name} assetsOrigin={assetsOrigin} />;
         if (bytes.size > MAX_SHOWN_TEXT_BYTES) return <div className="empty-state">{words.downloadOnly["too-large"]}</div>;
         return (
           <WithText bytes={bytes}>
             {(text) => {
               if (file.line !== undefined) return <TextView text={text} name={file.name} line={file.line} />;
-              if (view.kind === "html") return <CanvasFrame frameId={FRAME_ID} html={text} assetsOrigin={assetsOrigin} className="show" followsTextSize listsErrors={false} />;
+              if (view.kind === "html") return <CanvasFrame frameId={FRAME_ID} label={file.name} html={text} assetsOrigin={assetsOrigin} className="show" followsTextSize listsErrors={false} />;
               if (view.kind === "markdown")
                 return (
                   <div className="shown-file-markdown">

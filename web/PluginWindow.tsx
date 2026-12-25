@@ -58,7 +58,7 @@ async function actInWindow(plugin: string, action: unknown): Promise<unknown> {
 }
 
 /** The plugin's canvas view, drawing its window: the window's state reaches it, and its actions reach the plugin. */
-export function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plugin: string; state: unknown; viewUrl: string; assetsOrigin: string }) {
+export function PluginWindowView({ plugin, title, state, viewUrl, assetsOrigin }: { plugin: string; title: string; state: unknown; viewUrl: string; assetsOrigin: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const latest = useRef(state);
   latest.current = state;
@@ -107,7 +107,7 @@ export function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plu
     if (message.kind === "item-hint-gone") showFramedHint(null);
   };
   return (
-    <CanvasFrame frameId={plugin} html={page} assetsOrigin={assetsOrigin} className="plugin" padded={false} allow="clipboard-write" frameRef={frame} onMessage={received} />
+    <CanvasFrame frameId={plugin} label={title} html={page} assetsOrigin={assetsOrigin} className="plugin" padded={false} allow="clipboard-write" frameRef={frame} onMessage={received} />
   );
 }
 
@@ -154,7 +154,7 @@ function PluginToolPane({
         {viewPath !== undefined && windowState === undefined && <div className="empty-state">{t.canvas.itemWindow.loading}</div>}
         {viewPath !== undefined && windowState?.problem && <div className="empty-state plugin-window-problem">{windowState.problem}</div>}
         {viewPath !== undefined && windowState && !windowState.problem && (
-          <PluginWindowView plugin={plugin} state={windowState.state} viewUrl={`${assetsOrigin}${viewPath}`} assetsOrigin={assetsOrigin} />
+          <PluginWindowView plugin={plugin} title={title} state={windowState.state} viewUrl={`${assetsOrigin}${viewPath}`} assetsOrigin={assetsOrigin} />
         )}
       </div>
     </div>
@@ -285,7 +285,7 @@ export function PluginWindow({ plugin }: { plugin: string }) {
         {known && !hasWindow && <div className="empty-state plugin-window-missing">{words.missing(plugin)}</div>}
         {hasWindow && windowState?.problem && <div className="empty-state plugin-window-problem">{windowState.problem}</div>}
         {hasWindow && windowState && !windowState.problem && (
-          <PluginWindowView plugin={plugin} state={windowState.state} viewUrl={`${state.canvasAssetsOrigin}${viewPath}`} assetsOrigin={state.canvasAssetsOrigin} />
+          <PluginWindowView plugin={plugin} title={state.pluginWindows[plugin] ?? plugin} state={windowState.state} viewUrl={`${state.canvasAssetsOrigin}${viewPath}`} assetsOrigin={state.canvasAssetsOrigin} />
         )}
       </div>
       <HintLayer />

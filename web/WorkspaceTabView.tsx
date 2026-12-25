@@ -123,7 +123,7 @@ export function WorkspaceTabView({
     if (message.kind === "item-hint-gone") showFramedHint(null);
   };
   return (
-    <CanvasFrame frameId={frameId} html={page} assetsOrigin={assetsOrigin} className="plugin workspace-tab" padded={false} allow="clipboard-write" frameRef={frame} onMessage={received} />
+    <CanvasFrame frameId={frameId} label={tab.title} html={page} assetsOrigin={assetsOrigin} className="plugin workspace-tab" padded={false} allow="clipboard-write" frameRef={frame} onMessage={received} />
   );
 }
 
@@ -208,6 +208,6 @@ export function RoomTabView({
     }
   };
   return (
-    <CanvasFrame frameId={frameId} html={page} assetsOrigin={assetsOrigin} className="plugin workspace-tab room-tab" padded={false} allow="clipboard-write" frameRef={frame} onMessage={received} />
+    <CanvasFrame frameId={frameId} label={tab.title} html={page} assetsOrigin={assetsOrigin} className="plugin workspace-tab room-tab" padded={false} allow="clipboard-write" frameRef={frame} onMessage={received} />
   );
 }

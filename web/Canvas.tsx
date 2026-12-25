@@ -156,6 +156,7 @@ export const CanvasShown = createContext(true);
 
 export function CanvasFrame({
   frameId,
+  label,
   html,
   assetsOrigin,
   className,
@@ -173,6 +174,8 @@ export function CanvasFrame({
   frameRef,
 }: {
   frameId: string;
+  /** What screen readers call the page. A title would also show as a tooltip wherever the mouse rests on it. */
+  label: string;
   html: string;
   assetsOrigin: string;
   className?: string;
@@ -318,7 +321,7 @@ export function CanvasFrame({
         sandbox="allow-scripts"
         allow={allow}
         src={canvasShellUrl(assetsOrigin, { imagesFromOtherSites })}
-        title={frameId}
+        aria-label={label}
         style={fitted.frame}
         onLoad={() => {
           shellLoaded.current = frame.current?.contentWindow ?? null;
@@ -465,7 +468,7 @@ function AskQuestionFields({
 
   return (
     <>
-      {question.html && <CanvasFrame frameId={`${idPrefix}-context`} html={question.html} assetsOrigin={assetsOrigin} className="ask-context" panelFinds fitsContent followsTextSize onRendered={reportPage?.(null)} />}
+      {question.html && <CanvasFrame frameId={`${idPrefix}-context`} label={question.question} html={question.html} assetsOrigin={assetsOrigin} className="ask-context" panelFinds fitsContent followsTextSize onRendered={reportPage?.(null)} />}
       <div className="ask-options" role={multiple ? "group" : "radiogroup"} aria-label={question.question} style={optionsStyle}>
         {question.options.map((option, index) => (
           <label key={option.label} className={`ask-option ${isChosen(option.label) ? "chosen" : ""}`}>
@@ -496,6 +499,7 @@ function AskQuestionFields({
             {option.html && (
               <CanvasFrame
                 frameId={`${idPrefix}-option-${index}`}
+                label={option.label}
                 html={option.html}
                 assetsOrigin={assetsOrigin}
                 className="ask-preview"
@@ -696,6 +700,7 @@ function AskView({
           </div>
           <CanvasFrame
             frameId={`${item.id}-before-${before.id}`}
+            label={before.title}
             html={before.html ?? ""}
             assetsOrigin={assetsOrigin}
             className="ask-context"
@@ -1758,6 +1763,7 @@ export function CanvasPanel({
           <CanvasFrame
             key={selected.id}
             frameId={selected.id}
+            label={selected.title}
             html={selected.html ?? ""}
             assetsOrigin={assetsOrigin}
             className="show"
