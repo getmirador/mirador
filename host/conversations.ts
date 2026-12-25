@@ -417,6 +417,9 @@ interface StoppedTurnContinued {
   errorSeq?: number;
 }
 
+/** What goes on once a profile switch is through: the turn it cut short in that session, or the stopped turn it was asked to continue. */
+type TurnToTakeUp = { cutShortIn: string | null } | { continuing: StoppedTurnContinued };
+
 interface PromptStart {
   imageIds?: string[];
   /** The person who wrote it. */
@@ -547,6 +550,9 @@ interface Runtime {
   holdingQueue: boolean;
   /** The latest profile switch; the next one starts after it. */
   profileSwitch?: Promise<void>;
+  profileSwitchesAsked: number;
+  /** Left by a profile switch that a newer one was asked for behind, which takes it up on the profile it ends on. */
+  leftToTakeUp?: TurnToTakeUp;
   pendingPermissions: Map<string, PendingPermission>;
   /** What the room or workspace gave its agents as the session was begun to be opened, which it runs under. */
   openedUnder?: string | null;
@@ -2953,16 +2959,49 @@ export class ConversationService {
   setProfile(conversationId: string, profileId: string, continuing?: StoppedTurnContinued) {
     const runtime = this.runtime(conversationId);
     if (!continuing) this.dropDecision(runtime);
-    const switched = (runtime.profileSwitch ?? Promise.resolve()).then(() => this.switchProfile(conversationId, profileId, continuing));
+    const asked = ++runtime.profileSwitchesAsked;
+    const isLatest = () => runtime.profileSwitchesAsked === asked;
+    const switched = (runtime.profileSwitch ?? Promise.resolve())
+      .then(() => this.switchProfile(conversationId, profileId, isLatest, continuing))
+      .finally(() => {
+        if (isLatest()) this.takeUpWhatIsLeft(conversationId, runtime);
+      });
     runtime.profileSwitch = switched.catch(() => {});
     return switched;
   }
 
-  private async switchProfile(conversationId: string, profileId: string, continuing?: StoppedTurnContinued) {
+  private takeUpWhatIsLeft(conversationId: string, runtime: Runtime) {
+    const { leftToTakeUp } = runtime;
+    if (!leftToTakeUp) return;
+    runtime.leftToTakeUp = undefined;
+    this.takeUpTurn(conversationId, leftToTakeUp)?.catch(() => {});
+  }
+
+  /**
+   * Leaves the turn to the switches asked since. They wait for this one's session to open, but one let go of meanwhile,
+   * as a change of the workspace's sandbox does, lets them through first: then nobody is left to take the turn up.
+   */
+  private leaveToLaterSwitches(conversationId: string, runtime: Runtime, turn: TurnToTakeUp) {
+    runtime.leftToTakeUp = turn;
+    const asked = runtime.profileSwitchesAsked;
+    void runtime.profileSwitch?.then(() => {
+      if (runtime.profileSwitchesAsked === asked) this.takeUpWhatIsLeft(conversationId, runtime);
+    });
+  }
+
+  private takeUpTurn(conversationId: string, turn: TurnToTakeUp) {
+    if (!this.store.hasConversation(conversationId)) return;
+    if ("cutShortIn" in turn) return this.resumeStoppedTurn(conversationId, turn.cutShortIn);
+    this.goOnWithStoppedTurn(conversationId, turn.continuing);
+  }
+
+  private async switchProfile(conversationId: string, profileId: string, isLatest: () => boolean, continuing?: StoppedTurnContinued) {
     const runtime = this.runtime(conversationId);
     await runtime.sessionId?.catch(() => {});
     if (this.get(conversationId).profileId === profileId) {
-      if (continuing) this.goOnWithStoppedTurn(conversationId, continuing);
+      if (!continuing) return;
+      runtime.leftToTakeUp = { continuing };
+      runtime.holdingQueue = true;
       return;
     }
     const harness = this.agentToSwitchTo(conversationId, profileId);
@@ -2979,7 +3018,9 @@ export class ConversationService {
     const handsOver = beginsANewSession && hasBegunSinceCleared(this.store.listOutline(conversationId));
     const interrupted = runtime.running;
     const restartSnapshot = this.snapshotConversationRestart(conversationId, "agent");
-    runtime.holdingQueue = interrupted || continuing !== undefined;
+    const { leftToTakeUp } = runtime;
+    runtime.leftToTakeUp = undefined;
+    runtime.holdingQueue = interrupted || continuing !== undefined || leftToTakeUp !== undefined;
     if (interrupted) {
       await this.stopTurnEvenIfIgnored(conversationId).catch((error: unknown) => {
         runtime.holdingQueue = false;
@@ -2988,6 +3029,7 @@ export class ConversationService {
     }
     if (restartSnapshot) runtime.restartContext = mergeRestartBackgroundContext(runtime.restartContext, restartSnapshot);
     const conversation = this.get(conversationId);
+    const turnToTakeUp = interrupted ? { cutShortIn: conversation.acpSessionId } : continuing ? { continuing } : leftToTakeUp;
     const released = this.releaseSession(conversationId, runtime, conversation.acpSessionId);
     this.stopDedicatedHarness(conversation.profileId, conversationId);
     if (beginsANewSession) {
@@ -3029,14 +3071,14 @@ export class ConversationService {
           runtime.holdingQueue = false;
           return;
         }
-        if (interrupted) return this.resumeStoppedTurn(conversationId, conversation.acpSessionId);
-        if (continuing) return this.goOnWithStoppedTurn(conversationId, continuing);
+        if (turnToTakeUp && isLatest()) return this.takeUpTurn(conversationId, turnToTakeUp);
+        if (turnToTakeUp) return this.leaveToLaterSwitches(conversationId, runtime, turnToTakeUp);
         runtime.holdingQueue = false;
         this.sendNextQueuedMessage(conversationId);
       })
       .catch((error: unknown) => {
         runtime.holdingQueue = false;
-        if (interrupted) {
+        if (turnToTakeUp && "cutShortIn" in turnToTakeUp) {
           this.deliverOwedReply(conversationId, "failed", error);
           this.broughtTasks.settleLost(conversationId);
         } else if (continuing) this.returnToLeftProfile(conversation, { profile, movedSeq }, error);
@@ -7419,7 +7461,7 @@ export class ConversationService {
     let runtime = this.runtimes.get(conversationId);
     if (!runtime) {
       const queuedMessages = this.store.findConversation(conversationId)?.queuedMessages ?? [];
-      runtime = { running: false, holdingQueue: false, pendingPermissions: new Map(), subagentTasksAtWork: new Set(), queuedMessages, openToolCalls: new OpenToolCalls(), toolCallReportsHeard: new ToolCallReportsHeard(), computerToolCalls: new Map(), automaticContinues: 0, stallNudges: 0 };
+      runtime = { running: false, holdingQueue: false, profileSwitchesAsked: 0, pendingPermissions: new Map(), subagentTasksAtWork: new Set(), queuedMessages, openToolCalls: new OpenToolCalls(), toolCallReportsHeard: new ToolCallReportsHeard(), computerToolCalls: new Map(), automaticContinues: 0, stallNudges: 0 };
       this.runtimes.set(conversationId, runtime);
     }
     return runtime;

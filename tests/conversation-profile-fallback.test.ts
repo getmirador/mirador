@@ -37,8 +37,10 @@ function agentOf(harness: HarnessId, name: string) {
     errorReplies: [] as string[],
     says: (_sessionId: string, _text: string) => {},
     refusesSessions: false,
+    worksUntilStopped: false,
   };
   let sessions = 0;
+  let stop = () => {};
   const process = {
     spec: { id: harness, label: harness },
     start: async () => ({ agentCapabilities: { sessionCapabilities: { resume: {} } } }),
@@ -61,9 +63,11 @@ function agentOf(harness: HarnessId, name: string) {
       }
       const error = agent.errors.shift();
       if (error !== undefined) throw new Error(error);
-      return { stopReason: "end_turn" };
+      if (!agent.worksUntilStopped) return { stopReason: "end_turn" };
+      await new Promise<void>((resolve) => (stop = resolve));
+      return { stopReason: "cancelled" };
     },
-    cancel: async () => {},
+    cancel: async () => stop(),
     closeSession: async () => {},
     stop: async () => {},
   };
@@ -484,6 +488,71 @@ test("a profile picked by hand while the fallback opens, and fails to, is the on
   await until(() => conversations.get(id).status === "idle");
   await settled();
   expect(conversations.get(id)).toMatchObject({ profileId: "third", status: "idle", usageLimit: { resetsAt: work!.limitedUntil } });
+});
+
+type Pick = (conversations: ConversationService, id: string) => Promise<unknown>;
+const onto = (profileId: string): Pick => (conversations, id) => conversations.setProfile(id, profileId);
+const goingOnWith = (profileId: string): Pick => (conversations, id) => conversations.continueOnProfile(id, profileId);
+
+/** Where the conversation, a message queued behind its first turn, ends up when the picks come at once: each waits for the one before to open. */
+async function pickedAtOnce(stoppedBy: "its limit" | "the first pick", picks: Pick[], { cantStart }: { cantStart?: "third" } = {}) {
+  const harness = stoppedBy === "its limit" ? "claude" : "opencode";
+  const { conversations, agents, launch, userMessages } = serviceOn([{ id: "work", harness, fallback: asks("spare") }, { id: "spare", harness }, { id: "third", harness }]);
+  const [work, spare, third] = agents;
+  work!.limitedUntil = stoppedBy === "its limit" ? resetIn(2) : null;
+  work!.worksUntilStopped = stoppedBy === "the first pick";
+  third!.refusesSessions = cantStart === "third";
+  const { id } = conversations.create("w1", launch);
+  const firstTurn = conversations.send(id, "plan the parser", []);
+  await conversations.send(id, "and its tests", [], { afterTurn: true });
+  await (stoppedBy === "its limit" ? firstTurn : until(() => work!.prompts.length === 1));
+  await Promise.allSettled(picks.map((pick) => pick(conversations, id)));
+  await until(() => ["idle", "error"].includes(conversations.get(id).status));
+  await settled();
+  const { profileId, status, usageLimit } = conversations.get(id);
+  return { profileId, status, waitsForReset: usageLimit !== null, messages: userMessages(id), turns: { spare: spare!.prompts.length, third: third!.prompts.length } };
+}
+
+const wentOnOnce = { status: "idle" as const, waitsForReset: false, messages: ["plan the parser", CONTINUE, "and its tests"] };
+const onceOnThird = { ...wentOnOnce, profileId: "third", turns: { spare: 0, third: 2 } };
+const onceOnSpare = { ...wentOnOnce, profileId: "spare", turns: { spare: 2, third: 0 } };
+
+test("a turn a limit stopped goes on once, where the last of several profiles picked at once puts the conversation", async () => {
+  expect(await pickedAtOnce("its limit", [goingOnWith("spare"), onto("third")])).toEqual(onceOnThird);
+  expect(await pickedAtOnce("its limit", [goingOnWith("spare"), goingOnWith("spare"), onto("third")])).toEqual(onceOnThird);
+  expect(await pickedAtOnce("its limit", [goingOnWith("spare"), onto("third"), onto("spare")])).toEqual(onceOnSpare);
+  expect(await pickedAtOnce("its limit", [goingOnWith("spare"), onto("spare")])).toEqual(onceOnSpare);
+  expect(await pickedAtOnce("its limit", [goingOnWith("spare"), onto("a deleted profile")])).toEqual(onceOnSpare);
+  expect(await pickedAtOnce("its limit", [goingOnWith("spare"), onto("third")], { cantStart: "third" })).toEqual({
+    profileId: "third",
+    status: "error",
+    waitsForReset: true,
+    messages: ["plan the parser"],
+    turns: { spare: 0, third: 0 },
+  });
+});
+
+test("a turn the first of several profiles picked at once cut short goes on once, where the last one puts the conversation", async () => {
+  expect(await pickedAtOnce("the first pick", [onto("spare"), onto("third")])).toEqual(onceOnThird);
+  expect(await pickedAtOnce("the first pick", [onto("spare"), onto("spare")])).toEqual(onceOnSpare);
+  expect(await pickedAtOnce("the first pick", [onto("spare"), onto("a deleted profile")])).toEqual(onceOnSpare);
+});
+
+test("a turn goes on after a later pick even when the session the first pick was opening is let go of", async () => {
+  const { conversations, agents, launch, userMessages } = serviceOn([{ id: "work", fallback: asks("spare") }, { id: "spare" }]);
+  const { runtimes } = conversations as unknown as { runtimes: Map<string, { harness?: unknown }> };
+  const [work, spare] = agents;
+  const { id } = conversations.create("w1", launch);
+  work!.limitedUntil = resetIn(2);
+  const limited = conversations.send(id, "plan the parser", []);
+  await conversations.send(id, "and its tests", [], { afterTurn: true });
+  await limited;
+  await conversations.continueOnProfile(id, "spare");
+  await until(() => runtimes.get(id)?.harness === spare!.process);
+  conversations.startAfreshUnderNewSetup([id], { stopsTurn: false });
+  await conversations.setProfile(id, "spare");
+  await until(() => spare!.prompts.length === 2 && conversations.get(id).status === "idle");
+  expect(userMessages(id)).toEqual(["plan the parser", CONTINUE, "and its tests"]);
 });
 
 test("a conversation deleted while the fallback opens leaves nothing behind", async () => {
