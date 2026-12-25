@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addWorkspace, chooseInSettings, createProfile, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openInviteDialog, openRoomSettings, openSettings, reachedAtOwnPort, removeMachineInMenu, roomCard, signIn } from "./helpers.ts";
+import { addWorkspace, chooseInSettings, createProfile, createRoom, expectPopoverFits, inviteIntoRoom, joinRoom, nameMachine, nameOwnProfile, openInviteDialog, openRoomSettings, openSettings, primaryModifier, reachedAtOwnPort, removeMachineInMenu, roomCard, signIn } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 /** The owner's machine, with the room, which other machines reach at its address. */
@@ -92,11 +92,21 @@ test("one invite brings several people to a room's door, where the owner lets ea
     }
   });
 
-  await test.step("someone at the door sees where they wait again by clicking its card", async () => {
-    await dora.reload();
+  await test.step("someone at the door sees where they wait again by clicking its card, or by opening the machine", async () => {
     const door = dora.getByRole("region", { name: "Waiting for Ann to let you in" });
-    await expect(knockCard(dora)).toBeVisible();
-    await expect(door).toHaveCount(0);
+    const comeBack = async () => {
+      await dora.reload();
+      await expect(knockCard(dora)).toBeVisible();
+      await expect(door).toHaveCount(0);
+    };
+    await comeBack();
+    await dora.keyboard.press(`${await primaryModifier(dora)}+KeyK`);
+    const palette = dora.getByLabel("Search conversations and actions");
+    await palette.fill("Open Ann's machine");
+    await palette.press("Enter");
+    await expect(door).toBeVisible();
+    await expect(knockCard(dora)).toHaveClass(/selected/);
+    await comeBack();
     await knockCard(dora).click();
     await expect(door).toBeVisible();
   });
