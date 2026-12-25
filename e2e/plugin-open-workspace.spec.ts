@@ -7,6 +7,7 @@ import { TestHost } from "./test-host.ts";
 const host = new TestHost();
 let targetFolder = "";
 let secondFolder = "";
+let thirdFolder = "";
 let missingFolder = "";
 
 test.describe.configure({ mode: "serial" });
@@ -14,9 +15,11 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
   targetFolder = join(host.dataDir, "target-project");
   secondFolder = join(host.dataDir, "second-project");
+  thirdFolder = join(host.dataDir, "third-project");
   missingFolder = join(host.dataDir, "never-created-folder");
   mkdirSync(targetFolder, { recursive: true });
   mkdirSync(secondFolder, { recursive: true });
+  mkdirSync(thirdFolder, { recursive: true });
 
   const pluginDir = join(host.dataDir, "plugins", "opener");
   mkdirSync(pluginDir, { recursive: true });
@@ -30,7 +33,7 @@ test.beforeAll(async () => {
       items: {},
       tools: {},
       workspaceTab: { title: "Opener", state: () => ({ target: ${JSON.stringify(targetFolder)}, second: ${JSON.stringify(secondFolder)}, missing: ${JSON.stringify(missingFolder)} }) },
-      window: { state: () => ({ target: ${JSON.stringify(targetFolder)}, second: ${JSON.stringify(secondFolder)}, missing: ${JSON.stringify(missingFolder)} }) },
+      window: { state: () => ({ target: ${JSON.stringify(targetFolder)}, second: ${JSON.stringify(secondFolder)}, third: ${JSON.stringify(thirdFolder)}, missing: ${JSON.stringify(missingFolder)} }) },
     };\n`,
   );
   writeFileSync(
@@ -42,6 +45,7 @@ test.beforeAll(async () => {
       document.body.innerHTML =
         '<button id="open-target">Open target</button>' +
         '<button id="open-second">Open second</button>' +
+        '<button id="open-third">Open third</button>' +
         '<button id="open-missing">Open missing</button>' +
         '<button id="open-undef">Open undefined</button>' +
         '<div id="status">ready</div>';
@@ -53,6 +57,7 @@ test.beforeAll(async () => {
       };
       document.getElementById("open-target").onclick = () => run(latest.target);
       document.getElementById("open-second").onclick = () => run(latest.second);
+      document.getElementById("open-third").onclick = () => run(latest.third);
       document.getElementById("open-missing").onclick = () => run(latest.missing);
       document.getElementById("open-undef").onclick = () => run(undefined);
     });\n`,
@@ -144,4 +149,40 @@ test("plugin inline tool, standalone window, and workspace tab open existing fol
     await expect(canvasPopup.frameLocator(".canvas-frame.workspace-tab iframe").locator("#status")).toHaveText("opened");
     await canvasPopup.close();
   });
+});
+
+test("a plugin window without a main window opens the conversation it started, not one another window started just before", async ({ page }) => {
+  await signIn(page, host);
+  const startedBy = new Map<string, string>();
+  let ownRequestId: string | null = null;
+  await page.context().routeWebSocket(/\/ws\?/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const sent = JSON.parse(String(message)) as { type: string; requestId?: string };
+      if (sent.type !== "conversation.create" || ownRequestId !== null) return server.send(message);
+      ownRequestId = sent.requestId ?? "plugin-window";
+      server.send(JSON.stringify({ ...sent, requestId: "another-window" }));
+      server.send(JSON.stringify({ ...sent, requestId: ownRequestId }));
+    });
+    server.onMessage((message) => {
+      const received = JSON.parse(String(message)) as { type: string; requestId?: string; conversationId?: string };
+      if (received.type === "conversation.created") startedBy.set(received.requestId === ownRequestId ? "plugin-window" : received.requestId!, received.conversationId!);
+      socket.send(message);
+    });
+  });
+  await page.locator('section.tools li.tool-row[data-tool-plugin="opener"]').click();
+  const popupOpens = page.context().waitForEvent("page");
+  await page.locator(".plugin-tool-pane:visible .tool-pane-popout").click();
+  const popup = await popupOpens;
+  await expect(popupFrame(popup).locator("#status")).toHaveText("ready");
+  await untilFramePainted(popup, popup.locator(".canvas-frame.plugin iframe"));
+  await page.close();
+
+  const mainWindowOpens = popup.context().waitForEvent("page");
+  await popupFrame(popup).locator("#open-third").click();
+  const mainWindow = await mainWindowOpens;
+  await expect(mainWindow).toHaveURL(/#\/c\/.+/);
+  const opened = new URL(mainWindow.url()).hash.slice("#/c/".length);
+  expect([...startedBy].filter(([, conversationId]) => conversationId === opened).map(([window]) => window)).toEqual(["plugin-window"]);
+  await expect(mainWindow.locator("section.workspace .workspace-name", { hasText: "third-project" })).toBeVisible();
 });

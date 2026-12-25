@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { APP_PLUGIN_API, OPEN_WORKSPACE_PLUGIN_API } from "../shared/apps.ts";
 import type { Conversation, Profile, Workspace, WorkspaceGroup } from "../shared/model.ts";
 import { NO_SANDBOX } from "../shared/sandbox.ts";
+import { connection } from "../web/connection.ts";
 import type { AppAction } from "../web/state.ts";
 import { setGroupFolded, setWorkspaceFolded, useFoldedGroups, useFoldedWorkspaces } from "../web/workspace-groups.ts";
-import { latestConversationIn, openWorkspaceInApp, unfoldWorkspaceAndAncestors, type WorkspaceOpenState } from "../web/workspace-tabs.ts";
+import { latestConversationIn, newConversationIn, openWorkspaceInApp, unfoldWorkspaceAndAncestors, type WorkspaceOpenState } from "../web/workspace-tabs.ts";
 
 function workspaceOf(overrides: Partial<Workspace> = {}): Workspace {
   return {
@@ -159,4 +160,14 @@ describe("opening a workspace from a plugin", () => {
     ).rejects.toThrow("That folder is reserved for Mirador rooms.");
     expect(actions).toEqual([]);
   });
+});
+
+test("a conversation the host refuses to start leaves the plugin window without one at once", async () => {
+  const refusal = { type: "error", requestId: "r1", message: "That workspace is gone." } as const;
+  const request = spyOn(connection, "sendAndAwait").mockImplementation(async (_send, pick) => pick(refusal, "r1") as never);
+  try {
+    expect(await newConversationIn("w-1")).toBeNull();
+  } finally {
+    request.mockRestore();
+  }
 });

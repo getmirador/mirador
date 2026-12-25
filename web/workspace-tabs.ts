@@ -10,6 +10,7 @@ import type { WorkspacePluginTab } from "./WorkspaceTabView.tsx";
 
 const PLUGIN_WORKSPACE_CHANNEL = "mirador-plugin-open-workspace";
 const PLUGIN_WORKSPACE_HANDOFF_TIMEOUT_MS = 1_500;
+const NEW_CONVERSATION_TIMEOUT_MS = 5_000;
 
 interface PluginWorkspaceChannelRequest {
   kind: "open-workspace";
@@ -89,6 +90,19 @@ export async function ensureWorkspaceAtPath(path: string, profileId: string | nu
   );
   if (problem !== null || !workspace) throw new Error(problem ?? "Could not open workspace.");
   return workspace;
+}
+
+/** Starts a conversation on the workspace's default and resolves to its id, or to null when the host can't start it or doesn't answer in time. */
+export function newConversationIn(workspaceId: string): Promise<string | null> {
+  const created = connection.sendAndAwait(
+    (requestId) => ({ type: "conversation.create", workspaceId, requestId }),
+    (message, requestId) => {
+      if (message.type === "error" && message.requestId === requestId) return null;
+      return message.type === "conversation.created" && message.requestId === requestId ? message.conversationId : undefined;
+    },
+  );
+  const unanswered = new Promise<null>((resolve) => setTimeout(resolve, NEW_CONVERSATION_TIMEOUT_MS, null));
+  return Promise.race([created.catch(() => null), unanswered]);
 }
 
 /** Unfolds `workspace` and every enclosing group up to the root so it is visible in the sidebar. */

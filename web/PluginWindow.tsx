@@ -25,7 +25,7 @@ import { useFontScale } from "./font-scale.ts";
 import { initialStateFor, reducer } from "./state.ts";
 import { useShownTheme } from "./theme.ts";
 import { keptTools, useToolsPrefs } from "./tools-sidebar.ts";
-import { ensureWorkspaceAtPath, latestConversationIn, requestMainTabToOpenWorkspace } from "./workspace-tabs.ts";
+import { ensureWorkspaceAtPath, latestConversationIn, newConversationIn, requestMainTabToOpenWorkspace } from "./workspace-tabs.ts";
 
 interface WindowState {
   state: unknown;
@@ -255,33 +255,7 @@ export function PluginWindow({ plugin }: { plugin: string }) {
         const existing = latestConversationIn(latestState.current.conversations, workspace.id);
         let conversationId = existing?.id ?? null;
         if (!conversationId && !workspace.sandbox.on && workspace.defaultLaunch.profileId !== null) {
-          const knownIds = new Set(latestState.current.conversations.map(({ id }) => id));
-          conversationId = await new Promise<string | null>((resolve) => {
-            const timer = window.setTimeout(() => {
-              off();
-              resolve(null);
-            }, 5_000);
-            const off = connection.onMessage((msg) => {
-              if (
-                msg.type === "conversation.upserted" &&
-                msg.conversation.workspaceId === workspace.id &&
-                !msg.conversation.roomId &&
-                !msg.conversation.startedBy &&
-                !msg.conversation.sideChatOf &&
-                !msg.conversation.broughtIntoRoom &&
-                !knownIds.has(msg.conversation.id)
-              ) {
-                window.clearTimeout(timer);
-                off();
-                resolve(msg.conversation.id);
-              }
-            });
-            if (!connection.send({ type: "conversation.create", workspaceId: workspace.id })) {
-              window.clearTimeout(timer);
-              off();
-              resolve(null);
-            }
-          });
+          conversationId = await newConversationIn(workspace.id);
         }
         const url = `${location.origin}/${conversationId ? `#/c/${conversationId}` : ""}`;
         try {
