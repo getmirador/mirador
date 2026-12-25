@@ -43,7 +43,7 @@ test("a rename that reorders the rail leaves an open machine's page on what it s
     const panel = page.getByRole("region", { name: `Join ${name}` });
     await panel.getByLabel("Invite code or link").fill(code);
     await panel.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(page.frameLocator(`iframe[title="${name}"]`).getByRole("button", { name: "Settings…" })).toBeVisible();
+    await expect(page.frameLocator(`iframe[aria-label="${name}"]`).getByRole("button", { name: "Settings…" })).toBeVisible();
     await rail.getByRole("button", { name: "This computer" }).click();
   };
 
@@ -54,7 +54,7 @@ test("a rename that reorders the rail leaves an open machine's page on what it s
   await join("Able", codeA);
   await join("Beta", codeB);
 
-  const ableFrame = page.frameLocator('iframe[title="Able"]');
+  const ableFrame = page.frameLocator('iframe[aria-label="Able"]');
   await rail.getByRole("button", { name: "Able" }).click();
   await ableFrame.getByRole("button", { name: "Settings…" }).click();
   await expect(ableFrame.getByRole("dialog", { name: "Settings" })).toBeVisible();
@@ -66,7 +66,7 @@ test("a rename that reorders the rail leaves an open machine's page on what it s
     await dialog.getByLabel("Name").fill("Aaa");
     await dialog.getByRole("button", { name: "Save" }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(page.locator('iframe[title="Aaa"]')).toHaveCount(1);
+    await expect(page.locator('iframe[aria-label="Aaa"]')).toHaveCount(1);
     await expect(ableFrame.getByRole("dialog", { name: "Settings" })).toBeVisible();
   });
 

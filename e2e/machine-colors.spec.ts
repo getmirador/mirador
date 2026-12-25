@@ -34,7 +34,7 @@ test("a machine takes a pastel colour on its rail button, and a strip along the 
   const picker = row.getByRole("radiogroup", { name: "Colour of Home server" });
   const rail = page.getByRole("navigation", { name: "Machines" });
   const railButton = rail.getByRole("button", { name: "Home server" });
-  const frame = page.locator('iframe[title="Home server"]');
+  const frame = page.locator('iframe[aria-label="Home server"]');
   const uncoloured = await backgroundOf(railButton);
   let skyTint = "";
   let skyStripe = "";
@@ -56,7 +56,7 @@ test("a machine takes a pastel colour on its rail button, and a strip along the 
     const join = page.getByRole("region", { name: "Join Home server" });
     await join.getByLabel("Invite code or link").fill(code);
     await join.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(page.frameLocator('iframe[title="Home server"]').getByRole("button", { name: "Settings…" })).toBeVisible();
+    await expect(page.frameLocator('iframe[aria-label="Home server"]').getByRole("button", { name: "Settings…" })).toBeVisible();
     await expect(frame).toHaveCSS("border-top-width", "4px");
     await expect(frame).toHaveCSS("border-top-color", skyStripe);
   });

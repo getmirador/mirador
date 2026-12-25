@@ -87,7 +87,7 @@ test("a machine the laptop has joined shows in the desk's own rail, to join from
   await signIn(page, desk);
   await addAndJoin(page, "Laptop", await inviteLinkFrom(laptopPage));
   const rail = page.getByRole("navigation", { name: "Machines" });
-  const laptopFrame = page.frameLocator('iframe[title="Laptop"]');
+  const laptopFrame = page.frameLocator('iframe[aria-label="Laptop"]');
   const homeServer = rail.getByRole("button", { name: "Home server", exact: true });
   const machines = page.getByRole("dialog", { name: "Machines" });
   const hiddenMachines = machines.getByRole("region", { name: "Hidden from the rail" });
@@ -123,7 +123,7 @@ test("a machine the laptop has joined shows in the desk's own rail, to join from
     await expect(homeServer).toHaveAttribute("aria-current", "true");
     await joinPanel.getByLabel("Invite code or link").fill(await inviteLinkFrom(serverPage));
     await joinPanel.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(workspaceCard(page.frameLocator('iframe[title="Home server"]'), serverOnly)).toBeVisible();
+    await expect(workspaceCard(page.frameLocator('iframe[aria-label="Home server"]'), serverOnly)).toBeVisible();
     await expect(page.getByText("is already among your machines")).toHaveCount(0);
   });
 
@@ -151,7 +151,7 @@ test("a machine the laptop has joined shows in the desk's own rail, to join from
     const joinPanel = page.getByRole("region", { name: "Join Home server on the LAN" });
     await joinPanel.getByLabel("Invite code or link").fill(await inviteLinkFrom(serverPage));
     await joinPanel.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(workspaceCard(page.frameLocator('iframe[title="Home server on the LAN"]'), serverOnly)).toBeVisible();
+    await expect(workspaceCard(page.frameLocator('iframe[aria-label="Home server on the LAN"]'), serverOnly)).toBeVisible();
     await expect(rail.getByRole("button")).toHaveText(["⌂", "HS", "LA", "+"]);
   });
 
@@ -192,7 +192,7 @@ test("a machine the laptop has joined shows in the desk's own rail, to join from
     await laptopMenu.getByRole("menuitem", { name: "Remove Laptop", exact: true }).click();
     await laptopMenu.getByRole("menuitem", { name: "Confirm: Remove Laptop" }).click();
     await expect(rail).toHaveCount(0);
-    await expect(page.locator('iframe[title="Laptop"]')).toHaveCount(0);
+    await expect(page.locator('iframe[aria-label="Laptop"]')).toHaveCount(0);
     await expect(page.locator(".sidebar").getByRole("button", { name: "Machines…" })).toBeVisible();
   });
   await Promise.all([serverPage.close(), laptopPage.close()]);

@@ -155,7 +155,7 @@ test("one invite brings several people to a room's door, where the owner lets ea
   });
 
   await test.step("the one let in has their Mirador open the room on the owner's machine, in the theme and with the message box they chose", async () => {
-    const frame = dora.frameLocator('iframe[title="Ann\'s machine"]');
+    const frame = dora.frameLocator('iframe[aria-label="Ann\'s machine"]');
     await expect(frame.getByRole("heading", { name: "# Garden" })).toBeVisible();
     await expect(frame.locator(".room-door-banner"), "only the owner is told who waits at the door").toHaveCount(0);
     await chooseInSettings(dora, "Theme", "Dark");

@@ -201,7 +201,7 @@ test("Ann lets it in, and it reads the room's workspace, changes a file and runs
       };
     });
     expect(noticeLayout).toEqual({ iconVisible: true, flexDirection: "row", sameRow: true });
-    await expect(mia.frameLocator('iframe[title="Ann\'s machine"]').locator('.room-event-entry[data-workspace-decision="allowed"]')).toContainText("Ann let Coder (Mia) work in this room's workspace");
+    await expect(mia.frameLocator('iframe[aria-label="Ann\'s machine"]').locator('.room-event-entry[data-workspace-decision="allowed"]')).toContainText("Ann let Coder (Mia) work in this room's workspace");
     await expect(agentChip(ann)).toHaveAttribute("data-workspace-scope", "room");
     await expect(agentChip(ann)).toHaveAttribute("data-hint", "On Mia's computer · Works in this room's workspace");
     await ann.locator(".room-here-count").click();

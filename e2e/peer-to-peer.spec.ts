@@ -269,7 +269,7 @@ test("another computer running Mirador joins through the tunnel with a peer-to-p
     await expect(invite).toContainText(/Mirador on .+ joined/);
 
     await row.getByRole("button", { name: "Open" }).click();
-    const frame = peerPage.frameLocator('iframe.machine-frame[title="Studio"]');
+    const frame = peerPage.frameLocator('iframe.machine-frame[aria-label="Studio"]');
     await expect(frame.getByRole("button", { name: "Settings…" })).toBeVisible({ timeout: 20_000 });
   } finally {
     await peerContext.close();

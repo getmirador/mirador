@@ -337,7 +337,7 @@ test("a mention in a room the Mac joined on someone else's Mirador reaches a con
     await nameOwnProfile(page, "Dora");
     await createRoom(page, "Own room", []);
     await expect(await joinRoom(page, invite)).toHaveCount(0);
-    const frame = page.frameLocator('iframe[title="Ann\'s machine"]');
+    const frame = page.frameLocator('iframe[aria-label="Ann\'s machine"]');
     await expect(frame.getByRole("heading", { name: "# Garden" })).toBeVisible();
     await roomCard(page, "Own room").click();
     await expect(page.getByRole("heading", { name: "# Own room" })).toBeVisible();

@@ -27,7 +27,7 @@ const coderWork = (visitor: Page) => visitor.locator(".invited-room-bar").getByR
 /** The sidebar's places named after the room its agent works for: none, since the room's line holds it. */
 const listedForTheRoom = (visitor: Page) => visitor.locator(".sidebar").getByText("Shed · Ann's machine");
 
-const shownRoom = (visitor: Page, room: string) => visitor.frameLocator('iframe[title="Ann\'s machine"]').getByRole("heading", { name: `# ${room}` });
+const shownRoom = (visitor: Page, room: string) => visitor.frameLocator('iframe[aria-label="Ann\'s machine"]').getByRole("heading", { name: `# ${room}` });
 
 async function joinsAndSees(visitor: Page, room: string, invite: string) {
   await expect(await joinRoom(visitor, invite)).toHaveCount(0);

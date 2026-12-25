@@ -140,7 +140,7 @@ test("people paste and drop images in rooms and threads, agents receive them, an
       const join = await joinRoom(visitor, invite);
       await expect(join).toHaveCount(0);
 
-      const frame = visitor.frameLocator('iframe[title="Ann\'s machine"]');
+      const frame = visitor.frameLocator('iframe[aria-label="Ann\'s machine"]');
       await expect(frame.getByRole("heading", { name: "# Studio" })).toBeVisible();
       await expect(roomMessageImages(frame)).toHaveCount(2);
       await expect

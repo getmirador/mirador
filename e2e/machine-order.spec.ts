@@ -182,19 +182,19 @@ test("the shown machine is dragged across its own view to another place without 
   const join = page.getByRole("region", { name: "Join Able" });
   await join.getByLabel("Invite code or link").fill(code);
   await join.getByRole("button", { name: "Join", exact: true }).click();
-  const ableView = page.frameLocator('iframe[title="Able"]');
+  const ableView = page.frameLocator('iframe[aria-label="Able"]');
   await expect(ableView.getByRole("button", { name: "Settings…" })).toBeVisible();
   await ableView.locator("body").evaluate(() => Object.assign(window, { loadedBeforeTheDrag: true }));
   await expectRailOrder(page, ["Able", "Beta"]);
 
   const pressed = (await railButton(page, "Able").boundingBox())!;
   const target = (await railButton(page, "Beta").boundingBox())!;
-  const view = (await page.locator('iframe[title="Able"]').boundingBox())!;
+  const view = (await page.locator('iframe[aria-label="Able"]').boundingBox())!;
   const x = pressed.x + pressed.width / 2;
   const y = pressed.y + pressed.height / 2;
   const overTheView = view.x + view.width / 2;
   const landing = target.y + target.height - 3;
-  expect(await page.evaluate(([left, top]) => document.elementFromPoint(left!, top!)?.getAttribute("title"), [overTheView, landing])).toBe("Able");
+  expect(await page.evaluate(([left, top]) => document.elementFromPoint(left!, top!)?.getAttribute("aria-label"), [overTheView, landing])).toBe("Able");
 
   await test.step("a press that slips into the view before it counts as a drag, and is let go there, leaves no drag behind", async () => {
     await page.mouse.move(x, y);

@@ -38,9 +38,9 @@ test("a person's rail holds their own machines alone, while a room they were inv
   await addWorkspace(visitor, laptop.projectDir);
   const rail = visitor.getByRole("navigation", { name: "Machines" });
   const railMachines = rail.locator(".rail-machine");
-  const boxFrame = visitor.locator('iframe[title="Box"]');
+  const boxFrame = visitor.locator('iframe[aria-label="Box"]');
   const room = visitor.getByRole("region", { name: "Ann's room, on Ann's machine" });
-  const garden = visitor.frameLocator('iframe[title="Ann\'s machine"]').getByRole("heading", { name: "# Garden" });
+  const garden = visitor.frameLocator('iframe[aria-label="Ann\'s machine"]').getByRole("heading", { name: "# Garden" });
 
   await test.step("the person's own other machine joins their rail", async () => {
     await visitor.locator(".sidebar").getByRole("button", { name: "Machines…" }).click();

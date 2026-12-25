@@ -142,7 +142,7 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
   await expect(rail).toHaveCount(0);
   await page.getByRole("button", { name: "Machines…" }).click();
   const machines = page.getByRole("dialog", { name: "Machines" });
-  const frame = page.frameLocator('iframe[title="Home server"]');
+  const frame = page.frameLocator('iframe[aria-label="Home server"]');
   let serverConversation = "";
 
   await test.step("the invite link joins this computer's host to the server, as one of its devices", async () => {
@@ -163,7 +163,7 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
     await expect(machines).toHaveCount(0);
     await expect(serverButton).toHaveAttribute("aria-current", "true");
     await expect(page).toHaveURL(/#\/m\/[\w-]+$/);
-    const serverFrame = page.locator('iframe[title="Home server"]');
+    const serverFrame = page.locator('iframe[aria-label="Home server"]');
     await expect(serverFrame).toHaveAttribute("allow", "clipboard-read; clipboard-write; microphone");
     await expect(serverFrame).toHaveAttribute("sandbox", OWN_MACHINE_SANDBOX);
     const frameHandle = await serverFrame.elementHandle();
@@ -207,7 +207,7 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
     await expect(frame.locator(".canvas-panel:visible .canvas-popout")).toBeVisible();
 
     await page.context().route("https://example.invalid/*", (route) => route.fulfill({ body: "Opened" }));
-    const browserServerFrame = (await (await page.locator('iframe[title="Home server"]').elementHandle())!.contentFrame())!;
+    const browserServerFrame = (await (await page.locator('iframe[aria-label="Home server"]').elementHandle())!.contentFrame())!;
     await browserServerFrame.evaluate(() => {
       const link = Object.assign(document.createElement("a"), {
         href: "https://example.invalid/from-remote-chat",
@@ -237,11 +237,11 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
       await expect.poll(sentToDesktopApp).toContainEqual({ type: "desktop-nonce-request" });
       await desktopPage.getByRole("navigation", { name: "Machines" }).getByRole("button", { name: "Home server" }).click();
 
-      const desktopFrame = desktopPage.frameLocator('iframe[title="Home server"]');
+      const desktopFrame = desktopPage.frameLocator('iframe[aria-label="Home server"]');
       await expect(workspaceCard(desktopFrame, serverOnly)).toBeVisible();
       await workspaceCard(desktopFrame, serverOnly).locator(`li[data-reorder-id="${serverConversation}"]`).click();
 
-      const desktopServerFrame = (await (await desktopPage.locator('iframe[title="Home server"]').elementHandle())!.contentFrame())!;
+      const desktopServerFrame = (await (await desktopPage.locator('iframe[aria-label="Home server"]').elementHandle())!.contentFrame())!;
       expect(await desktopServerFrame.evaluate(() => typeof (window as unknown as { __electrobunSendToHost?: unknown }).__electrobunSendToHost)).toBe("undefined");
 
       const desktopCanvasIframe = desktopFrame.locator(".canvas-panel:visible .canvas-frame.show iframe");
@@ -296,7 +296,7 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
     await expect(workspaceCard(frame, serverOnly)).toBeVisible();
     await rail.getByRole("button", { name: "This computer" }).click();
     await expect(page.getByText("No conversation selected")).toBeVisible();
-    await expect(page.locator('iframe[title="Home server"]')).toBeHidden();
+    await expect(page.locator('iframe[aria-label="Home server"]')).toBeHidden();
     await expect(page).not.toHaveURL(/#\/m\//);
   });
 
@@ -320,7 +320,7 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
   });
 
   await test.step("the relay serves only this computer's signed-in pages, and only the machine's own page in the frame", async () => {
-    const relay = new URL((await page.locator('iframe[title="Home server"]').getAttribute("src"))!).origin;
+    const relay = new URL((await page.locator('iframe[aria-label="Home server"]').getAttribute("src"))!).origin;
     expect((await fetch(`${relay}/ws`)).status).toBe(401);
     expect(await (await page.request.get(`${relay}/`, { headers: { origin: laptop.origin } })).text()).toBe("forbidden origin");
     const askedThroughRelay = await page.request.post(`${relay}/join-requests`, { data: {}, failOnStatusCode: false });
@@ -334,7 +334,7 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
     await serverButton.click();
     const rejoin = page.getByRole("region", { name: "Join Home server" });
     await expect(rejoin.getByRole("button", { name: "Ask to join" })).toBeVisible();
-    await expect(page.locator('iframe[title="Home server"]')).toHaveCount(0);
+    await expect(page.locator('iframe[aria-label="Home server"]')).toHaveCount(0);
     await settings.getByRole("button", { name: "Invite a device" }).click();
     await expect(settings.locator(".invite-link")).not.toHaveText(link);
     await rejoin.getByLabel("Invite code or link").fill((await settings.locator(".invite-link").textContent())!);
@@ -384,7 +384,7 @@ test("a machine added by its address alone asks for an invite code in this compu
   await test.step("it shows a place for the code instead of the machine, which has nothing to show yet", async () => {
     await expect(join).toBeVisible();
     await expect(code).toBeFocused();
-    await expect(page.locator('iframe[title="Server nearby"]')).toHaveCount(0);
+    await expect(page.locator('iframe[aria-label="Server nearby"]')).toHaveCount(0);
     await expect(deleteSelectedHere, "nothing of this computer's own view shows through, not even buttons that show themselves").toBeHidden();
   });
 
@@ -398,7 +398,7 @@ test("a machine added by its address alone asks for an invite code in this compu
     const { link } = await inviteLinkFrom(server);
     await code.fill(link);
     await join.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(page.frameLocator('iframe[title="Server nearby"]').getByRole("button", { name: "Settings…" })).toBeVisible();
+    await expect(page.frameLocator('iframe[aria-label="Server nearby"]').getByRole("button", { name: "Settings…" })).toBeVisible();
     await expect(join).toHaveCount(0);
   });
   await server.close();
@@ -460,8 +460,8 @@ test("a machine left hidden for ten minutes lets go of its page, which comes bac
   const rail = page.getByRole("navigation", { name: "Machines" });
   const serverButton = rail.getByRole("button", { name: "Home server" });
   const thisComputer = rail.getByRole("button", { name: "This computer" });
-  const frameElement = page.locator('iframe[title="Home server"]');
-  const frame = page.frameLocator('iframe[title="Home server"]');
+  const frameElement = page.locator('iframe[aria-label="Home server"]');
+  const frame = page.frameLocator('iframe[aria-label="Home server"]');
   const markPage = async () => (await (await frameElement.elementHandle())!.contentFrame())!.evaluate(() => ((window as { marked?: boolean }).marked = true));
   const pageStillMarked = async () => (await (await frameElement.elementHandle())!.contentFrame())!.evaluate(() => (window as { marked?: boolean }).marked === true);
   const serverOnly = workspaceCard(frame, join(host.root, "server-only"));

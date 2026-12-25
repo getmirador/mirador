@@ -130,7 +130,7 @@ test("pressing Up Arrow in an empty room or thread composer edits your last mess
       const join = await joinRoom(visitor, invite);
       await expect(join).toHaveCount(0);
 
-      const frame = visitor.frameLocator('iframe[title="Ann\'s machine"]');
+      const frame = visitor.frameLocator('iframe[aria-label="Ann\'s machine"]');
       await expect(frame.getByRole("heading", { name: "# Lounge" })).toBeVisible();
       await expect(frame.locator(".room-timeline .room-entry").nth(1)).toContainText("Second room note");
       // Dora cannot edit Ann's messages.

@@ -110,7 +110,7 @@ test("Open in editor from another machine's conversation never runs on the remot
   await machines.getByRole("button", { name: "Open", exact: true }).click();
   await expect(machines).toHaveCount(0);
 
-  const frame = page.frameLocator('iframe[title="Home server"]');
+  const frame = page.frameLocator('iframe[aria-label="Home server"]');
   const card = workspaceCard(frame, server.projectDir);
   await card.getByRole("button", { name: "+ New conversation" }).click();
   await expect.poll(() => conversationInFrame(page)).toBeTruthy();

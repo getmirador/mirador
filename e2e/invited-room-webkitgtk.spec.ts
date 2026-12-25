@@ -45,7 +45,7 @@ test("in WebKitGTK, an invited room loads its bundle, opens its relayed socket, 
   await addWorkspace(visitor, visitors.projectDir);
   const join = await joinRoom(visitor, invite);
   await expect(join).toHaveCount(0);
-  await expect(visitor.frameLocator('iframe[title="Ann\'s machine"]').getByRole("heading", { name: "# Workshop" })).toBeVisible();
+  await expect(visitor.frameLocator('iframe[aria-label="Ann\'s machine"]').getByRole("heading", { name: "# Workshop" })).toBeVisible();
   const joinedHash = new URL(visitor.url()).hash;
   expect(joinedHash).toMatch(/^#\/j\/[\w-]+\/[\w-]+$/);
   await visitor.close();

@@ -60,7 +60,7 @@ test("another machine's Mirador in the rail dictates with this computer's microp
     const join = page.getByRole("region", { name: "Join Home server" });
     await join.getByLabel("Invite code or link").fill(code);
     await join.getByRole("button", { name: "Join", exact: true }).click();
-    const machineFrame = page.locator('iframe[title="Home server"]');
+    const machineFrame = page.locator('iframe[aria-label="Home server"]');
     const frame = machineFrame.contentFrame();
     const firstConversation = workspaceCard(frame, server.projectDir).locator("li").first();
     await expect(firstConversation).toBeVisible();

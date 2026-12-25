@@ -26,7 +26,7 @@ test("an invited room's pane shows nothing of its machine's own Mirador while th
   const visitor = await browser.newPage();
   await signIn(visitor, visitors);
   await nameOwnProfile(visitor, "Dora");
-  const roomPage = visitor.frameLocator('iframe[title="Ann\'s machine"]');
+  const roomPage = visitor.frameLocator('iframe[aria-label="Ann\'s machine"]');
 
   let sendHeldMessages = () => {};
   let connected = () => {};
