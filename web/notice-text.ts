@@ -60,7 +60,13 @@ export function noticeText(about: NoticeAbout) {
     case "update-available":
       return words.updateAvailable(harnessLabels[about.harness], about.latest, about.installed);
     case "profile-changed":
-      return [about.atUsageLimit && usageLimitReachedText(about.atUsageLimit), profileChangedText(about)].filter(Boolean).join(" ");
+      return [
+        about.atUsageLimit && usageLimitReachedText(about.atUsageLimit),
+        about.afterProviderError && words.stoppedAtProviderError(about.afterProviderError.profileName),
+        profileChangedText(about),
+      ]
+        .filter(Boolean)
+        .join(" ");
     case "mode":
       return words.mode(about.modeName ?? about.modeId);
   }

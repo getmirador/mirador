@@ -121,6 +121,7 @@ export const chat: Messages["chat"] = {
     sandboxSignedIn: "已为沙箱登录。",
     sandboxSignInUnfinished: "沙箱登录未完成。",
     usageLimitReached: (profile, resetsAt) => (resetsAt ? `配置“${profile}”已达到用量上限，将在 ${resetsAt} 重置。` : `配置“${profile}”已达到用量上限。`),
+    stoppedAtProviderError: (profile) => `配置“${profile}”因其模型提供方出错而停止。`,
     usageLimitWaitStopped: "已停止等待用量上限重置",
     jobEnded: (job) => `${job} 已结束`,
     jobEndedSaying: (job, message) => `${job} 已结束：${message}`,

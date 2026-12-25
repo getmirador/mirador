@@ -215,8 +215,11 @@ const modeNameIn = (meta: { [key: string]: unknown } | null | undefined) => {
   return typeof modeName === "string" ? { modeName } : {};
 };
 
-const usageLimitLeft = ({ from, atUsageLimit }: Extract<ConversationEvent, { type: "profile-changed" }>) =>
-  atUsageLimit && from?.profileName ? { atUsageLimit: { profileName: from.profileName, ...atUsageLimit } } : {};
+const whyItLeft = ({ from, atUsageLimit, afterProviderError }: Extract<ConversationEvent, { type: "profile-changed" }>) => {
+  if (!from?.profileName) return {};
+  if (atUsageLimit) return { atUsageLimit: { profileName: from.profileName, ...atUsageLimit } };
+  return afterProviderError ? { afterProviderError: { profileName: from.profileName } } : {};
+};
 
 const noticeBlock = (origin: Origin, about: NoticeAbout): NoticeBlock => ({ kind: "notice", ...origin, text: englishNoticeText(about), about });
 
@@ -633,7 +636,7 @@ class TimelineBuilder {
         return this.push(noticeBlock(origin, { kind: "update-available", harness, installed, latest, command }));
       }
       case "profile-changed":
-        return this.push(noticeBlock(origin, { kind: "profile-changed", profileName: event.profileName, agent: event.agent, ...(event.handsOver && { handsOver: true }), ...usageLimitLeft(event) }));
+        return this.push(noticeBlock(origin, { kind: "profile-changed", profileName: event.profileName, agent: event.agent, ...(event.handsOver && { handsOver: true }), ...whyItLeft(event) }));
       case "permission": {
         const block: PermissionBlock = {
           kind: "permission",

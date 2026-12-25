@@ -99,7 +99,7 @@ import { isRealModel } from "../shared/claude-models.ts";
 import { cutWithEllipsis, firstGraphemes } from "../shared/text-cut.ts";
 import { ANTIGRAVITY_SUBAGENT_META_KEY, antigravitySessionOfCall, isInformational, isSubagentTaskEnd, startsAgentAfresh, subagentTaskLeftRunning } from "../shared/timeline.ts";
 import type { ConversationChoices, ConversationReply, ConversationUsage, ModelRequestSample, RanOn, StartedConversation, WorkspaceConversationStart } from "../shared/canvas-plugins.ts";
-import { canTryAgain, messageLeftForSandboxSignIn } from "../shared/try-again.ts";
+import { canTryAgain, messageLeftForSandboxSignIn, stoppedAtPassingProviderError } from "../shared/try-again.ts";
 import { currentActivity, isAgentsNextStep, OpenToolCalls, toolCallFinishedBy } from "./activity.ts";
 import { editDiffsOf } from "./edit-diff.ts";
 import { askedPermissionOf, pendingAsk, pendingPermission, permissionDetailOf } from "./pending-requests.ts";
@@ -410,10 +410,11 @@ const NO_NETWORK_ASKS: NetworkAsks = { conversationsAsking: () => new Set(), con
 
 type TurnFailure = Extract<TurnOutcome, { error: string }>;
 
-/** Who has a turn the usage limit stopped continue: a person, or Mirador by itself. */
-interface LimitedTurnContinued {
+/** Who has a turn that a usage limit stopped, or the error at `errorSeq`, continue: a person, or Mirador by itself. */
+interface StoppedTurnContinued {
   automatically?: boolean;
   authorId?: string;
+  errorSeq?: number;
 }
 
 interface PromptStart {
@@ -580,9 +581,13 @@ interface Runtime {
   antigravitySubagentTracker?: AntigravitySubagentTracker;
   antigravitySubagentPollTimer?: ReturnType<typeof setInterval>;
   usageLimit?: { wait: UsageLimitWait; timer?: ReturnType<typeof setTimeout> };
-  /** The profile the conversation goes on with, without asking, once the turn the usage limit stopped is over. */
-  fallsBackTo?: string;
-  /** It fell back without asking since the last message that wasn't a continuation, so the next usage limit waits. */
+  /** The error a provider ended the last turn with, of the kind that passes by itself, so its profile's fallback may go on. */
+  providerErrorSeq?: number;
+  /** How the conversation goes on without asking once the stopped turn is over: with another profile, or on its own by trying again after an error. */
+  goesOn?: { onProfile?: string; errorSeq?: number };
+  /** It tried again without asking since the last message that wasn't a continuation, so the next provider error doesn't. */
+  triedAgain?: boolean;
+  /** It fell back without asking since the last message that wasn't a continuation, so the next usage limit or provider error waits. */
   fellBack?: boolean;
   /** How often in a row the agent continued by itself after a usage limit's reset, without a turn that succeeded. */
   automaticContinues: number;
@@ -2945,19 +2950,19 @@ export class ConversationService {
    * the agent's sessions in another folder in a fresh session of its own; either hears the conversation so far as text
    * with its next message.
    */
-  setProfile(conversationId: string, profileId: string, continuing?: LimitedTurnContinued) {
+  setProfile(conversationId: string, profileId: string, continuing?: StoppedTurnContinued) {
     const runtime = this.runtime(conversationId);
-    if (!continuing) this.dropDecidedFallback(runtime);
+    if (!continuing) this.dropDecision(runtime);
     const switched = (runtime.profileSwitch ?? Promise.resolve()).then(() => this.switchProfile(conversationId, profileId, continuing));
     runtime.profileSwitch = switched.catch(() => {});
     return switched;
   }
 
-  private async switchProfile(conversationId: string, profileId: string, continuing?: LimitedTurnContinued) {
+  private async switchProfile(conversationId: string, profileId: string, continuing?: StoppedTurnContinued) {
     const runtime = this.runtime(conversationId);
     await runtime.sessionId?.catch(() => {});
     if (this.get(conversationId).profileId === profileId) {
-      if (continuing) this.goOnAfterUsageLimit(conversationId, continuing);
+      if (continuing) this.goOnWithStoppedTurn(conversationId, continuing);
       return;
     }
     const harness = this.agentToSwitchTo(conversationId, profileId);
@@ -3010,6 +3015,7 @@ export class ConversationService {
       ...(handsOver && { handsOver: true as const }),
       from: { profileId: conversation.profileId, profileName: left?.name ?? null, harness: conversation.harness },
       ...(continuing?.automatically && runtime.usageLimit && { atUsageLimit: { resetsAt: runtime.usageLimit.wait.resetsAt } }),
+      ...(continuing?.automatically && continuing.errorSeq !== undefined && { afterProviderError: true as const }),
     });
     this.ensureSession(conversationId, async () => {
       this.setBusy(conversationId, "switching-profile");
@@ -3024,7 +3030,7 @@ export class ConversationService {
           return;
         }
         if (interrupted) return this.resumeStoppedTurn(conversationId, conversation.acpSessionId);
-        if (continuing) return this.goOnAfterUsageLimit(conversationId, continuing);
+        if (continuing) return this.goOnWithStoppedTurn(conversationId, continuing);
         runtime.holdingQueue = false;
         this.sendNextQueuedMessage(conversationId);
       })
@@ -3033,7 +3039,7 @@ export class ConversationService {
         if (interrupted) {
           this.deliverOwedReply(conversationId, "failed", error);
           this.broughtTasks.settleLost(conversationId);
-        } else if (continuing) this.returnToLimitedProfile(conversation, { profile, movedSeq }, error);
+        } else if (continuing) this.returnToLeftProfile(conversation, { profile, movedSeq }, error);
         this.sendNextQueuedMessage(conversationId);
       });
   }
@@ -3433,7 +3439,11 @@ export class ConversationService {
     runtime.running = true;
     this.announceRunningTurnsCount();
     this.endUsageLimitWait(runtime);
-    if (!continuesTurn) runtime.fellBack = false;
+    runtime.providerErrorSeq = undefined;
+    if (!continuesTurn) {
+      runtime.triedAgain = false;
+      runtime.fellBack = false;
+    }
     let endTurn = () => {};
     runtime.turnEnded = new Promise((resolve) => (endTurn = resolve));
     const turn: TurnInProgress = { steered: [], ended: false, beganAt: Date.now(), lastReplyMessageId: null, awaitedUser: false, fromScript, reply: "", lastMessage: "", lastChunk: "", toolCalls: [], ...(broughtTaskId && { broughtTaskId }) };
@@ -3532,7 +3542,8 @@ export class ConversationService {
             this.notifyTurnEnded(conversationId, this.recordUsageLimit(conversationId, { message: limitReply }, true, spent));
           } else if (errorReply !== null) {
             const authRequired = isAntigravityAuthError(errorReply);
-            this.append(conversationId, { type: "error", message: errorReply, continuable: true, ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
+            const errorSeq = this.append(conversationId, { type: "error", message: errorReply, continuable: true, ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
+            this.decideAfterProviderError(conversationId, errorSeq);
             this.notifyTurnEnded(conversationId, { error: errorReply });
           } else {
             endedOnItsOwn = response;
@@ -3593,7 +3604,7 @@ export class ConversationService {
     if (!this.stopping && !this.runtimes.get(conversationId)?.holdingQueue) this.deliverOwedReply(conversationId);
     if (!this.stopping && turnSeq !== undefined) this.turnsHeard.turnEnded(conversationId, turnSeq);
     this.takeUpFolderChangesAfterTurn(conversationId);
-    if (!this.fallBackAsDecided(conversationId)) this.sendNextQueuedMessage(conversationId);
+    if (!this.goOnAsDecided(conversationId)) this.sendNextQueuedMessage(conversationId);
     if (!this.nudgeAfterStall(conversationId, turn, endedOnItsOwn)) this.followUpOnCanvasUse(conversationId, turn, endedOnItsOwn);
     this.lookAtHeldFilesAgain(conversationId);
     this.leaveSandboxTurnedOff(conversationId);
@@ -3948,7 +3959,7 @@ export class ConversationService {
    * for by a person, the message to continue is theirs; one that continues by itself at the reset is nobody's. Returns
    * whether a usage limit had stopped it.
    */
-  continueAfterUsageLimit(conversationId: string, { automatically = false, authorId }: LimitedTurnContinued = {}) {
+  continueAfterUsageLimit(conversationId: string, { automatically = false, authorId }: StoppedTurnContinued = {}) {
     const runtime = this.runtime(conversationId);
     if (!runtime.usageLimit || this.stopping) return false;
     runtime.automaticContinues = automatically ? runtime.automaticContinues + 1 : 0;
@@ -3956,10 +3967,12 @@ export class ConversationService {
     return true;
   }
 
-  /** On the profile it moved to, the stopped turn continues, or, where the wait was given up meanwhile, the queue moves on. */
-  private goOnAfterUsageLimit(conversationId: string, continuing: LimitedTurnContinued) {
+  /** The stopped turn continues on the profile the conversation is on now, or, where it was left behind meanwhile, the queue moves on. */
+  private goOnWithStoppedTurn(conversationId: string, continuing: StoppedTurnContinued) {
     this.runtime(conversationId).holdingQueue = false;
-    if (!this.continueAfterUsageLimit(conversationId, continuing)) this.sendNextQueuedMessage(conversationId);
+    const { errorSeq, authorId } = continuing;
+    const continues = errorSeq === undefined ? this.continueAfterUsageLimit(conversationId, continuing) : this.tryAgainAfterError(conversationId, errorSeq, authorId);
+    if (!continues) this.sendNextQueuedMessage(conversationId);
   }
 
   /** Goes on with another profile instead of waiting for the usage limit's reset, as the person who asks. */
@@ -3967,18 +3980,30 @@ export class ConversationService {
     if (this.runtime(conversationId).usageLimit) await this.setProfile(conversationId, profileId, { authorId });
   }
 
-  /** The agent still holds the message its failed turn began with, so trying again asks it to continue, as the person who tries again. */
+  /**
+   * The agent still holds the message its failed turn began with, so trying again asks it to continue, as the person who
+   * tries again. Returns whether the failed turn is still the latest, so that it does.
+   */
   tryAgainAfterError(conversationId: string, errorSeq: number, authorId?: string) {
-    if (this.runtime(conversationId).running || this.stopping) return;
-    if (!canTryAgain(this.store.listEventsFrom(conversationId, errorSeq), errorSeq)) return;
+    if (!this.stoppedAt(conversationId, errorSeq)) return false;
     this.prompt(conversationId, CONTINUE_AFTER_INTERRUPTION, { authorId, continuesTurn: true }).catch(() => {});
+    return true;
+  }
+
+  /** Tries the failed turn again with another profile, as the person who asks. */
+  async tryAgainOnProfile(conversationId: string, errorSeq: number, profileId: string, authorId?: string) {
+    if (this.stoppedAt(conversationId, errorSeq)) await this.setProfile(conversationId, profileId, { authorId, errorSeq });
+  }
+
+  private stoppedAt(conversationId: string, errorSeq: number) {
+    return !this.runtime(conversationId).running && !this.stopping && canTryAgain(this.store.listEventsFrom(conversationId, errorSeq), errorSeq);
   }
 
   /** The agent does not continue by itself after all; messages queued meanwhile go out now. */
   stopWaitingForUsageLimit(conversationId: string) {
     const runtime = this.runtime(conversationId);
     if (!this.endUsageLimitWait(runtime)) return;
-    this.dropDecidedFallback(runtime);
+    this.dropDecision(runtime);
     this.append(conversationId, { type: "usage-limit-wait-stopped" });
     this.publish(this.get(conversationId));
     this.sendNextQueuedMessage(conversationId);
@@ -4776,7 +4801,7 @@ export class ConversationService {
       const cutShort = this.turnsCutShortByCrash.has(id);
       this.turnsHeard.turnLost?.(id, cutShort);
       this.deliverOwedReply(id, cutShort ? "failed" : undefined);
-      if (!this.resumeUsageLimitWait(id)) this.sendNextQueuedMessage(id);
+      if (!this.resumeStoppedTurnWait(id)) this.sendNextQueuedMessage(id);
     });
     [...this.heldTurnEnds].forEach((id) => this.settleHeldTurnEnd(id));
     this.announceWaiting();
@@ -6586,7 +6611,7 @@ export class ConversationService {
       const failure = this.recordUsageLimit(conversationId, { message: quota.notice }, false, {});
       this.notifyTurnEnded(conversationId, failure);
       this.republish(conversationId);
-      if (!runtime.running) this.fallBackAsDecided(conversationId);
+      if (!runtime.running) this.goOnAsDecided(conversationId);
       this.refreshAntigravityQuotas(conversationId, true);
       return true;
     }
@@ -7144,7 +7169,8 @@ export class ConversationService {
     if (conversation && isUsageLimitError(error, conversation.harness)) return this.recordUsageLimit(conversationId, usageLimitMessage(error), promptSent, spent);
     const failure = { message: errorMessage(error), ...problemOf(error) };
     const authRequired = isAuthRequiredError(error) || (conversation?.harness === "deepseek" && isDeepseekAuthError(failure.message));
-    this.append(conversationId, { type: "error", ...failure, ...(promptSent && { continuable: true as const }), ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
+    const errorSeq = this.append(conversationId, { type: "error", ...failure, ...(promptSent && { continuable: true as const }), ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
+    this.decideAfterProviderError(conversationId, errorSeq);
     return { error: failure.message, ...problemOf(error) };
   }
 
@@ -7163,48 +7189,75 @@ export class ConversationService {
     if (profileId !== null && resetsAt !== null) this.limitedUntil.set(profileId, resetsAt);
   }
 
-  /** The queue is held from here on, as the switch itself has to wait until the turn is over. */
   private decideToFallBack(conversationId: string) {
     const conversation = this.get(conversationId);
-    const runtime = this.runtime(conversationId);
     const fallback = this.usageLimitWaitOf(conversation)?.fallbackProfileId;
+    if (fallback !== undefined && this.mayFallBackWithoutAsking(conversation)) this.decide(conversationId, { onProfile: fallback });
+  }
+
+  /** Where a fallback could take over, a provider's error that usually passes by itself is worth one more try first. */
+  private decideAfterProviderError(conversationId: string, errorSeq: number | undefined) {
+    if (errorSeq === undefined) return;
+    const [failure] = this.store.listEventsFrom(conversationId, errorSeq);
+    if (!failure || !stoppedAtPassingProviderError(failure.event)) return;
+    const runtime = this.runtime(conversationId);
+    runtime.providerErrorSeq = errorSeq;
+    const conversation = this.get(conversationId);
+    const fallback = this.fallbackAfterErrorOf(conversation);
+    if (!fallback || startedByAPlugin(conversation)) return;
+    if (!runtime.triedAgain) this.decide(conversationId, { errorSeq });
+    else if (this.mayFallBackWithoutAsking(conversation)) this.decide(conversationId, { errorSeq, onProfile: fallback.profileId });
+  }
+
+  private mayFallBackWithoutAsking(conversation: Conversation) {
     const withoutAsking = conversation.profileId !== null && this.store.findProfile(conversation.profileId)?.usageLimitFallback?.withoutAsking === true;
-    if (fallback === undefined || !withoutAsking || runtime.fellBack || startedByAPlugin(conversation)) return;
-    runtime.fallsBackTo = fallback;
+    return withoutAsking && !this.runtime(conversation.id).fellBack && !startedByAPlugin(conversation);
+  }
+
+  /** The queue is held from here on, as going on has to wait until the turn is over. */
+  private decide(conversationId: string, goesOn: NonNullable<Runtime["goesOn"]>) {
+    const runtime = this.runtime(conversationId);
+    runtime.goesOn = goesOn;
     runtime.holdingQueue = true;
   }
 
-  /** The user decided otherwise before the limited turn was over. */
-  private dropDecidedFallback(runtime: Runtime) {
-    if (runtime.fallsBackTo === undefined) return;
-    runtime.fallsBackTo = undefined;
+  /** The user decided otherwise before the stopped turn was over. */
+  private dropDecision(runtime: Runtime) {
+    if (runtime.goesOn === undefined) return;
+    runtime.goesOn = undefined;
     runtime.holdingQueue = false;
   }
 
   /** Returns whether it was decided. */
-  private fallBackAsDecided(conversationId: string) {
+  private goOnAsDecided(conversationId: string) {
     const runtime = this.runtimes.get(conversationId);
-    const profileId = runtime?.fallsBackTo;
-    if (!runtime || profileId === undefined || this.stopping) return false;
-    runtime.fallsBackTo = undefined;
-    runtime.fellBack = true;
-    this.setProfile(conversationId, profileId, { automatically: true }).catch((error: unknown) => this.stayAtUsageLimit(conversationId, error));
+    if (!runtime?.goesOn || this.stopping) return false;
+    const { onProfile, errorSeq } = runtime.goesOn;
+    runtime.goesOn = undefined;
+    if (onProfile === undefined) {
+      runtime.triedAgain = true;
+      this.goOnWithStoppedTurn(conversationId, { automatically: true, errorSeq });
+    } else {
+      runtime.fellBack = true;
+      this.setProfile(conversationId, onProfile, { automatically: true, errorSeq }).catch((error: unknown) => this.stayOnItsProfile(conversationId, error));
+    }
     return true;
   }
 
-  /** The fallback could not take over, so the conversation waits for the reset after all, and the user hears of it. */
-  private stayAtUsageLimit(conversationId: string, error: unknown) {
+  /** The fallback could not take over, so the conversation waits for the reset or the user after all, and the user hears of it. */
+  private stayOnItsProfile(conversationId: string, error: unknown) {
     if (!this.store.hasConversation(conversationId)) return;
     this.runtime(conversationId).holdingQueue = false;
+    this.republish(conversationId);
     this.notifyTurnEnded(conversationId, { error: errorMessage(error), ...problemOf(error) });
     this.sendNextQueuedMessage(conversationId);
   }
 
   /**
    * The agent of the profile it moved to can't start, so the move is taken back: the conversation waits on the profile
-   * it left, in the session the limit stopped, unless something else moved it on or began a turn meanwhile.
+   * it left, in the session the limit or the error stopped, unless something else moved it on or began a turn meanwhile.
    */
-  private returnToLimitedProfile(left: Conversation, { profile, movedSeq }: { profile: Profile; movedSeq: number | undefined }, error: unknown) {
+  private returnToLeftProfile(left: Conversation, { profile, movedSeq }: { profile: Profile; movedSeq: number | undefined }, error: unknown) {
     const moved = this.store.findConversation(left.id);
     const runtime = this.runtimes.get(left.id);
     if (moved?.profileId !== profile.id || !runtime || runtime.running || movedSeq === undefined) return;
@@ -7227,9 +7280,20 @@ export class ConversationService {
     return { ...wait, ...(fallback && { fallbackProfileId: fallback.profileId }) };
   }
 
-  /** A fallback chosen or taken away in a profile shows in the conversations already waiting at its usage limit. */
-  republishUsageLimitWaits() {
-    [...this.runtimes].filter(([, { usageLimit }]) => usageLimit).forEach(([conversationId]) => this.republish(conversationId));
+  /** The profile that may go on with the turn a provider's error stopped, while that turn is the latest and nobody moved it since, unless it goes on by itself anyway. */
+  private fallbackAfterErrorOf(conversation: Conversation): Conversation["fallbackAfterError"] {
+    const { providerErrorSeq: errorSeq, goesOn } = this.runtimes.get(conversation.id) ?? {};
+    if (errorSeq === undefined || goesOn) return undefined;
+    const fallback = this.usableFallbackOf(conversation, null);
+    if (!fallback) return undefined;
+    const sinceTheError = this.store.listEventsFrom(conversation.id, errorSeq);
+    const stillStoppedThere = canTryAgain(sinceTheError, errorSeq) && !sinceTheError.some(({ event }) => event.type === "profile-changed");
+    return stillStoppedThere ? { errorSeq, profileId: fallback.profileId } : undefined;
+  }
+
+  /** A fallback chosen or taken away in a profile shows in the conversations its usage limit or its provider's error stopped. */
+  republishStoppedConversations() {
+    [...this.runtimes].filter(([, { usageLimit, providerErrorSeq }]) => usageLimit || providerErrorSeq !== undefined).forEach(([conversationId]) => this.republish(conversationId));
   }
 
   /** The fallback of the conversation's profile, where the conversation may move to it and its own usage limit doesn't stop it for as long. */
@@ -7275,13 +7339,16 @@ export class ConversationService {
     return true;
   }
 
-  /** A conversation the previous host left waiting for a usage limit's reset waits for it again. */
-  private resumeUsageLimitWait(conversationId: string) {
+  /** A conversation the previous host left waiting for a usage limit's reset waits for it again, and one left at a provider's error offers its fallback. Returns whether it waits. */
+  private resumeStoppedTurnWait(conversationId: string) {
     const latest = this.store.latestTurnEvent(conversationId);
-    if (latest?.type !== "error" || !latest.usageLimit) return false;
-    this.waitForUsageLimitReset(conversationId, latest.usageLimit.resetsAt);
+    if (latest?.event.type !== "error") return false;
+    const { usageLimit } = latest.event;
+    if (usageLimit) this.waitForUsageLimitReset(conversationId, usageLimit.resetsAt);
+    else if (stoppedAtPassingProviderError(latest.event)) this.runtime(conversationId).providerErrorSeq = latest.seq;
+    else return false;
     this.publish(this.get(conversationId));
-    return true;
+    return usageLimit !== undefined;
   }
 
   private replaceQueue(conversationId: string, change: (queue: QueuedMessage[]) => QueuedMessage[], messageId: string) {
@@ -7375,7 +7442,7 @@ export class ConversationService {
   private notifyTurnEnded(conversationId: string, outcome: TurnOutcome) {
     if (!this.store.hasConversation(conversationId)) return;
     const runtime = this.runtime(conversationId);
-    if (runtime.fallsBackTo !== undefined) return;
+    if (runtime.goesOn !== undefined) return;
     const reason = turnEndReason(outcome, {
       messagesQueued: runtime.queuedMessages.length > 0,
       resumedByAJob: this.resumedByAJob(conversationId),
@@ -7519,6 +7586,7 @@ export class ConversationService {
       contextUsage: this.contextUsage.get(conversation.id) ?? null,
       queuedMessages: this.runtimes.get(conversation.id)?.queuedMessages ?? conversation.queuedMessages,
       usageLimit: this.usageLimitWaitOf(conversation),
+      fallbackAfterError: this.fallbackAfterErrorOf(conversation),
       jobWaits: this.jobWaits.in(conversation.id),
       planUsageAlerts: this.planUsageAlerts.in(conversation.id),
       asyncTasks: this.asyncTasks.in(conversation.id),

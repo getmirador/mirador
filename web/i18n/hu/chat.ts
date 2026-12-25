@@ -122,6 +122,7 @@ export const chat: Messages["chat"] = {
     sandboxSignInUnfinished: "A sandbox-bejelentkezés nem fejeződött be.",
     usageLimitReached: (profile, resetsAt) =>
       resetsAt ? `A(z) „${profile}” profil elérte a használati korlátját, amely ekkor áll vissza: ${resetsAt}.` : `A(z) „${profile}” profil elérte a használati korlátját.`,
+    stoppedAtProviderError: (profile) => `A(z) „${profile}” profil a szolgáltatója hibája miatt leállt.`,
     usageLimitWaitStopped: "Leállt a várakozás a használati korlát visszaállására",
     jobEnded: (job) => `Véget ért: ${job}`,
     jobEndedSaying: (job, message) => `Véget ért: ${job}. ${message}`,

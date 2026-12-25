@@ -84,7 +84,7 @@ test("a profile keeps which profile to go on with at its usage limit, and whethe
   const spare = await createProfile(page, "reserve", scriptedOpencodeEnvironment(model, `${host.root}/reserve`), "", "opencode");
   await spare.getByRole("button", { name: "Close" }).click();
   const editor = await createProfile(page, "steady", scriptedOpencodeEnvironment(model, `${host.root}/steady`), "", "opencode");
-  const fallback = editor.getByLabel("Profile to continue on at the usage limit");
+  const fallback = editor.getByLabel("Profile to continue on when this one can't");
   const picked = fallback.locator("option:checked");
   const withoutAsking = editor.getByLabel("Continue there without asking");
 
@@ -100,7 +100,7 @@ test("a profile keeps which profile to go on with at its usage limit, and whethe
   };
 
   await openProfileTab(editor, "Defaults");
-  await expect(picked).toHaveText("Wait for the reset");
+  await expect(picked).toHaveText("No other profile");
   await expect(fallback.locator("option", { hasText: "steady" })).toHaveCount(0);
   await expect(withoutAsking).toBeHidden();
   await fallback.selectOption({ label: "reserve · opencode" });
@@ -110,12 +110,12 @@ test("a profile keeps which profile to go on with at its usage limit, and whethe
   await reopenAfterReload();
   await expect(picked).toHaveText("reserve · opencode");
   await expect(withoutAsking).toBeChecked();
-  await fallback.selectOption({ label: "Wait for the reset" });
+  await fallback.selectOption({ label: "No other profile" });
   await expect(withoutAsking).toBeHidden();
   await save();
 
   await reopenAfterReload();
-  await expect(picked).toHaveText("Wait for the reset");
+  await expect(picked).toHaveText("No other profile");
   await expect(withoutAsking).toBeHidden();
   await fallback.selectOption({ label: "reserve · opencode" });
   await expect(withoutAsking).not.toBeChecked();

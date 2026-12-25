@@ -4859,14 +4859,14 @@ export class Store {
   }
 
   /** The newest event that starts or ends a turn, or ends a wait for a usage limit's reset. */
-  latestTurnEvent(conversationId: string): ConversationEvent | null {
+  latestTurnEvent(conversationId: string): Pick<StoredEvent, "seq" | "event"> | null {
     const row = this.db
       .query(
-        `SELECT event FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND ${HOST_EVENT}
+        `SELECT seq, event FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND ${HOST_EVENT}
          AND json_extract(event, '$.type') IN ('user-message', 'turn-end', 'error', 'usage-limit-wait-stopped') ORDER BY seq DESC LIMIT 1`,
       )
-      .get(conversationId) as { event: string } | null;
-    return row ? JSON.parse(row.event) : null;
+      .get(conversationId) as { seq: number; event: string } | null;
+    return row && { seq: row.seq, event: JSON.parse(row.event) };
   }
 
   /**

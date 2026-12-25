@@ -38,9 +38,9 @@ export const profiles: Messages["profiles"] = {
   keepCacheWarm: "Prompt gyorsítótárának melegen tartása",
   freeModelLabel: "A profil ingyenes vagy helyi modellt használ",
   freeModel: "Ingyenes vagy helyi modell",
-  fallbackProfileLabel: "Profil a használati korlát elérése utáni folytatáshoz",
-  fallbackProfile: "A használati korlátnál folytassa ezen",
-  noFallbackProfile: "Várakozás a visszaállásra",
+  fallbackProfileLabel: "Profil a folytatáshoz, ha ez nem tudja folytatni",
+  fallbackProfile: "Ha nem tudja folytatni, folytassa ezen",
+  noFallbackProfile: "Nincs másik profil",
   fallsBackWithoutAskingLabel: "Folytatás ott kérdés nélkül",
   fallsBackWithoutAsking: "Kérdés nélkül",
   environmentFormat: {

@@ -888,6 +888,8 @@ export interface Conversation {
   /** Messages sent while the agent was busy, oldest first: each joins the running turn at the agent's next step, or waits for the turn to end. */
   queuedMessages: QueuedMessage[];
   usageLimit: UsageLimitWait | null;
+  /** The profile its own falls back to, where the conversation can go on with that one after its provider's error at `errorSeq`. */
+  fallbackAfterError?: { errorSeq: number; profileId: string };
   jobWaits: JobWait[];
   /** Plan usage alerts the agent armed, and fired ones waiting for its next message. */
   planUsageAlerts: PlanUsageAlert[];
@@ -1052,7 +1054,8 @@ export type ConversationEvent =
    * sessions in another folder, so the agent starts a fresh session of its own. `handsOver`: it had begun, so the agent
    * at the move hears the conversation so far as text with its next message.
    * `from`: the profile it left; a profile id without a name is one deleted by then. `atUsageLimit`: that one reached
-   * its usage limit, and the conversation went on with its fallback without asking.
+   * its usage limit, and the conversation went on with its fallback without asking; `afterProviderError`: likewise after
+   * its provider failed twice.
    */
   | {
       type: "profile-changed";
@@ -1062,6 +1065,7 @@ export type ConversationEvent =
       handsOver?: true;
       from?: { profileId: string | null; profileName: string | null; harness: HarnessId };
       atUsageLimit?: { resetsAt: number | null };
+      afterProviderError?: true;
     }
   /** From here on the agent works in a fresh session, with nothing of the conversation before in its context. */
   | { type: "context-cleared" }

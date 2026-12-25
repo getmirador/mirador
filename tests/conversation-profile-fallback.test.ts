@@ -13,7 +13,7 @@ import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
 import { ALL_OF_CLAUDE_SETUP } from "../shared/room-agent-setup.ts";
 import type { NotificationReason } from "../shared/system-notifications.ts";
 
-const scratch = mkdtempSync(join(tmpdir(), "conversation-usage-limit-fallback-"));
+const scratch = mkdtempSync(join(tmpdir(), "conversation-profile-fallback-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const CONTINUE = "Continue where you left off.";
@@ -26,12 +26,16 @@ const clockTime = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2
 const bannerResettingAt = (at: number) => `You've hit your session limit · resets ${clockTime.format(at).replace(/\s/, "").toLowerCase()} (UTC)`;
 const NO_RESET_NAMED = "You've hit your session limit";
 
-/** An agent that answers every message at once, unless its usage limit is reached until `limitedUntil`, and writes down what it got. */
+/** An agent that answers every message at once, unless its usage limit is reached until `limitedUntil` or a message meets the next of its `errors`, and writes down what it got. */
 function agentOf(harness: HarnessId, name: string) {
   const agent = {
     prompts: [] as string[][],
     resumed: [] as string[],
     limitedUntil: null as number | typeof NO_RESET_NAMED | null,
+    errors: [] as string[],
+    /** Antigravity ends a turn with a provider's error as its reply. */
+    errorReplies: [] as string[],
+    says: (_sessionId: string, _text: string) => {},
     refusesSessions: false,
   };
   let sessions = 0;
@@ -47,12 +51,16 @@ function agentOf(harness: HarnessId, name: string) {
       agent.resumed.push(sessionId);
       return { configOptions: [] };
     },
-    prompt: async (_sessionId: string, prompt: ContentBlock[]) => {
+    prompt: async (sessionId: string, prompt: ContentBlock[]) => {
       agent.prompts.push(prompt.flatMap((block) => (block.type === "text" ? [block.text] : [])));
+      const reply = agent.errorReplies.shift();
+      if (reply !== undefined) agent.says(sessionId, reply);
       if (agent.limitedUntil !== null) {
         const banner = agent.limitedUntil === NO_RESET_NAMED ? NO_RESET_NAMED : bannerResettingAt(agent.limitedUntil);
         throw Object.assign(new Error(`Internal error: ${banner}`), { data: { errorKind: "rate_limit" } });
       }
+      const error = agent.errors.shift();
+      if (error !== undefined) throw new Error(error);
       return { stopReason: "end_turn" };
     },
     cancel: async () => {},
@@ -561,4 +569,213 @@ test("a turn a limit stopped before the wait was given up isn't taken up on anot
 
   await conversations.continueOnProfile(id, "spare");
   expect(conversations.get(id).profileId).toBe("work");
+});
+
+const OVERLOADED = "Internal error: API Error: 529 Overloaded. This is a server-side issue, usually temporary";
+const UNAVAILABLE = "Internal error: API Error: 503 Service Unavailable";
+const ANTIGRAVITY_UNAVAILABLE = "\n⚠ RPC failed: UNAVAILABLE (code 503): no capacity left for this model\n";
+const BAD_REQUEST = "Internal error: API Error: 400 The model does not exist";
+
+test("where a fallback could take over, a provider's error is tried once more first, and the queued messages wait for that turn", async () => {
+  const { conversations, agents, told, launch, userMessages } = serviceOn([{ id: "work", fallback: asks("spare") }, { id: "spare" }]);
+  const [work, spare] = agents;
+  work!.errors = [OVERLOADED];
+  const { id } = conversations.create("w1", launch);
+  const failed = conversations.send(id, "plan the parser", []);
+  await conversations.send(id, "and its tests", [], { afterTurn: true });
+  await failed;
+  await until(() => work!.prompts.length === 3 && conversations.get(id).status === "idle");
+
+  expect(work!.prompts.map((prompt) => prompt.at(-1))).toEqual(["plan the parser", CONTINUE, "and its tests"]);
+  expect(userMessages(id)).toEqual(["plan the parser", CONTINUE, "and its tests"]);
+  expect(conversations.get(id).fallbackAfterError).toBeUndefined();
+  expect(told.filter(({ kind }) => kind === "error")).toEqual([]);
+  expect(spare!.prompts).toEqual([]);
+});
+
+const latestErrorSeq = (store: Store, conversationId: string) => store.listEvents(conversationId).findLast(({ event }) => event.type === "error")!.seq;
+
+test("when it fails again, the fallback is offered, and goes on with the failed turn when asked, as the person who asks", async () => {
+  const { store, conversations, agents, told, launch, userMessages, move } = serviceOn([{ id: "work", fallback: asks("spare") }, { id: "spare" }]);
+  const [work, spare] = agents;
+  work!.errors = [OVERLOADED, UNAVAILABLE];
+  const { id } = conversations.create("w1", launch);
+  await conversations.send(id, "plan the parser", []);
+  await until(() => conversations.get(id).fallbackAfterError !== undefined);
+  await settled();
+
+  const errorSeq = latestErrorSeq(store, id);
+  expect(work!.prompts).toHaveLength(2);
+  expect(conversations.get(id)).toMatchObject({ profileId: "work", fallbackAfterError: { errorSeq, profileId: "spare" } });
+  expect(told.filter(({ kind }) => kind === "error")).toHaveLength(1);
+
+  await conversations.tryAgainOnProfile(id, errorSeq, "spare", "ada");
+  await until(() => spare!.prompts.length === 1 && conversations.get(id).status === "idle");
+
+  expect(conversations.get(id).profileId).toBe("spare");
+  expect(conversations.get(id).fallbackAfterError).toBeUndefined();
+  expect(userMessages(id)).toEqual(["plan the parser", CONTINUE, CONTINUE]);
+  expect(store.listEvents(id).findLast(({ event }) => event.type === "user-message")?.event).toMatchObject({ authorId: "ada" });
+  expect(move(id)).not.toHaveProperty("afterProviderError");
+});
+
+test("without asking, it goes on there after the second error, says why, and calls nobody", async () => {
+  const { conversations, agents, told, launch, userMessages, move } = serviceOn([{ id: "work", fallback: withoutAsking("spare") }, { id: "spare" }]);
+  const [work, spare] = agents;
+  work!.errors = [OVERLOADED, UNAVAILABLE];
+  const { id } = conversations.create("w1", launch);
+  const failed = conversations.send(id, "plan the parser", []);
+  await conversations.send(id, "and its tests", [], { afterTurn: true });
+  await failed;
+  await until(() => spare!.prompts.length === 2 && conversations.get(id).status === "idle");
+
+  expect(work!.prompts).toHaveLength(2);
+  expect(conversations.get(id).profileId).toBe("spare");
+  expect(userMessages(id)).toEqual(["plan the parser", CONTINUE, CONTINUE, "and its tests"]);
+  expect(move(id)).toMatchObject({ profileName: "spare", from: { profileName: "work" }, afterProviderError: true });
+  expect(move(id)).not.toHaveProperty("atUsageLimit");
+  expect(told.filter(({ kind }) => kind === "error")).toEqual([]);
+});
+
+test("an error Antigravity gives as its reply is tried once more, then goes on elsewhere, too", async () => {
+  const { conversations, agents, told, launch, userMessages, move, runsOnTheseAgents } = serviceOn([{ id: "work", harness: "antigravity", fallback: withoutAsking("spare") }, { id: "spare" }]);
+  const [work, spare] = agents;
+  const { handleSessionUpdate } = conversations as unknown as { handleSessionUpdate(notification: SessionNotification): void };
+  work!.says = (sessionId, text) => handleSessionUpdate.call(conversations, { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } } });
+  work!.errorReplies = [ANTIGRAVITY_UNAVAILABLE, ANTIGRAVITY_UNAVAILABLE];
+  const conversation = conversations.create("w1", launch);
+  runsOnTheseAgents(conversation);
+  const { id } = conversation;
+  await conversations.send(id, "plan the parser", []);
+  await until(() => spare!.prompts.length === 1 && conversations.get(id).status === "idle");
+
+  expect(work!.prompts).toHaveLength(2);
+  expect(userMessages(id)).toEqual(["plan the parser", CONTINUE, CONTINUE]);
+  expect(move(id)).toMatchObject({ agent: "claude", afterProviderError: true });
+  expect(told.filter(({ kind }) => kind === "error")).toEqual([]);
+});
+
+test("two failing providers don't hand a conversation back and forth, and your next message starts afresh", async () => {
+  const { conversations, agents, launch, userMessages } = serviceOn([
+    { id: "work", fallback: withoutAsking("spare") },
+    { id: "spare", fallback: withoutAsking("work") },
+  ]);
+  const [work, spare] = agents;
+  work!.errors = [OVERLOADED, OVERLOADED];
+  spare!.errors = [UNAVAILABLE, UNAVAILABLE, UNAVAILABLE];
+  const { id } = conversations.create("w1", launch);
+  await conversations.send(id, "plan the parser", []);
+  await until(() => conversations.get(id).fallbackAfterError?.profileId === "work");
+  await settled();
+  expect(conversations.get(id).profileId).toBe("spare");
+  expect([work!.prompts.length, spare!.prompts.length]).toEqual([2, 1]);
+
+  await conversations.send(id, "write the parser", []);
+  await until(() => work!.prompts.length === 3 && conversations.get(id).status === "idle");
+  expect(spare!.prompts).toHaveLength(3);
+  expect(userMessages(id)).toEqual(["plan the parser", CONTINUE, CONTINUE, "write the parser", CONTINUE, CONTINUE]);
+});
+
+test("an error that won't pass by itself, or one of a profile without a fallback, is left to the user", async () => {
+  const { conversations, agents, told, launch } = serviceOn([{ id: "work", fallback: withoutAsking("spare") }, { id: "spare" }]);
+  const [work, spare] = agents;
+  for (const [profileId, error] of [["work", BAD_REQUEST], ["spare", OVERLOADED]] as const) {
+    const agent = profileId === "work" ? work! : spare!;
+    agent.errors = [error];
+    const { id } = conversations.create("w1", { ...launch, profileId });
+    told.length = 0;
+    await conversations.send(id, "plan the parser", []);
+    await settled();
+
+    expect(agent.prompts).toHaveLength(1);
+    expect(conversations.get(id)).toMatchObject({ profileId });
+    expect(conversations.get(id).fallbackAfterError).toBeUndefined();
+    expect(told.filter(({ kind }) => kind === "error")).toHaveLength(1);
+  }
+});
+
+test("a conversation a plugin started isn't tried again by itself, and only offers the fallback", async () => {
+  const { conversations, agents, launch } = serviceOn([{ id: "work", fallback: withoutAsking("spare") }, { id: "spare" }]);
+  const [work, spare] = agents;
+  work!.errors = [OVERLOADED];
+  const { id } = conversations.create("w1", launch, undefined, undefined, {}, undefined, {}, undefined, { plugin: "routines" });
+  await conversations.send(id, "tidy up", []);
+  await settled();
+
+  expect(conversations.get(id)).toMatchObject({ profileId: "work", fallbackAfterError: { profileId: "spare" } });
+  expect(work!.prompts).toHaveLength(1);
+  expect(spare!.prompts).toEqual([]);
+});
+
+test("after a host restart the failed turn still offers the fallback, but doesn't move there by itself", async () => {
+  const { store, conversations, agents, launch, startHost } = serviceOn([{ id: "work", fallback: asks("spare") }, { id: "spare" }]);
+  const [work, spare] = agents;
+  work!.errors = [OVERLOADED, OVERLOADED];
+  const { id } = conversations.create("w1", launch);
+  await conversations.send(id, "plan the parser", []);
+  await until(() => conversations.get(id).fallbackAfterError !== undefined);
+  store.saveProfile({ ...store.findProfile("work")!, usageLimitFallback: withoutAsking("spare") });
+
+  const restarted = startHost();
+  restarted.resumeAfterRestart([]);
+  await settled();
+
+  expect(restarted.get(id)).toMatchObject({ profileId: "work", fallbackAfterError: { errorSeq: latestErrorSeq(store, id), profileId: "spare" } });
+  expect(work!.prompts).toHaveLength(2);
+  expect(spare!.prompts).toEqual([]);
+});
+
+test("a message of yours, a fresh context, going back before it or another profile leaves the offer behind, also after a host restart", async () => {
+  const { store, conversations, agents, launch, startHost } = serviceOn([{ id: "work", fallback: asks("spare") }, { id: "spare", fallback: asks("work") }]);
+  const [work, spare] = agents;
+  const leftBehindBy = async (leave: (id: string) => Promise<unknown>) => {
+    work!.errors = [OVERLOADED, OVERLOADED];
+    const { id } = conversations.create("w1", launch);
+    await conversations.send(id, "plan the parser", []);
+    await until(() => conversations.get(id).fallbackAfterError !== undefined);
+    await leave(id);
+    await until(() => conversations.get(id).status === "idle");
+    expect(conversations.get(id).fallbackAfterError).toBeUndefined();
+    return id;
+  };
+  const firstMessageSeq = (id: string) => store.listEvents(id).find(({ event }) => event.type === "user-message")!.seq;
+
+  const left = [
+    await leftBehindBy((id) => conversations.send(id, "never mind", [])),
+    await leftBehindBy((id) => conversations.send(id, "/clear", [])),
+    await leftBehindBy((id) => conversations.rewind(id, firstMessageSeq(id))),
+    await leftBehindBy((id) => conversations.setProfile(id, "spare")),
+  ];
+  const restarted = startHost();
+  restarted.resumeAfterRestart([]);
+
+  expect(left.map((id) => restarted.get(id).fallbackAfterError)).toEqual([undefined, undefined, undefined, undefined]);
+  expect(spare!.prompts).toEqual([]);
+});
+
+test("an error left behind doesn't go on with another profile", async () => {
+  const { store, conversations, agents, launch } = serviceOn([{ id: "work", fallback: asks("spare") }, { id: "spare" }]);
+  agents[0]!.errors = [OVERLOADED, OVERLOADED];
+  const { id } = conversations.create("w1", launch);
+  await conversations.send(id, "plan the parser", []);
+  await until(() => conversations.get(id).fallbackAfterError !== undefined);
+  const errorSeq = latestErrorSeq(store, id);
+  await conversations.send(id, "never mind", []);
+
+  await conversations.tryAgainOnProfile(id, errorSeq, "spare");
+  expect(conversations.get(id).profileId).toBe("work");
+});
+
+test("a fallback whose agent can't start leaves the failed turn on its profile, which goes on offering it", async () => {
+  const { conversations, agents, launch, move } = serviceOn([{ id: "work", fallback: withoutAsking("spare") }, { id: "spare", harness: "pi" }]);
+  const [work, spare] = agents;
+  spare!.refusesSessions = true;
+  work!.errors = [OVERLOADED, OVERLOADED];
+  const { id } = conversations.create("w1", launch);
+  await conversations.send(id, "plan the parser", []);
+  await until(() => conversations.get(id).status === "error");
+  await settled();
+
+  expect(conversations.get(id)).toMatchObject({ profileId: "work", harness: "claude", statusDetail: CANT_GO_ON, fallbackAfterError: { profileId: "spare" } });
+  expect(move(id)).toBeUndefined();
 });

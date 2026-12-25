@@ -309,9 +309,9 @@ export const hints: Messages["hints"] = {
   profileFreeModel:
     "Ignora el costo que estima el agente para este perfil, p. ej. cuando Claude Code habla con un servidor local gratuito: la línea de estado oculta la estimación y el uso de la sala lo cuenta como $0.00.",
   profileFallback:
-    "Cuando el límite de uso de este perfil detiene una conversación, el aviso encima del cuadro de mensaje ofrece seguir con el perfil que elijas aquí, con un clic. Un agente que no puede ver lo que va de la sesión recibe la conversación como texto.\n\nElige un perfil que inicie sesión en otra cuenta: uno de la misma cuenta tiene el mismo límite.",
+    "Cuando detiene una conversación el límite de uso de este perfil, o un error de su proveedor que suele pasar solo, como un servidor sobrecargado, puedes seguir con el perfil que elijas aquí, con un clic. Tras un error así, Mirador primero lo intenta una vez más por su cuenta. Un agente que no puede ver lo que va de la sesión recibe la conversación como texto.\n\nElige un perfil que inicie sesión en otra cuenta: uno de la misma cuenta tiene el mismo límite.",
   profileFallsBackWithoutAsking:
-    "Sigue con ese perfil al instante, sin esperarte, y lo dice en la conversación. Lo hace una vez por cada mensaje que envías, así que dos perfiles que llegaron a su límite no se pasan la conversación de uno a otro. Las conversaciones que inicia un plugin, como las tareas delegadas, esperan al restablecimiento y solo lo ofrecen. El otro perfil puede costar dinero.",
+    "Sigue con ese perfil al instante, sin esperarte, y lo dice en la conversación. Lo hace una vez por cada mensaje que envías, así que dos perfiles que no pueden seguir no se pasan la conversación de uno a otro. Las conversaciones que inicia un plugin, como las tareas delegadas, se quedan en este perfil y solo ofrecen el otro. El otro perfil puede costar dinero.",
   onlyProfile: "Este es tu único perfil y toda conversación necesita uno, así que se queda hasta que crees otro.",
   unsavedProfileEdits: "Cambios que aún no se han guardado. Se conservan mientras Perfiles esté abierto; Guardar los mantiene.",
   splitter: "Arrastra para cambiar el tamaño, haz doble clic para restablecerlo.",
@@ -333,7 +333,7 @@ export const hints: Messages["hints"] = {
   usageLimit:
     "El agente se detuvo en su límite de uso. En lugar de enviar tus mensajes en cola contra el mismo muro, el host los guarda y, un minuto después de que el límite se restablezca le pide al agente que continúe donde se quedó; tus mensajes en cola salen a continuación. Lo hace por sí solo como máximo dos veces seguidas; después de eso, o cuando el mensaje no indica una hora de restablecimiento, te espera a ti.\n\nLa espera sobrevive a un reinicio del host.",
   continueOnFallback:
-    "Pasa la conversación a este perfil y pide al agente que continúe ahora donde se quedó. Los mensajes en cola salen a continuación. Es el que el perfil de esta conversación indica para su límite de uso, en Valores iniciales, dentro de Perfiles.",
+    "Pasa la conversación a este perfil y pide al agente que continúe ahora donde se quedó. Los mensajes en cola salen a continuación. Es el que el perfil de esta conversación indica para cuando no puede seguir, en Valores iniciales, dentro de Perfiles.",
   continueAfterUsageLimit:
     "Pide al agente que continúe ahora donde se quedó, p. ej. tras cambiar a un perfil que inicia sesión en otra cuenta. Los mensajes en cola salen a continuación.",
   tryAgain: "Pide al agente que continúe donde se quedó. Todavía tiene el mensaje con el que empezó el turno fallido.",

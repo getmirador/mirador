@@ -2925,7 +2925,9 @@ export function startServer(services: HostServices) {
           ? conversations.continueAfterUsageLimit(message.conversationId, { authorId: socket.data.personId })
           : conversations.continueOnProfile(message.conversationId, message.onProfileId, socket.data.personId);
       case "conversation.try-again":
-        return conversations.tryAgainAfterError(message.conversationId, message.errorSeq, socket.data.personId);
+        if (message.onProfileId === undefined) conversations.tryAgainAfterError(message.conversationId, message.errorSeq, socket.data.personId);
+        else return conversations.tryAgainOnProfile(message.conversationId, message.errorSeq, message.onProfileId, socket.data.personId);
+        return;
       case "conversation.usage-limit.stop-waiting":
         return conversations.stopWaitingForUsageLimit(message.conversationId);
       case "conversation.job-wait.stop":

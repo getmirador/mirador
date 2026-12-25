@@ -40,9 +40,9 @@ export const profiles: Messages["profiles"] = {
   keepCacheWarm: "Prompt-Cache warm halten",
   freeModelLabel: "Profil nutzt ein kostenloses oder lokales Modell",
   freeModel: "Kostenloses oder lokales Modell",
-  fallbackProfileLabel: "Profil, mit dem es beim Nutzungslimit weitergeht",
-  fallbackProfile: "Beim Nutzungslimit weitermachen mit",
-  noFallbackProfile: "Auf das Zurücksetzen warten",
+  fallbackProfileLabel: "Profil, mit dem es weitergeht, wenn dieses nicht kann",
+  fallbackProfile: "Wenn es nicht weiterkann, weitermachen mit",
+  noFallbackProfile: "Kein anderes Profil",
   fallsBackWithoutAskingLabel: "Dort ohne Nachfrage weitermachen",
   fallsBackWithoutAsking: "Ohne Nachfrage",
   environmentFormat: {

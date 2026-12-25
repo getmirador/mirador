@@ -340,6 +340,14 @@ describe("an API error Claude Code also says as the agent's message", () => {
   });
 });
 
+test("a move to a fallback names the profile it left and what stopped it, and one you made yourself doesn't", () => {
+  const moved = (why: Partial<Extract<ConversationEvent, { type: "profile-changed" }>>): ConversationEvent => ({ type: "profile-changed", profileName: "Spare", from: { profileId: "p1", profileName: "Work", harness: "claude" }, ...why });
+  const [yours, limited, failed] = buildTimeline(stored([moved({}), moved({ atUsageLimit: { resetsAt: 5 } }), moved({ afterProviderError: true })])).map((block) => (block.kind === "notice" ? block.about : null));
+  expect(yours).toEqual({ kind: "profile-changed", profileName: "Spare" });
+  expect(limited).toMatchObject({ atUsageLimit: { profileName: "Work", resetsAt: 5 } });
+  expect(failed).toMatchObject({ afterProviderError: { profileName: "Work" } });
+});
+
 describe("a failed turn the user can try again", () => {
   const failed = (message: string): ConversationEvent => ({ type: "error", message, continuable: true });
   const errorsOfferingTryAgain = (events: ConversationEvent[]) =>

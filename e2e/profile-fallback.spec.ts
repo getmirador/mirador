@@ -32,7 +32,7 @@ async function setFallback(page: Page, fallback: string, { withoutAsking }: { wi
   const profiles = await openProfiles(page);
   await profiles.locator(".profile-list li", { hasText: "Work" }).click();
   await openProfileTab(profiles, "Defaults");
-  await profiles.getByLabel("Profile to continue on at the usage limit").selectOption({ label: `${fallback} · Claude Code` });
+  await profiles.getByLabel("Profile to continue on when this one can't").selectOption({ label: `${fallback} · Claude Code` });
   await profiles.getByLabel("Continue there without asking").setChecked(withoutAsking);
   await profiles.getByRole("button", { name: "Save" }).click();
   await expect(profiles.locator(".saved")).toHaveText("Saved");
@@ -104,4 +104,44 @@ test("a fallback whose agent can't start leaves the conversation waiting on its 
   await expect(page.locator(".timeline:visible .notice-line", { hasText: "Now using the profile" })).toHaveCount(0);
   await expect(await profileShown(page)).toHaveText("Work");
   await expect(userMessages(page)).toHaveText(["tidy the notes"]);
+});
+
+const failedTurns = (page: Page) => page.locator(".timeline:visible .error-line", { hasText: "502" });
+
+test("a failing provider is tried once more by itself, then the failed turn offers the fallback, and one click goes on there", async ({ page }) => {
+  test.setTimeout(300_000);
+  work.limited = false;
+  work.failing = true;
+  await signIn(page, host);
+  await setFallback(page, "Spare", { withoutAsking: false });
+  await startOnWork(page);
+  await sendMessage(page, "list the open questions");
+
+  const offer = page.locator(".try-again-line:visible").getByRole("button", { name: "Continue on Spare" });
+  await expect(offer).toBeVisible({ timeout: 240_000 });
+  await expect(userMessages(page)).toHaveText(["list the open questions", CONTINUE]);
+  await expect(failedTurns(page)).toHaveCount(2);
+  await expect(page.locator(".try-again-line:visible").getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(await profileShown(page)).toHaveText("Work");
+
+  await offer.click();
+  await expect(userMessages(page)).toHaveText(["list the open questions", CONTINUE, CONTINUE], { timeout: 120_000 });
+  await expect(lastAgentMessage(page)).toContainText("Answered:", { timeout: 120_000 });
+  await waitForTurnToEnd(page);
+  await expect(page.locator(".try-again-line:visible")).toHaveCount(0);
+  await expect(await profileShown(page)).toHaveText("Spare");
+});
+
+test("with Without asking, a provider that keeps failing has the conversation go on there by itself, which says why", async ({ page }) => {
+  test.setTimeout(300_000);
+  await signIn(page, host);
+  await setFallback(page, "Spare", { withoutAsking: true });
+  await startOnWork(page);
+  await sendMessage(page, "draft the summary");
+
+  await expect(page.locator(".timeline:visible .notice-line", { hasText: "Now using the profile “Spare”" })).toContainText("The profile “Work” stopped at an error of its provider.", { timeout: 240_000 });
+  await expect(userMessages(page)).toHaveText(["draft the summary", CONTINUE, CONTINUE], { timeout: 120_000 });
+  await expect(lastAgentMessage(page)).toContainText("Answered:", { timeout: 120_000 });
+  await waitForTurnToEnd(page);
+  await expect(await profileShown(page)).toHaveText("Spare");
 });

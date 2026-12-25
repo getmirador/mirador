@@ -401,7 +401,7 @@ export type ClientMessage =
   | { type: "conversation.queue.move"; conversationId: string; messageId: string; beforeMessageId: string | null }
   | { type: "conversation.queue.set-after-turn"; conversationId: string; messageId: string; afterTurn: boolean }
   | { type: "conversation.usage-limit.continue"; conversationId: string; onProfileId?: string }
-  | { type: "conversation.try-again"; conversationId: string; errorSeq: number }
+  | { type: "conversation.try-again"; conversationId: string; errorSeq: number; onProfileId?: string }
   | { type: "conversation.usage-limit.stop-waiting"; conversationId: string }
   | { type: "conversation.job-wait.stop"; conversationId: string; waitId: string }
   | { type: "conversation.plan-usage-alert.stop"; conversationId: string; alertId: string }

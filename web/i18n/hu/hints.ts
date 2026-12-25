@@ -300,9 +300,9 @@ export const hints: Messages["hints"] = {
   profileFreeModel:
     "Figyelmen kívül hagyja az ágens által becsült költséget ennél a profilnál, pl. ha a Claude Code ingyenes helyi szerverrel beszél: az állapotsor elrejti a becslést, a szoba használata pedig $0.00-ként számolja.",
   profileFallback:
-    "Ha ennek a profilnak a használati korlátja megállít egy beszélgetést, az üzenetmező fölötti értesítés felajánlja, hogy egy kattintással az itt kiválasztott profillal folytasd. Az az ágens, amelyik nem látja az eddigi munkamenetet, szövegként kapja meg a beszélgetést.\n\nOlyan profilt válassz, amelyik másik fiókba jelentkezik be: az ugyanazon a fiókon lévőnek ugyanaz a korlátja.",
+    "Ha egy beszélgetést megállít ennek a profilnak a használati korlátja, vagy a szolgáltatójának olyan hibája, amely általában magától elmúlik, például mert túlterhelt a szervere, egy kattintással az itt kiválasztott profillal folytathatod. Ilyen hiba után a Mirador előbb magától még egyszer megpróbálja. Az az ágens, amelyik nem látja az eddigi munkamenetet, szövegként kapja meg a beszélgetést.\n\nOlyan profilt válassz, amelyik másik fiókba jelentkezik be: az ugyanazon a fiókon lévőnek ugyanaz a korlátja.",
   profileFallsBackWithoutAsking:
-    "Azonnal azzal a profillal folytatja, rád sem vár, és ezt a beszélgetésben jelzi is. Minden elküldött üzenetedre egyszer teszi meg, így két, a korlátját elért profil nem adogatja egymásnak a beszélgetést. A bővítmények indította beszélgetések, például az átadott feladatok, megvárják a visszaállást, és csak felajánlják. A másik profil pénzbe kerülhet.",
+    "Azonnal azzal a profillal folytatja, rád sem vár, és ezt a beszélgetésben jelzi is. Minden elküldött üzenetedre egyszer teszi meg, így két olyan profil, amelyik nem tudja folytatni, nem adogatja egymásnak a beszélgetést. A bővítmények indította beszélgetések, például az átadott feladatok, ezen a profilon maradnak, és csak felajánlják a másikat. A másik profil pénzbe kerülhet.",
   onlyProfile: "Ez az egyetlen profilod, és minden beszélgetésnek kell egy, ezért megmarad, amíg nem hozol létre másikat.",
   unsavedProfileEdits: "Még nem mentett módosítások. Megmaradnak, amíg a Profilok nyitva van; a Mentés őrzi meg őket.",
   splitter: "Húzd az átméretezéshez, dupla kattintással visszaáll.",
@@ -324,7 +324,7 @@ export const hints: Messages["hints"] = {
   usageLimit:
     "Az ágens elérte a használati korlátját. Ahelyett, hogy a sorba állított üzeneteidet ugyanebbe a falba küldené, a host megtartja őket, és egy perccel a korlát lejárta után megkéri az ágenst, hogy folytassa, ahol abbahagyta; a sorba állított üzeneteid ezt követik. Ezt legfeljebb kétszer egymás után teszi meg magától; ezután, vagy ha az üzenet nem nevez meg lejárati időt, rád vár.\n\nA várakozás túléli a host újraindítását.",
   continueOnFallback:
-    "Átviszi a beszélgetést erre a profilra, és megkéri az ágenst, hogy most folytassa, ahol abbahagyta. A sorba állított üzenetek ezt követik. A beszélgetés profilja ezt a profilt nevezi meg a használati korlát esetére, a Profilok Alapértékek lapján.",
+    "Átviszi a beszélgetést erre a profilra, és megkéri az ágenst, hogy most folytassa, ahol abbahagyta. A sorba állított üzenetek ezt követik. A beszélgetés profilja ezt a profilt nevezi meg arra az esetre, ha nem tudja folytatni, a Profilok Alapértékek lapján.",
   continueAfterUsageLimit:
     "Megkéri az ágenst, hogy most folytassa, ahol abbahagyta, például miután olyan profilra váltottál, amely egy másik fiókba jelentkezik be. A sorba állított üzenetek ezt követik.",
   tryAgain: "Megkéri az ágenst, hogy folytassa, ahol abbahagyta. Az az üzenet, amellyel a sikertelen kör kezdődött, még megvan neki.",

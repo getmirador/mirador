@@ -309,9 +309,9 @@ export const hints: Messages["hints"] = {
   profileFreeModel:
     "Ignoriert die vom Agenten geschätzten Kosten für dieses Profil, z. B. wenn Claude Code mit einem kostenlosen lokalen Server spricht: Die Statuszeile blendet die Schätzung aus und die Raumnutzung zählt sie als $0.00.",
   profileFallback:
-    "Wenn das Nutzungslimit dieses Profils eine Unterhaltung stoppt, bietet der Hinweis über dem Nachrichtenfeld an, mit einem Klick mit dem hier gewählten Profil weiterzumachen. Ein Agent, der die bisherige Sitzung nicht sehen kann, bekommt die Unterhaltung als Text.\n\nWähle ein Profil, das sich bei einem anderen Konto anmeldet: Eines auf demselben Konto hat dasselbe Limit.",
+    "Wenn das Nutzungslimit dieses Profils eine Unterhaltung stoppt oder ein Fehler seines Anbieters, der meist von selbst vergeht, etwa bei einem überlasteten Server, kannst du mit einem Klick mit dem hier gewählten Profil weitermachen. Nach einem solchen Fehler versucht Mirador es zuerst selbst noch einmal. Ein Agent, der die bisherige Sitzung nicht sehen kann, bekommt die Unterhaltung als Text.\n\nWähle ein Profil, das sich bei einem anderen Konto anmeldet: Eines auf demselben Konto hat dasselbe Limit.",
   profileFallsBackWithoutAsking:
-    "Macht sofort mit diesem Profil weiter, ohne auf dich zu warten, und sagt das in der Unterhaltung. Das geschieht einmal für jede Nachricht, die du sendest, damit zwei Profile an ihrem Limit eine Unterhaltung nicht hin- und herreichen. Unterhaltungen, die ein Plugin startet, etwa delegierte Aufgaben, warten auf das Zurücksetzen und bieten es nur an. Das andere Profil kann Geld kosten.",
+    "Macht sofort mit diesem Profil weiter, ohne auf dich zu warten, und sagt das in der Unterhaltung. Das geschieht einmal für jede Nachricht, die du sendest, damit zwei Profile, die beide nicht weiterkönnen, eine Unterhaltung nicht hin- und herreichen. Unterhaltungen, die ein Plugin startet, etwa delegierte Aufgaben, bleiben bei diesem Profil und bieten das andere nur an. Das andere Profil kann Geld kosten.",
   onlyProfile: "Das ist dein einziges Profil, und jede Unterhaltung braucht eines, also bleibt es, bis du ein weiteres erstellst.",
   unsavedProfileEdits: "Noch nicht gespeicherte Änderungen. Sie bleiben, solange Profile geöffnet ist; Speichern behält sie.",
   splitter: "Ziehen zum Ändern der Größe, Doppelklick zum Zurücksetzen.",
@@ -333,7 +333,7 @@ export const hints: Messages["hints"] = {
   usageLimit:
     "Der Agent hat an seinem Nutzungslimit gestoppt. Statt deine Nachrichten aus der Warteschlange gegen dieselbe Wand laufen zu lassen, behält der Host sie und bittet den Agenten eine Minute nach dem Zurücksetzen des Limits, dort weiterzumachen, wo er aufgehört hat; deine Nachrichten aus der Warteschlange folgen. Das tut er von selbst höchstens zweimal hintereinander; danach, oder wenn die Meldung keine Zeit für das Zurücksetzen nennt, wartet er auf dich.\n\nDas Warten übersteht einen Neustart des Hosts.",
   continueOnFallback:
-    "Wechselt mit der Unterhaltung zu diesem Profil und bittet den Agenten, jetzt dort weiterzumachen, wo er aufgehört hat. Nachrichten aus der Warteschlange folgen. Das Profil dieser Unterhaltung nennt es für sein Nutzungslimit, unter Startwerte in Profile.",
+    "Wechselt mit der Unterhaltung zu diesem Profil und bittet den Agenten, jetzt dort weiterzumachen, wo er aufgehört hat. Nachrichten aus der Warteschlange folgen. Das Profil dieser Unterhaltung nennt es für den Fall, dass es nicht weiterkann, unter Startwerte in Profile.",
   continueAfterUsageLimit:
     "Bitte den Agenten, jetzt dort weiterzumachen, wo er aufgehört hat, z. B. nach dem Wechsel zu einem Profil, das sich bei einem anderen Konto anmeldet. Nachrichten aus der Warteschlange folgen.",
   tryAgain: "Bitte den Agenten, dort weiterzumachen, wo er aufgehört hat. Er hat die Nachricht, mit der die fehlgeschlagene Runde begann, noch.",

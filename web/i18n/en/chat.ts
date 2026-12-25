@@ -130,6 +130,7 @@ export const chat = {
     sandboxSignInUnfinished: "The sandbox sign-in did not finish.",
     usageLimitReached: (profile: string, resetsAt: string | null) =>
       resetsAt ? `The profile “${profile}” reached its usage limit, which resets at ${resetsAt}.` : `The profile “${profile}” reached its usage limit.`,
+    stoppedAtProviderError: (profile: string) => `The profile “${profile}” stopped at an error of its provider.`,
     usageLimitWaitStopped: "Stopped waiting for the usage limit to reset",
     jobEnded: (job: string) => `${capitalized(job)} ended`,
     jobEndedSaying: (job: string, message: string) => `${capitalized(job)} ended: ${message}`,

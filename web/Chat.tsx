@@ -475,6 +475,9 @@ const CanvasShowsEdits = createContext(false);
 /** Whether the agent is at work in the conversation, so a failed turn cannot be tried again yet. */
 const ConversationBusy = createContext(false);
 
+/** The error whose failed turn can go on with another profile, and that profile. */
+const FallbackAfterError = createContext<{ errorSeq: number; profile: Profile } | null>(null);
+
 /** Read by someone other than the machine's owner: nothing in the timeline then acts on the conversation or opens files on the owner's machine. */
 const OnlyReadsTimeline = createContext(false);
 const SandboxSignInContext = createContext({ inSandbox: false, profileSandboxSignedIn: false });
@@ -1504,10 +1507,17 @@ function TimelineEntry({ block, conversationId, harness, canRewind, endsReply }:
 function FailedTurnLine({ message, conversationId, errorSeq }: { message: string; conversationId: string; errorSeq: number }) {
   const busy = useContext(ConversationBusy);
   const onlyReads = useContext(OnlyReadsTimeline);
+  const fallback = useContext(FallbackAfterError);
+  const goesOn = !busy && !onlyReads;
   return (
     <div className="error-line try-again-line">
       <span>{message}</span>
-      {!busy && !onlyReads && (
+      {goesOn && fallback?.errorSeq === errorSeq && (
+        <button type="button" data-hint={hints.continueOnFallback} onClick={() => connection.send({ type: "conversation.try-again", conversationId, errorSeq, onProfileId: fallback.profile.id })}>
+          {words.usageLimit.continueOn(fallback.profile.name)}
+        </button>
+      )}
+      {goesOn && (
         <button type="button" data-hint={hints.tryAgain} onClick={() => connection.send({ type: "conversation.try-again", conversationId, errorSeq })}>
           {words.entry.tryAgain}
         </button>
@@ -1875,6 +1885,11 @@ function usageLimitStatus({ resetsAt, continuesAt }: UsageLimitWait) {
 }
 
 const fallbackOffered = ({ usageLimit }: Conversation, profiles: Profile[]) => profiles.find(({ id }) => id === usageLimit?.fallbackProfileId);
+
+function fallbackAfterErrorIn({ fallbackAfterError }: Conversation, profiles: Profile[]) {
+  const profile = profiles.find(({ id }) => id === fallbackAfterError?.profileId);
+  return fallbackAfterError && profile ? { errorSeq: fallbackAfterError.errorSeq, profile } : null;
+}
 
 const whoHears = (wait: JobWait) => (wait.resume ? words.jobs.agentGets : words.jobs.youAreTold);
 
@@ -3259,6 +3274,7 @@ export function ChatPanel({
     () => ({ inSandbox: sandbox.sandboxed, profileSandboxSignedIn: Boolean(profiles.find(({ id }) => id === conversation.profileId)?.sandboxSignedIn) }),
     [sandbox.sandboxed, profiles, conversation.profileId],
   );
+  const fallbackAfterError = useMemo(() => fallbackAfterErrorIn(conversation, profiles), [conversation.fallbackAfterError?.errorSeq, conversation.fallbackAfterError?.profileId, profiles]);
   const sandboxOfChat = sandbox.sandboxed ? { owner: workspaceSandbox(conversation.workspaceId), setting: sandbox.setting, questions: sandbox.networkQuestions } : null;
   const { endsOfTurns, reached } = useTurnsOf(timeline, sandboxOfChat, conversation.id);
   const timelineNow = useRef(timeline);
@@ -3357,6 +3373,7 @@ export function ChatPanel({
                       <SubagentToShow.Provider value={subagentToShow}>
                         <ForkThroughTurn.Provider value={!side && canFork(conversation, open) ? onFork : null}>
                           <SandboxSignInContext.Provider value={sandboxSignIn}>
+                          <FallbackAfterError.Provider value={fallbackAfterError}>
                           <TurnsReachedOfTimeline.Provider value={reached}>
                           <div className="timeline" ref={ref} onScroll={onTimelineScroll}>
                             {!open.loaded && <div className="notice-line">{words.timeline.loading}</div>}
@@ -3400,6 +3417,7 @@ export function ChatPanel({
                             {side && <SendToMainChat parent={side.parent} timeline={timeline} busy={busy} />}
                           </div>
                           </TurnsReachedOfTimeline.Provider>
+                          </FallbackAfterError.Provider>
                           </SandboxSignInContext.Provider>
                         </ForkThroughTurn.Provider>
                       </SubagentToShow.Provider>

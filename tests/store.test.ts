@@ -415,9 +415,9 @@ describe("Store", () => {
     expect(store.turnEndTimes("c1")).toEqual([ended.at, failed.at]);
     expect(store.turnEndTimes("c1", second.seq)).toEqual([failed.at]);
     expect(store.sentImageIds("c1")).toEqual(["a", "b"]);
-    expect(store.latestTurnEvent("c1")).toEqual({ type: "error", message: "boom", endsTurn: true });
+    expect(store.latestTurnEvent("c1")?.event).toEqual({ type: "error", message: "boom", endsTurn: true });
     store.appendEvent("c1", { type: "usage-limit-wait-stopped" });
-    expect(store.latestTurnEvent("c1")).toEqual({ type: "usage-limit-wait-stopped" });
+    expect(store.latestTurnEvent("c1")?.event).toEqual({ type: "usage-limit-wait-stopped" });
     expect(store.toolCallEventsFrom("c1", 0).map(({ event }) => event.type === "acp" && event.update.sessionUpdate === "tool_call" && event.update.toolCallId)).toEqual(["t1", false, "t2"]);
     expect(store.toolCallEventsFrom("c1", second.seq).map(({ seq }) => seq)).toEqual([second.seq + 1]);
   });

@@ -289,9 +289,9 @@ export const hints = {
   profileFreeModel:
     "Ignore the dollar cost the agent estimates for this profile, e.g. when Claude Code talks to a free local server: the statusline hides the estimate and room usage counts it as $0.00.",
   profileFallback:
-    "When this profile's usage limit stops a conversation, the notice above the message box offers to go on with the profile you pick here, in one click. An agent that can't see the session so far gets the conversation as text.\n\nPick a profile that signs in to another account: one on the same account has the same limit.",
+    "When this profile's usage limit stops a conversation, or an error of its provider that usually passes by itself, as when its server is overloaded, you can go on with the profile you pick here, in one click. After such an error Mirador first tries once more on its own. An agent that can't see the session so far gets the conversation as text.\n\nPick a profile that signs in to another account: one on the same account has the same limit.",
   profileFallsBackWithoutAsking:
-    "Goes on with that profile at once, without waiting for you, and says so in the conversation. It does so once for each message you send, so two profiles at their limits don't hand a conversation back and forth. Conversations a plugin starts, such as delegated tasks, wait for the reset and only offer it. The other profile may cost money.",
+    "Goes on with that profile at once, without waiting for you, and says so in the conversation. It does so once for each message you send, so two profiles that both can't go on don't hand a conversation back and forth. Conversations a plugin starts, such as delegated tasks, stay on this profile and only offer the other. The other profile may cost money.",
   onlyProfile: "This is your only profile, and every conversation needs one, so it stays until you create another.",
   unsavedProfileEdits: "Changes that are not saved yet. They stay while Profiles is open; Save keeps them.",
   splitter: "Drag to resize, double-click to reset.",
@@ -310,7 +310,7 @@ export const hints = {
   usageLimit:
     "The agent stopped at its usage limit. Instead of sending your queued messages into the same wall, the host keeps them, and asks the agent to continue where it left off a minute after the limit resets; your queued messages follow. It does that at most twice in a row by itself; after that, or when the message names no reset time, it waits for you.\n\nThe wait survives a host restart.",
   continueOnFallback:
-    "Move the conversation to this profile and ask the agent to continue where it left off, now. Queued messages follow. It is the one this conversation's profile names for its usage limit, under Defaults in Profiles.",
+    "Move the conversation to this profile and ask the agent to continue where it left off, now. Queued messages follow. It is the one this conversation's profile names for when it can't go on, under Defaults in Profiles.",
   continueAfterUsageLimit: "Ask the agent to continue where it left off now, e.g. after switching to a profile that signs in to another account. Queued messages follow.",
   tryAgain: "Ask the agent to continue where it left off. It still has the message the failed turn began with.",
   stopWaitingForUsageLimit: "Stop waiting for the reset: the agent does not continue by itself, and messages you queued go out now.",

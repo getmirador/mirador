@@ -155,6 +155,9 @@ test("the notice of a move that hands over says so", () => {
     "Now using the profile “Other”, in a fresh session that gets the conversation so far as text.",
   );
   expect(englishNoticeText({ kind: "profile-changed", profileName: "Other" })).toBe("Now using the profile “Other”");
+  expect(englishNoticeText({ kind: "profile-changed", profileName: "Other", afterProviderError: { profileName: "Work" } })).toBe(
+    "The profile “Work” stopped at an error of its provider. Now using the profile “Other”",
+  );
 });
 
 test("side chats and conversations that work for a room stay on their agent", () => {

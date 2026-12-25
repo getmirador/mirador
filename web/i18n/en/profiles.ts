@@ -36,9 +36,9 @@ export const profiles = {
   keepCacheWarm: "Keep the prompt cache warm",
   freeModelLabel: "Profile runs a free or local model",
   freeModel: "Free or local model",
-  fallbackProfileLabel: "Profile to continue on at the usage limit",
-  fallbackProfile: "At its usage limit, continue on",
-  noFallbackProfile: "Wait for the reset",
+  fallbackProfileLabel: "Profile to continue on when this one can't",
+  fallbackProfile: "When it can't go on, continue on",
+  noFallbackProfile: "No other profile",
   fallsBackWithoutAskingLabel: "Continue there without asking",
   fallsBackWithoutAsking: "Without asking",
   environmentFormat: {

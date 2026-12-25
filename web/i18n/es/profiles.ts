@@ -40,9 +40,9 @@ export const profiles: Messages["profiles"] = {
   keepCacheWarm: "Mantener caliente la caché del prompt",
   freeModelLabel: "El perfil usa un modelo gratuito o local",
   freeModel: "Modelo gratuito o local",
-  fallbackProfileLabel: "Perfil con el que continuar al llegar al límite de uso",
-  fallbackProfile: "Al llegar a su límite de uso, continuar con",
-  noFallbackProfile: "Esperar al restablecimiento",
+  fallbackProfileLabel: "Perfil con el que continuar cuando este no puede",
+  fallbackProfile: "Cuando no puede seguir, continuar con",
+  noFallbackProfile: "Ningún otro perfil",
   fallsBackWithoutAskingLabel: "Continuar allí sin preguntar",
   fallsBackWithoutAsking: "Sin preguntar",
   environmentFormat: {
