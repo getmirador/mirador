@@ -2254,7 +2254,7 @@ test.describe.serial("Media generation workflows", () => {
 
     const canvasMedia = page.locator(".canvas-panel:visible .media-canvas-view");
     await expect(canvasMedia).toHaveAttribute("data-media-state", "ready", { timeout: 20_000 });
-    await expect(canvasMedia.locator(".media-canvas-prompt")).toHaveText("Hello from Mirador");
+    await expect(canvasMedia.locator(".media-canvas-copy p")).toHaveText(["Hello from Mirador"]);
 
     const voiceListRequests = () => radianceRequests.filter((r) => r.path.startsWith("/v1/audio/voices")).length;
     const voiceListsBefore = voiceListRequests();
@@ -2319,7 +2319,13 @@ test.describe.serial("Media generation workflows", () => {
       stream_format: "audio",
     });
     await expect(studio.locator(".media-studio-stage-card")).toHaveAttribute("data-media-state", "ready", { timeout: 20_000 });
-    await expect(studio.locator(".media-studio-stage-card .media-canvas-prompt")).toHaveText("Cloned line");
+    await expect(studio.locator(".media-studio-stage-card .media-canvas-details > p")).toHaveText(["warm storytelling tone", "Cloned line"]);
+
+    await refCard.getByRole("button", { name: "Pick from gallery" }).click();
+    const spokenClips = refCard.locator(".media-studio-picker-tile", { hasText: /Hello from Mirador|Cloned line/ });
+    await expect(spokenClips).toHaveText(["Cloned line", "Hello from Mirador"]);
+    await spokenClips.last().click();
+    await expect(refCard.locator(".media-studio-drop-text")).toHaveText("Hello from Mirador");
 
     // Steps is hidden for discovered speech models.
     await studio.getByRole("button", { name: /Parameters/ }).click();
@@ -2504,6 +2510,13 @@ test.describe.serial("Media generation workflows", () => {
     const canvasMedia = canvas.locator(".media-canvas-view");
     await expect(canvasMedia).toHaveAttribute("data-media-kind", "shape");
     await expect(canvasMedia).toHaveAttribute("data-media-state", "ready", { timeout: 20_000 });
+    await expect(canvasMedia.locator(".media-canvas-prompt")).toHaveText("Uploaded image");
+    const hungarianContext = await page.context().browser()!.newContext({ locale: "hu-HU" });
+    const hungarianPage = await hungarianContext.newPage();
+    await hungarianPage.goto(host.authUrl);
+    await hungarianPage.goto(conversationUrl);
+    await expect(hungarianPage.locator(".canvas-panel:visible .media-canvas-prompt")).toHaveText("Feltöltött kép");
+    await hungarianContext.close();
 
     // The viewer fills the stage at any split, and gives its WebGL context back while its conversation is hidden.
     const viewer = canvasMedia.locator(".media-3d-viewer");

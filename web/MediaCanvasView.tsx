@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { mediaFilenameSlug, type MediaGeneration, type MediaGenerationMode } from "../shared/media-gen.ts";
+import { mediaFilenameSlug, UPLOADED_IMAGE_LABEL, type MediaGeneration, type MediaGenerationMode } from "../shared/media-gen.ts";
 import type { MediaCanvasItem } from "../shared/model.ts";
 import { randomId } from "../shared/random-id.ts";
 import { besideThePage, connection } from "./connection.ts";
@@ -79,10 +79,22 @@ export const mediaDisplayLabel = (gen: MediaGeneration): string => {
     return t.media.studio.emptyAudioLabel;
   }
   if (gen.kind === "shape") {
+    if (gen.sourceLabel === UPLOADED_IMAGE_LABEL) return t.media.studio.uploadedImage;
     return gen.sourceLabel?.trim() || t.media.studio.emptyShapeLabel;
   }
   return gen.model;
 };
+
+/** What it was asked to be. A sound's words stand whole under how it should sound, rather than start twice. */
+export function MediaCopy({ gen }: { gen: MediaGeneration }) {
+  const heading = gen.lyrics ? gen.prompt.trim() : mediaDisplayLabel(gen);
+  return (
+    <>
+      {heading && <p className="media-canvas-prompt">{heading}</p>}
+      {gen.lyrics && <p className="media-canvas-lyrics">{gen.lyrics}</p>}
+    </>
+  );
+}
 
 export const mediaDownloadName = (gen: MediaGeneration): string => {
   const fallback =
@@ -432,8 +444,7 @@ export function MediaCanvasView({
 
       <div className="media-canvas-details" ref={detailsRef}>
         <div className="media-canvas-copy">
-          <p className="media-canvas-prompt">{displayLabel}</p>
-          {gen.lyrics && <p className="media-canvas-lyrics">{gen.lyrics}</p>}
+          <MediaCopy gen={gen} />
         </div>
 
         <div className="media-canvas-chips">

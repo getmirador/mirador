@@ -264,6 +264,7 @@ export const media = {
     emptySpeechLabel: "Generated speech",
     emptyAudioLabel: "Generated sound",
     emptyShapeLabel: "3D shape",
+    uploadedImage: "Uploaded image",
     shapeFormat: "Format",
     octreeResolution: "Resolution",
     volumeDecoding: "Decoding",

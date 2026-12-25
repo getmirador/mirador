@@ -20504,6 +20504,11 @@ button.shared-badge.has-waiting {
   color: var(--muted);
 }
 
+.media-canvas-lyrics:first-child {
+  font-size: 13px;
+  color: var(--text);
+}
+
 .media-canvas-audio {
   width: 100%;
   max-width: 560px;

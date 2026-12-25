@@ -36,6 +36,9 @@ export const defaultMediaGenSettings: MediaGenSettings = {
   defaultShapeModel: "",
 };
 
+/** The host's name for a picture that came without one, which pages show in their own language. */
+export const UPLOADED_IMAGE_LABEL = "Uploaded image";
+
 const isHttpUrl = (value: string) => URL.canParse(value) && /^https?:$/.test(new URL(value).protocol);
 
 const mediaProviderKinds: readonly MediaProviderKind[] = ["openai", "gemini"];
@@ -520,6 +523,7 @@ export interface MediaGeneration {
   volumeDecoding?: MediaVolumeDecoding;
   removeBackground?: boolean;
   sourceMediaId: string | null;
+  /** What it was made from: that one's prompt, a file's path, or `UPLOADED_IMAGE_LABEL`. */
   sourceLabel: string | null;
   remoteJobId: string | null;
   remoteEndpointSource: "shared" | "video";

@@ -15,7 +15,7 @@ import {
 import { MAX_MEDIA_LIBRARY_IMAGE_REF_BYTES } from "../host/media-gen-client.ts";
 import { MAX_UPLOADED_IMAGE_REF_BYTES, MAX_UPLOADED_VIDEO_REF_BYTES } from "../host/media-gen.ts";
 import { PROBLEM_HEADER, problemInHeader } from "../shared/host-problems.ts";
-import { defaultMediaGenSettings } from "../shared/media-gen.ts";
+import { defaultMediaGenSettings, UPLOADED_IMAGE_LABEL } from "../shared/media-gen.ts";
 import { Store } from "../host/store.ts";
 import type { SystemNotifications } from "../host/system-notifications.ts";
 import type { Conversation, Workspace } from "../shared/model.ts";
@@ -2986,6 +2986,13 @@ describe("MediaGenService generation & lifecycle", () => {
     expect(seenSendBodies[0]?.octree_resolution).toBe(256);
     expect(seenSendBodies[0]?.image).toBe(`data:image/png;base64,${b64(CUTOUT_PNG_BYTES)}`);
     expect(seenSendBodies[0]?.image).not.toBe(`data:image/png;base64,${b64(PNG_BYTES)}`);
+
+    const upload = await service.storeUploadedReference(PNG_BYTES, "image");
+    const cutout = await service.awaitGeneration((await service.startGeneration({ kind: "image", mode: "mask", referenceUploadId: upload.refId })).id, 10_000);
+    const shapeOfCutout = await service.startGeneration({ kind: "shape", mode: "shape", referenceMediaId: cutout.generation.id });
+    expect(shapeOfCutout.sourceLabel, "the picture it began with, not the cutout's ID").toBe(UPLOADED_IMAGE_LABEL);
+    await service.awaitGeneration(shapeOfCutout.id, 10_000);
+
     const cutoutProgressTexts = broadcasts.flatMap((m) =>
       m.type === "media.update" && m.generation.id === started.id ? [m.generation.progressText] : [],
     );

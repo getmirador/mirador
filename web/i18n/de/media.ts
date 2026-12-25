@@ -266,6 +266,7 @@ export const media: Messages["media"] = {
     emptySpeechLabel: "Erzeugte Sprache",
     emptyAudioLabel: "Erzeugter Ton",
     emptyShapeLabel: "3D-Form",
+    uploadedImage: "Hochgeladenes Bild",
     shapeFormat: "Format",
     octreeResolution: "Auflösung",
     volumeDecoding: "Dekodierung",

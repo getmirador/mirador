@@ -42,6 +42,7 @@ import {
   type MediaShapeFormat,
   type MediaSplitGranularity,
   type MediaVolumeDecoding,
+  UPLOADED_IMAGE_LABEL,
 } from "../shared/media-gen.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 import type { Conversation, Workspace } from "../shared/model.ts";
@@ -700,18 +701,18 @@ export class MediaGenService {
       }
       if (input.referenceUploadId) {
         referenceImages.push(await this.loadUploadedReference(input.referenceUploadId, "image"));
-        sourceLabel ??= "Uploaded image";
+        sourceLabel ??= UPLOADED_IMAGE_LABEL;
       }
       if (input.referenceDataUrl) {
         referenceImages.push(decodeImageDataUrl(input.referenceDataUrl, "Reference image"));
-        sourceLabel ??= "Uploaded image";
+        sourceLabel ??= UPLOADED_IMAGE_LABEL;
       }
       if (input.referenceImageIds && input.referenceImageIds.length > 0) {
         if (!conversation) throw new Error("A conversation is required when using conversation reference images.");
         for (const imageId of input.referenceImageIds) {
           referenceImages.push(await this.loadConversationImage(conversation.id, imageId));
         }
-        sourceLabel ??= input.referenceImageIds[0]!;
+        sourceLabel ??= UPLOADED_IMAGE_LABEL;
       }
       if (context.workspaceImagePaths && context.workspaceImagePaths.length > 0) {
         if (!workspace) throw new Error("A workspace is required when referencing workspace image files.");
@@ -1062,14 +1063,14 @@ export class MediaGenService {
           sourceLabel ??= loaded.label;
         } else if ("uploadId" in ref) {
           referenceImages.push(await this.loadUploadedReference(ref.uploadId, "image"));
-          sourceLabel ??= "Uploaded image";
+          sourceLabel ??= UPLOADED_IMAGE_LABEL;
         } else if ("imageId" in ref) {
           if (!conversation) throw new Error("A conversation is required when using conversation reference images.");
           referenceImages.push(await this.loadConversationImage(conversation.id, ref.imageId));
-          sourceLabel ??= ref.imageId;
+          sourceLabel ??= UPLOADED_IMAGE_LABEL;
         } else if ("dataUrl" in ref) {
           referenceImages.push(decodeImageDataUrl(ref.dataUrl, "Reference image"));
-          sourceLabel ??= "Uploaded image";
+          sourceLabel ??= UPLOADED_IMAGE_LABEL;
         } else {
           if (!workspace) throw new Error("A workspace is required when referencing workspace image files.");
           referenceImages.push(await this.loadWorkspaceImage(workspace, conversation, ref.workspacePath));
@@ -1084,11 +1085,11 @@ export class MediaGenService {
       }
       if (input.referenceUploadId) {
         referenceImages.push(await this.loadUploadedReference(input.referenceUploadId, "image"));
-        sourceLabel ??= "Uploaded image";
+        sourceLabel ??= UPLOADED_IMAGE_LABEL;
       }
       if (input.referenceDataUrl) {
         referenceImages.push(decodeImageDataUrl(input.referenceDataUrl, "Reference image"));
-        sourceLabel ??= "Uploaded image";
+        sourceLabel ??= UPLOADED_IMAGE_LABEL;
       }
       if (input.referenceMediaIds && input.referenceMediaIds.length > 0) {
         for (const mediaId of input.referenceMediaIds) {
@@ -1103,13 +1104,13 @@ export class MediaGenService {
         for (const imageId of input.referenceImageIds) {
           referenceImages.push(await this.loadConversationImage(conversation.id, imageId));
         }
-        sourceLabel ??= input.referenceImageIds[0]!;
+        sourceLabel ??= UPLOADED_IMAGE_LABEL;
       }
       if (input.referenceUploadIds && input.referenceUploadIds.length > 0) {
         for (const uploadId of input.referenceUploadIds) {
           referenceImages.push(await this.loadUploadedReference(uploadId, "image"));
         }
-        sourceLabel ??= "Uploaded image";
+        sourceLabel ??= UPLOADED_IMAGE_LABEL;
       }
       if (context.workspaceImagePaths && context.workspaceImagePaths.length > 0) {
         if (!workspace) throw new Error("A workspace is required when referencing workspace image files.");
@@ -2518,7 +2519,7 @@ export class MediaGenService {
     if (!detected) throw new Error(`Reference media is not a valid ${expectedKind} file.`);
     return {
       asset: { bytes, mimeType: detected.mimeType, ext: detected.ext },
-      label: gen.prompt.slice(0, 60) || gen.id,
+      label: gen.prompt.slice(0, 60) || gen.sourceLabel || "",
     };
   }
 

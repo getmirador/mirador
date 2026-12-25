@@ -43,7 +43,7 @@ import { randomId } from "../shared/random-id.ts";
 import { besideThePage, connection } from "./connection.ts";
 import { hostErrorText, refusalText } from "./host-error.ts";
 import { t } from "./i18n/index.ts";
-import { extractVideoFrame, isVideoUpscalable, mediaDisplayLabel, mediaDownloadName, mediaExtension } from "./MediaCanvasView.tsx";
+import { extractVideoFrame, isVideoUpscalable, MediaCopy, mediaDisplayLabel, mediaDownloadName, mediaExtension } from "./MediaCanvasView.tsx";
 import { Media3DViewer } from "./Media3DViewer.tsx";
 import { problemText } from "./problem-text.ts";
 import { isMac } from "./shortcuts.ts";
@@ -409,7 +409,7 @@ function MultiRefList({
                     type="button"
                     disabled={alreadySelected}
                     className={`media-studio-picker-tile${kind !== "image" ? " text-tile" : ""}${alreadySelected ? " selected" : ""}`}
-                    title={entry.prompt}
+                    title={mediaDisplayLabel(entry)}
                     onClick={() => {
                       if (alreadySelected) return;
                       onError(null);
@@ -418,9 +418,9 @@ function MultiRefList({
                     }}
                   >
                     {kind === "image" ? (
-                      <img src={mediaUrlOf(entry.id)} alt={entry.prompt} loading="lazy" />
+                      <img src={mediaUrlOf(entry.id)} alt={mediaDisplayLabel(entry)} loading="lazy" />
                     ) : (
-                      <span>{entry.prompt || entry.model}</span>
+                      <span>{mediaDisplayLabel(entry)}</span>
                     )}
                   </button>
                 );
@@ -560,16 +560,16 @@ function AudioDropzone({
                   key={entry.id}
                   type="button"
                   className={`media-studio-picker-tile text-tile${value.mediaId === entry.id ? " selected" : ""}`}
-                  title={entry.prompt}
+                  title={mediaDisplayLabel(entry)}
                   onClick={() => {
                     uploadSeqRef.current += 1;
                     setBusy(false);
                     onError(null);
-                    onChange({ mediaId: entry.id, uploadId: null, previewUrl: null, label: entry.prompt || entry.model });
+                    onChange({ mediaId: entry.id, uploadId: null, previewUrl: null, label: mediaDisplayLabel(entry) });
                     setPickerOpen(false);
                   }}
                 >
-                  <span>{entry.prompt || entry.model}</span>
+                  <span>{mediaDisplayLabel(entry)}</span>
                 </button>
               ))}
             </div>
@@ -895,7 +895,7 @@ function ImageDropzone({
                   key={img.id}
                   type="button"
                   className={`media-studio-picker-tile${value.mediaId === img.id ? " selected" : ""}`}
-                  title={img.prompt}
+                  title={mediaDisplayLabel(img)}
                   onClick={() => {
                     uploadSeqRef.current += 1;
                     setBusy(false);
@@ -904,7 +904,7 @@ function ImageDropzone({
                     setPickerOpen(false);
                   }}
                 >
-                  <img src={mediaUrlOf(img.id)} alt={img.prompt} loading="lazy" />
+                  <img src={mediaUrlOf(img.id)} alt={mediaDisplayLabel(img)} loading="lazy" />
                 </button>
               ))}
             </div>
@@ -1183,8 +1183,7 @@ function StageViewer({
       </div>
 
       <div className="media-canvas-details">
-        <p className="media-canvas-prompt">{displayLabel}</p>
-        {generation.lyrics && <p className="media-canvas-lyrics">{generation.lyrics}</p>}
+        <MediaCopy gen={generation} />
         <div className="media-canvas-chips">
           {chips.map((chip) => (
             <span key={chip} className="media-canvas-chip">
@@ -3581,7 +3580,7 @@ export function MediaStudio({
               setAdditionalRefs((prev) =>
                 prev.some((item) => item.mediaId === entry.id)
                   ? prev
-                  : [...prev, { id: randomId(), mediaId: entry.id, uploadId: null, previewUrl: null, label: entry.prompt || entry.model }],
+                  : [...prev, { id: randomId(), mediaId: entry.id, uploadId: null, previewUrl: null, label: mediaDisplayLabel(entry) }],
               )
             }
             onRemove={(id) => removeMultiRef(id, setAdditionalRefs)}
@@ -3630,7 +3629,7 @@ export function MediaStudio({
                   setRef2vaImages((prev) =>
                     prev.some((item) => item.mediaId === entry.id)
                       ? prev
-                      : [...prev, { id: randomId(), mediaId: entry.id, uploadId: null, previewUrl: null, label: entry.prompt || entry.model }],
+                      : [...prev, { id: randomId(), mediaId: entry.id, uploadId: null, previewUrl: null, label: mediaDisplayLabel(entry) }],
                   )
                 }
                 onRemove={(id) => removeMultiRef(id, setRef2vaImages)}
@@ -3651,7 +3650,7 @@ export function MediaStudio({
                   setRef2vaVideos((prev) =>
                     prev.some((item) => item.mediaId === entry.id)
                       ? prev
-                      : [...prev, { id: randomId(), mediaId: entry.id, uploadId: null, previewUrl: null, label: entry.prompt || entry.model }],
+                      : [...prev, { id: randomId(), mediaId: entry.id, uploadId: null, previewUrl: null, label: mediaDisplayLabel(entry) }],
                   )
                 }
                 onRemove={(id) => removeMultiRef(id, setRef2vaVideos)}
@@ -3672,7 +3671,7 @@ export function MediaStudio({
                   setRef2vaAudios((prev) =>
                     prev.some((item) => item.mediaId === entry.id)
                       ? prev
-                      : [...prev, { id: randomId(), mediaId: entry.id, uploadId: null, previewUrl: null, label: entry.prompt || entry.model }],
+                      : [...prev, { id: randomId(), mediaId: entry.id, uploadId: null, previewUrl: null, label: mediaDisplayLabel(entry) }],
                   )
                 }
                 onRemove={(id) => removeMultiRef(id, setRef2vaAudios)}
