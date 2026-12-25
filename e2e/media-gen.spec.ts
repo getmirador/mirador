@@ -2679,4 +2679,41 @@ test.describe.serial("Media generation workflows", () => {
       radianceHasShape = false;
     }
   });
+
+  test("a default model typed in by its ID shows as itself once discovery lists it, but not while it's being typed", async ({ page }) => {
+    const errors = watchErrors(page);
+    radianceHasUpscale = false;
+    try {
+      await signIn(page, host);
+      const settings = await openSettings(page, "Media");
+      const discover = async (model: string) => {
+        await settings.getByRole("button", { name: "Test & discover models" }).click();
+        await expect(settings.locator(".media-settings-models").getByText(model, { exact: true })).toBeVisible();
+      };
+      await discover("qwen-image-2.1");
+      const defaultOf = (label: string) => settings.locator(".media-settings-defaults-grid .media-settings-field").filter({ hasText: label });
+
+      const imageDefault = defaultOf("Default image model");
+      const savedDefault = await imageDefault.locator("select").inputValue();
+      await imageDefault.locator("select").selectOption("qwen-image-2.1");
+      await imageDefault.locator("select").selectOption("__custom__");
+      await expect(imageDefault.locator("input")).toHaveValue("");
+      await imageDefault.locator("input").pressSequentially("qwen-image-2.1-turbo");
+      await expect(imageDefault.locator("input")).toHaveValue("qwen-image-2.1-turbo");
+      await settings.getByRole("button", { name: "Reset", exact: true }).click();
+      await expect(imageDefault.locator("select")).toHaveValue(savedDefault);
+      await expect(imageDefault.locator("input")).toHaveCount(0);
+
+      const upscalerDefault = defaultOf("Default image upscaler");
+      await upscalerDefault.locator("select").selectOption("__custom__");
+      await upscalerDefault.locator("input").fill("kandinsky-imagesr");
+      radianceHasUpscale = true;
+      await discover("kandinsky-imagesr");
+      await expect(upscalerDefault.locator("select")).toHaveValue("kandinsky-imagesr");
+      await expect(upscalerDefault.locator("input")).toHaveCount(0);
+      errors.assertNone();
+    } finally {
+      radianceHasUpscale = false;
+    }
+  });
 });
