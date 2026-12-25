@@ -412,7 +412,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "Idézet, vagy kezdj egy sort > jellel és szóközzel",
   formatCodeBlock: "Kódblokk, vagy gépelj ```-t egy sor elején. Az Enter új sort ad hozzá, a végén a ↓ kilép belőle, a ⌘Enter (Ctrl+Enter) elküldi.",
   escStops:
-    "Mit tesz az Esc az üzenetmezőben, amíg az ágens dolgozik: azonnal leállítja a kört, két másodpercen belüli második nyomásra állítja le, vagy nem tesz semmit. A Leállítás gomb mindig azonnal leállít.",
+    "Mit tesz az Esc az üzenetmezőben, amíg az ágens dolgozik: azonnal leállítja a kört, két másodpercen belüli második nyomásra állítja le, vagy nem tesz semmit. A Leállítás gomb azonnal leállít. Ha az ágens munka közben nem fogadja az üzeneteidet, mint az opencode vagy az Antigravity, akkor amíg parancsot futtat, előbb mindkettő rákérdez, mert a leállítás a parancsot is leállítja.",
   enterWhileBusy: "Mit tesz az Enter egy üzenettel, amíg az ágens dolgozik; az ⌥Enter (Alt+Enter) a másikat teszi. Az opencode-dal az üzenetek mindig a kör végéig várnak.",
   openFile:
     "Megnyitja a fájlt abban a programban, amelyet a host rendszere használ hozzá, azon a gépen, amelyen a Mirador fut. Egy szkript szövegként nyílik meg, abban a programban, amelyet a Beállítások › Fájlok és linkek részben választasz. Egy programfájl nem nyílik meg. Másik számítógépen vagy telefonon a fájl ehelyett ott, a vásznon jelenik meg, és letölthető.",

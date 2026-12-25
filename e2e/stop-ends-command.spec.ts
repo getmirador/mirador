@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addWorkspace, createProfile, sendMessage, signIn, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, openSettings, sendMessage, signIn, waitForTurnToEnd } from "./helpers.ts";
 import { bunProgramPath, TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true, environment: () => ({ AGY_PATH: bunProgramPath(host.fakeProgramsDir, "agy") }) });
@@ -9,6 +9,7 @@ const commandDone = join(host.root, "command-done");
 const laterCommandDone = join(host.root, "later-command-done");
 const commandAfterHeldEscDone = join(host.root, "command-after-held-esc-done");
 const commandBeforeMoreWorkDone = join(host.root, "command-before-more-work-done");
+const commandWhileSwitchingDone = join(host.root, "command-while-switching-done");
 const commandTitle = `wait for ${commandDone}`;
 const containing = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 
@@ -98,6 +99,34 @@ test("Stop asks again and names the command it ends when the agent can't take me
     await expect(messageBox).toBeFocused();
     writeFileSync(commandAfterHeldEscDone, "");
     await waitForTurnToEnd(page);
+  });
+
+  await test.step("a conversation hidden while Stop asks doesn't ask any more when it shows again", async () => {
+    await sendMessage(page, `TOOL UNTIL ${commandWhileSwitchingDone}`);
+    await expect(stop).toHaveAttribute("data-hint", containing(`wait for ${commandWhileSwitchingDone}`));
+    await page.getByRole("button", { name: "+ New conversation" }).click();
+    await expect(stop).toHaveCount(0);
+    await page.keyboard.press("Alt+ArrowDown");
+    await expect(stop).toHaveText("Stop");
+    await stop.click();
+    await expect(stop).toHaveText("Stop and end its command?");
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect(stop).toHaveCount(0);
+    await page.keyboard.press("Alt+ArrowDown");
+    await expect(stop).toHaveText("Stop", { timeout: 1_000 });
+  });
+
+  await test.step("with Esc set to stop right away, the message box says it takes two while a command runs", async () => {
+    await expect(messageBox).toHaveAttribute("placeholder", /Esc twice stops it$/);
+    const settings = await openSettings(page, "Conversations");
+    await settings.getByLabel("Esc stops the turn").selectOption({ label: "Right away" });
+    await settings.getByRole("button", { name: "Close" }).click();
+    await expect(messageBox).toHaveAttribute("placeholder", /Esc twice stops it$/);
+    writeFileSync(commandWhileSwitchingDone, "");
+    await waitForTurnToEnd(page);
+    const settingsAgain = await openSettings(page, "Conversations");
+    await settingsAgain.getByLabel("Esc stops the turn").selectOption({ label: "On a second press" });
+    await settingsAgain.getByRole("button", { name: "Close" }).click();
   });
 
   await test.step("without a command running, Stop stops at once", async () => {

@@ -419,7 +419,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "Cita, o empieza una línea con > y un espacio",
   formatCodeBlock: "Bloque de código, o escribe ``` al principio de una línea. Enter agrega una línea, ↓ al final sale del bloque, ⌘Enter (Ctrl+Enter) envía.",
   escStops:
-    "Qué hace Esc en el cuadro de mensaje mientras el agente trabaja: detiene el turno de inmediato, lo detiene al pulsarlo por segunda vez en dos segundos, o no hace nada. El botón Detener siempre detiene al instante.",
+    "Qué hace Esc en el cuadro de mensaje mientras el agente trabaja: detiene el turno de inmediato, lo detiene al pulsarlo por segunda vez en dos segundos, o no hace nada. El botón Detener detiene al instante. Con un agente que no recibe tus mensajes mientras trabaja, como opencode o Antigravity, los dos preguntan antes mientras ejecuta un comando, ya que detener también termina el comando.",
   enterWhileBusy:
     "Qué hace Enter con un mensaje mientras el agente trabaja; ⌥Enter (Alt+Enter) hace lo otro. Con opencode, los mensajes siempre esperan a que termine el turno.",
   openFile:

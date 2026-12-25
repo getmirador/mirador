@@ -2296,8 +2296,8 @@ const busyPlaceholders: Record<EnterWhileBusy, string> = {
   "after-turn": words.composer.busyAfterTurn,
 };
 
-function busyPlaceholder(canSteer: boolean, enterWhileBusy: EnterWhileBusy, escStops: EscStops) {
-  const escDoes = escStops === "never" ? null : words.composer.escStopsIt[escStops];
+function busyPlaceholder(canSteer: boolean, enterWhileBusy: EnterWhileBusy, escStops: EscStops, asksBeforeStopping: boolean) {
+  const escDoes = escStops === "never" ? null : words.composer.escStopsIt[asksBeforeStopping ? "twice" : escStops];
   if (!canSteer) return words.composer.busyNoSteer(escDoes);
   const other = enterWhileBusy === "steer" ? "after-turn" : "steer";
   return words.composer.busy(busyPlaceholders[enterWhileBusy], keyLabels().option, busyPlaceholders[other], escDoes);
@@ -2901,7 +2901,7 @@ function Composer({
   const placeholder = busy
     ? stopStage === "force"
       ? words.composer.notResponding
-      : busyPlaceholder(canSteer, enterWhileBusy, escStops)
+      : busyPlaceholder(canSteer, enterWhileBusy, escStops, asksBeforeStopping)
     : words.composer.idle(harnessLabels[conversation.harness]);
   const typed = (value: string, caret: number) => {
     setText(value);

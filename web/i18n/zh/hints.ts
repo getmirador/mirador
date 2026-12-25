@@ -386,7 +386,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "引用，或在行首输入 > 和一个空格",
   formatCodeBlock: "代码块，或在行首输入 ```。按 Enter 添加一行，在末尾按 ↓ 跳出，⌘Enter（Ctrl+Enter）发送。",
   escStops:
-    "Agent 工作时，在消息框中按 Esc 的效果：立即停止轮次、在两秒内再按一次时停止，或什么都不做。“停止”按钮始终立即停止。",
+    "Agent 工作时，在消息框中按 Esc 的效果：立即停止轮次、在两秒内再按一次时停止，或什么都不做。“停止”按钮会立即停止。对于工作时不接收你消息的 Agent（例如 opencode 或 Antigravity），在它运行命令期间，两者都会先询问，因为停止也会结束该命令。",
   enterWhileBusy: "Agent 工作时，Enter 对消息的处理方式；⌥Enter（Alt+Enter）执行另一种。使用 opencode 时，消息始终等到轮次结束。",
   openFile:
     "用 host 的系统为该文件指定的程序打开它，在 Mirador 所运行的机器上。脚本作为文本打开，使用 设置 › 文件和链接 中选定的程序。程序文件不会被打开。在另一台电脑或手机上，文件会改为显示在那里的画布上，并可下载。",

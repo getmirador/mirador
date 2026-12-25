@@ -421,7 +421,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "Zitat, oder beginne eine Zeile mit > und einem Leerzeichen",
   formatCodeBlock: "Codeblock, oder tippe ``` am Anfang einer Zeile. Enter fügt eine Zeile hinzu, ↓ an seinem Ende verlässt ihn, ⌘Enter (Ctrl+Enter) sendet.",
   escStops:
-    "Was Esc im Nachrichtenfeld macht, während der Agent arbeitet: stoppt die Runde sofort, stoppt sie beim zweiten Drücken innerhalb von zwei Sekunden oder tut nichts. Die Schaltfläche Stoppen stoppt immer sofort.",
+    "Was Esc im Nachrichtenfeld macht, während der Agent arbeitet: stoppt die Runde sofort, stoppt sie beim zweiten Drücken innerhalb von zwei Sekunden oder tut nichts. Die Schaltfläche Stoppen stoppt sofort. Bei einem Agenten, der deine Nachrichten nicht annimmt, während er arbeitet, etwa opencode oder Antigravity, fragen beide zuerst nach, solange er einen Befehl ausführt, weil das Stoppen auch den Befehl beendet.",
   enterWhileBusy:
     "Was Enter mit einer Nachricht macht, während der Agent arbeitet; ⌥Enter (Alt+Enter) macht das andere. Mit opencode warten Nachrichten immer auf das Ende der Runde.",
   openFile:

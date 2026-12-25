@@ -392,7 +392,7 @@ export const hints = {
   formatQuote: "Quote, or start a line with > and a space",
   formatCodeBlock: "Code block, or type ``` at the start of a line. Enter adds a line, ↓ at its end steps out, ⌘Enter (Ctrl+Enter) sends.",
   escStops:
-    "What Esc in the message box does while the agent works: stops the turn right away, stops it when pressed a second time within two seconds, or does nothing. The Stop button always stops at once.",
+    "What Esc in the message box does while the agent works: stops the turn right away, stops it when pressed a second time within two seconds, or does nothing. The Stop button stops at once. With an agent that can't take your messages while it works, such as opencode or Antigravity, both ask first while it runs a command, as stopping ends the command too.",
   enterWhileBusy: "What Enter does with a message while the agent works; ⌥Enter (Alt+Enter) does the other. With opencode, messages always wait for the turn to end.",
   openFile:
     "Opens the file in the program the host's system uses for it, on the machine Mirador runs on. A script opens as text, in the program Settings › Files and links choose. A program does not open. On another computer or a phone, the file shows on the canvas there instead, and can be downloaded.",
