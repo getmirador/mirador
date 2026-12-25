@@ -1,4 +1,4 @@
-import { failedToResume, hasBegun, startsANewSession, updatesTheAgentRecords } from "./conversation-begun.ts";
+import { failedToResume, hasBegun, sessionHasRecord, sinceSessionStartedAfresh, startsANewSession, updatesTheAgentRecords } from "./conversation-begun.ts";
 import { worksForARoom, type Conversation, type ConversationEvent, type StoredEvent } from "./model.ts";
 
 /**
@@ -15,8 +15,21 @@ const agentTookInAMessage = ({ event }: StoredEvent) =>
 /** Whether the agent took in a message since the conversation last moved to a session of its own, or since it began. */
 export const tookInAMessageSinceItsMove = (events: StoredEvent[]) => events.slice(events.findLastIndex(({ event }) => startsANewSession(event)) + 1).some(agentTookInAMessage);
 
+/**
+ * The failure after which a session opened in place of the one the agent works in now would hold nothing of the
+ * conversation: it took in messages there but failed on each before it said a word, so Mirador can't resume that session.
+ */
+export const failureLeavingNoRecord = (events: StoredEvent[]) => (sessionHasRecord(events) ? undefined : sinceSessionStartedAfresh(events).findLast(agentTookInAMessage));
+
 /** Whether the conversation has anything for another agent to hear: a /clear with nothing since leaves it nothing. */
 export const hasBegunSinceCleared = (events: StoredEvent[]) => hasBegun(events.slice(events.findLastIndex(({ event }) => event.type === "context-cleared") + 1));
+
+/** What an agent whose session holds none of it hears of the conversation: what came before `beforeSeq` since the context was last cleared, null when nothing had begun. */
+export function conversationSoFar(events: StoredEvent[], beforeSeq = Infinity): StoredEvent[] | null {
+  const clearedAt = events.findLastIndex(({ event }) => event.type === "context-cleared");
+  const soFar = events.slice(clearedAt + 1).filter(({ seq }) => seq < beforeSeq);
+  return hasBegun(soFar) ? soFar : null;
+}
 
 /**
  * The events the agent a begun conversation moved to a session of its own still has to hear of, as text with its next
@@ -30,10 +43,8 @@ export function eventsToHandOver(events: StoredEvent[], sendingSeq = Infinity): 
   const move = events[movedAt]?.event;
   if (!handsOverOnTheMove(move)) return null;
   if (tookInAMessageSinceItsMove(events)) return null;
-  const clearedAt = events.findLastIndex(({ event }) => event.type === "context-cleared");
-  if (clearedAt > movedAt) return null;
-  const handedOver = events.slice(clearedAt + 1, movedAt).filter(({ seq }) => seq < sendingSeq);
-  return hasBegun(handedOver) ? handedOver : null;
+  if (events.slice(movedAt).some(({ event }) => event.type === "context-cleared")) return null;
+  return conversationSoFar(events.slice(0, movedAt), sendingSeq);
 }
 
 const handsOverOnTheMove = (event: ConversationEvent | undefined) =>

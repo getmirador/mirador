@@ -113,7 +113,7 @@ import { mentionSuggestions } from "./mentions.ts";
 import { AntigravityQuotaReader, readAntigravityQuotas, type ModelIdentity } from "./antigravity-quotas.ts";
 import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
 import { finishedReasonOf, turnEndReason, type NotificationReason, type TurnOutcome } from "../shared/system-notifications.ts";
-import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, tookInAMessageSinceItsMove } from "../shared/agent-moves.ts";
+import { conversationSoFar, eventsToHandOver, failureLeavingNoRecord, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, tookInAMessageSinceItsMove } from "../shared/agent-moves.ts";
 import { hasRestartBackgroundContext, isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, type RestartBackgroundContext, type SurvivingAsyncTask } from "../shared/restart-note.ts";
 import { failedToResume, hasBegun, sessionHasRecord, startsANewSession, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
@@ -551,6 +551,8 @@ interface Runtime {
   sideChatAccessToTell?: SideChatAccess;
   /** A room's agent on a new session after an earlier one, which lost all it was told in the room: its next prompt tells it again. */
   roomContextLost?: boolean;
+  /** The session is a fresh one in place of one that failed at this seq without a record, so its agent is owed the conversation before it. */
+  lostSessionFailedAt?: number;
   /** A Vibe session not yet told how to use the canvas: its next prompt that is no slash command carries the canvas guidance. */
   owesCanvasGuidance?: boolean;
   /** Surviving commands or background tasks from before a host or agent-process restart, told ahead of the next prompt so the agent does not start duplicates. */
@@ -3489,6 +3491,7 @@ export class ConversationService {
         turn.lastRequestAt = turn.promptSent.sentAt;
         const answered = harness.prompt(sessionId, prompt);
         this.planUsageAlerts.delivered(conversationId, heldAlerts);
+        if (handover.length > 0) runtime.lostSessionFailedAt = undefined;
         if (turn.stoppedBeforePrompt) this.cancel(conversationId).catch((error) => console.error(`stopping the turn of conversation ${conversationId} failed:`, error));
         response = await answered;
         this.endComputerWork(conversationId);
@@ -5023,6 +5026,7 @@ export class ConversationService {
     const pendingAdoption = this.store.pendingAdoptionOf(conversationId);
     if (pendingAdoption) return this.loadExternalSession(conversationId, pendingAdoption, { applyProfile });
     const runtime = this.runtime(conversationId);
+    runtime.lostSessionFailedAt = undefined;
     const conversation = this.get(conversationId);
     const isFirstSession = conversation.acpSessionId === null;
     const setupKept = this.keepsSessionSetup(conversation);
@@ -5076,7 +5080,9 @@ export class ConversationService {
     this.bindSession(conversationId, created.sessionId, createdOptions);
     runtime.owesCanvasGuidance = conversation.harness === "vibe";
     runtime.roomContextLost = Boolean(conversation.roomId) && (!isFirstSession || this.contextClearedBefore(conversationId) || this.startedANewSessionBefore(conversationId));
-    if (conversation.sideChatOf && this.owesSideChatBrief(conversationId)) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
+    const lostSessionFailedAt = failureLeavingNoRecord(this.store.listOutline(conversationId))?.seq;
+    if (!runtime.roomContextLost) runtime.lostSessionFailedAt = lostSessionFailedAt;
+    if (conversation.sideChatOf && (lostSessionFailedAt !== undefined || this.owesSideChatBrief(conversationId))) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
     const applyingProfile = isFirstSession || applyProfile;
     const toRestore = setupKept ? conversation.configOptions : choicesBesideMode(conversation.configOptions);
     if (conversation.sideChatOf) {
@@ -6811,9 +6817,13 @@ export class ConversationService {
 
   /**
    * The conversation so far, for the agent it moved to, until that agent has taken in a message; without the message
-   * `sendingSeq`, which goes with it. A room's agent introduced to the room again gets the room's messages so far instead.
+   * `sendingSeq`, which goes with it. Also for an agent whose session was lost before it kept any record of it. A room's
+   * agent introduced to the room again gets the room's messages so far instead.
    */
   private handoverWords(conversationId: string, sendingSeq: number | undefined): acp.ContentBlock[] {
+    const { lostSessionFailedAt } = this.runtime(conversationId);
+    const lostWithItsSession = lostSessionFailedAt === undefined ? null : conversationSoFar(this.store.listEvents(conversationId), lostSessionFailedAt);
+    if (lostWithItsSession) return [textBlock(handoverBrief(conversationAsText(lostWithItsSession), "session-lost"))];
     const mightOweOne =
       eventsToHandOver(this.store.listEventsOfTypes(conversationId, ["profile-changed", "context-cleared", "turn-end", "error", "user-message"])) !== null;
     if (!mightOweOne) return [];

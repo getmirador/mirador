@@ -1,13 +1,14 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addWorkspace, createProfile, sendMessage, signIn, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, createProfile, reloadFromRestartedHost, sendMessage, signIn, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
+const prompts = join(host.root, "prompts");
 
 test.beforeAll(async () => {
-  writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: join(host.root, "prompts") });
+  writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: prompts });
   mkdirSync(host.projectDir, { recursive: true });
   await host.start();
 });
@@ -29,4 +30,19 @@ test("another agent's error in Claude Code's words for a usage limit is an error
   await expect(page.locator(".error-line")).toContainText("You've hit your session limit");
   await expect(page.locator(".usage-limit-line")).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Usage limit" })).toHaveCount(0);
+});
+
+test("a first message the agent failed on is told to it again once a host restart made it start over", async ({ page }) => {
+  await signIn(page, host);
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "words alone · opencode" });
+  await page.getByRole("button", { name: "+ New conversation" }).click();
+  await sendMessage(page, "FAIL Overloaded, plan the parser later");
+  await expect(page.locator(".error-line")).toContainText("Overloaded");
+  await waitForTurnToEnd(page);
+
+  await host.restart();
+  await reloadFromRestartedHost(page);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => readFileSync(prompts, "utf8"), { timeout: 60_000 }).toMatch(/User: FAIL Overloaded, plan the parser later[\s\S]*Continue where you left off\./);
+  await waitForTurnToEnd(page);
 });
