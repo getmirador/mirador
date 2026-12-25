@@ -509,6 +509,7 @@ const addedColumns = [
   { table: "rooms", column: "started_from_pages", definition: "TEXT" },
   { table: "conversations", column: "fork_of", definition: "TEXT" },
   { table: "conversations", column: "pending_adoption", definition: "TEXT" },
+  { table: "conversations", column: "lost_session_failed_at", definition: "INTEGER" },
   { table: "room_messages", column: "edited_at", definition: "INTEGER" },
   { table: "conversations", column: "plugin_fold", definition: "TEXT" },
   { table: "conversations", column: "owned_by_plugin", definition: "TEXT" },
@@ -2060,6 +2061,16 @@ export class Store {
 
   setPendingAdoption(conversationId: string, adoption: PendingSessionAdoption | null) {
     this.db.query("UPDATE conversations SET pending_adoption = ? WHERE id = ?").run(adoption ? JSON.stringify(adoption) : null, conversationId);
+  }
+
+  /** The seq of the failure that left the session before the current one without a record: the current one began without the conversation up to it. */
+  lostSessionFailedAtOf(conversationId: string): number | null {
+    const row = this.db.query("SELECT lost_session_failed_at FROM conversations WHERE id = ?").get(conversationId) as { lost_session_failed_at: number | null } | null;
+    return row?.lost_session_failed_at ?? null;
+  }
+
+  setLostSessionFailedAt(conversationId: string, seq: number | null) {
+    this.db.query("UPDATE conversations SET lost_session_failed_at = ? WHERE id = ?").run(seq, conversationId);
   }
 
   /** Whether any conversation already holds `sessionId` for `harness`, either loaded or awaiting its initial load. */

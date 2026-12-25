@@ -82,6 +82,19 @@ describe("what the agent a conversation moved to still has to hear", () => {
     tookIn.forEach((event) => expect(eventsToHandOver(stored(...onAntigravity, movedToClaude, userMessage("go on"), event))).toBeNull());
   });
 
+  test("still owed after a slash command, which goes to the agent without it, and nothing once it took in a message after that", () => {
+    const afterCommand = [...onAntigravity, movedToClaude, userMessage("/review the parser"), said("It holds up."), turnEnd];
+    expect(eventsToHandOver(stored(...afterCommand))).toHaveLength(onAntigravity.length);
+    expect(eventsToHandOver(stored(...onAntigravity, userMessage(" /cost"), resumeFailed, turnEnd))).toHaveLength(onAntigravity.length + 1);
+    expect(eventsToHandOver(stored(...afterCommand, userMessage("go on"), turnEnd))).toBeNull();
+  });
+
+  test("a message that joins a command's turn, or a command that joins a message's, doesn't change what the turn's first message settled", () => {
+    const joinedCommand = [...onAntigravity, movedToClaude, userMessage("/review the parser"), said("Reading."), userMessage("the lexer too"), said("Both hold up."), turnEnd];
+    expect(eventsToHandOver(stored(...joinedCommand))).toHaveLength(onAntigravity.length);
+    expect(eventsToHandOver(stored(...onAntigravity, movedToClaude, userMessage("go on"), userMessage("/cost"), turnEnd))).toBeNull();
+  });
+
   test("still owed when the first message after the move never reached the agent", () => {
     const failedToStart: ConversationEvent = { type: "error", message: "Not signed in", endsTurn: true };
     expect(eventsToHandOver(stored(...onAntigravity, movedToClaude, userMessage("go on"), failedToStart))).toHaveLength(onAntigravity.length);
