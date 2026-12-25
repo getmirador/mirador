@@ -4,7 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { SPENDING_PROFILE } from "../tests/fixtures/statusline-plugins/spend/host.ts";
 import { contrastRatio } from "../web/readable-color.ts";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { chooseInSettings, conversationSettings, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { chooseInSettings, conversationSettings, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForOpencodesScriptedModel, waitForTurnToEnd } from "./helpers.ts";
 import { ScriptedModel, scriptedOpencodeEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -219,6 +219,7 @@ test("an opencode conversation keeps the built-in statusline, with its context o
   const dialog = await createProfile(page, "statusline opencode", `${scriptedOpencodeEnvironment(model, host.root)}\n${statuslineEnvironment()}`, "", "opencode");
   await dialog.getByRole("button", { name: "Close" }).click();
   await startConversationOn(page, "statusline opencode", "opencode");
+  await waitForOpencodesScriptedModel(page);
 
   const statusline = page.getByRole("region", { name: "Statusline" });
   await expect(statusline.locator(".statusline-chips")).toBeVisible();

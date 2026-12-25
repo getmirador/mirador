@@ -349,6 +349,13 @@ export async function startConversation(page: Page, { withModels = true } = {}) 
 }
 
 /**
+ * On a busy computer opencode first lists models of its own, and the scripted profile's a moment later. A turn that ends
+ * before then reports the context size of a model it didn't run on.
+ */
+export const waitForOpencodesScriptedModel = (page: Page) =>
+  expect(page.locator(".chat-header:visible .settings-model")).toHaveText(/Scripted$/, { timeout: 60_000 });
+
+/**
  * The sidebar lists this many conversations at rest. Deleting several together, and the Older line, leave out one whose
  * agent still starts, which goes on for a moment after its models are known: long enough on a loaded machine to be missed.
  */
