@@ -100,9 +100,9 @@ export function newConversationIn(workspaceId: string): Promise<string | null> {
       if (message.type === "error" && message.requestId === requestId) return null;
       return message.type === "conversation.created" && message.requestId === requestId ? message.conversationId : undefined;
     },
+    { timeoutMs: NEW_CONVERSATION_TIMEOUT_MS },
   );
-  const unanswered = new Promise<null>((resolve) => setTimeout(resolve, NEW_CONVERSATION_TIMEOUT_MS, null));
-  return Promise.race([created.catch(() => null), unanswered]);
+  return created.catch(() => null);
 }
 
 /** Unfolds `workspace` and every enclosing group up to the root so it is visible in the sidebar. */

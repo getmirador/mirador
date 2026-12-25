@@ -149,6 +149,7 @@ export class Connection {
   sendAndAwait<T>(
     send: (requestId: string) => ClientMessage,
     pick: (message: ServerMessage, requestId: string) => T | undefined,
+    { timeoutMs }: { timeoutMs?: number } = {},
   ): Promise<T> {
     if (this.status !== "open" || (this.socket && this.socket.readyState !== WebSocket.OPEN)) {
       return Promise.reject(new Error("Not connected to the host."));
@@ -158,6 +159,7 @@ export class Connection {
       let settled = false;
       const cleanUp = () => {
         settled = true;
+        clearTimeout(timeout);
         unsubscribeMessage();
         unsubscribeStatus();
       };
@@ -181,6 +183,11 @@ export class Connection {
           reject(new Error("Disconnected from the host."));
         }
       });
+      const giveUp = () => {
+        cleanUp();
+        reject(new Error("The host did not answer in time."));
+      };
+      const timeout = timeoutMs === undefined ? undefined : setTimeout(giveUp, timeoutMs);
       if (!this.send(send(requestId))) {
         cleanUp();
         reject(new Error("Not connected to the host."));
