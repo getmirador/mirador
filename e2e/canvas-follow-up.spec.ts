@@ -56,6 +56,26 @@ test("a question asked in chat while ending a turn to wait for a job is sent bac
   await expect(fromMirador()).toContainText(ASK_IN_CANVAS);
 });
 
+test("a question to whoever asked with mirador ask is let be, also in the turn a job's end brings", async () => {
+  const shortJob = spawn(process.execPath, ["-e", "setTimeout(() => {}, 600_000)"], { stdio: "ignore" });
+  const wakesWith = "The short run ended. Should the fix also cover pi?";
+  api.callsWhenSaid.set(
+    "Start the short run",
+    [`CALL mcp__canvas__when_done ${JSON.stringify({ pid: shortJob.pid, message: wakesWith })}`, "THEN Started the run; I'll pick up when it ends.", "", "- Keep the old flag?"].join("\n"),
+  );
+  const asking = host.startMirador(["ask", "--workspace", "project", "Start the short run"]);
+  await expect.poll(asking.stderrSoFar).toMatch(/^Conversation \S+\. /);
+  await page.goto(`${host.origin}/#/c/${/^Conversation (\S+)\. /.exec(asking.stderrSoFar())![1]}`);
+  await settle();
+  await expect(page.locator(".message.agent:visible").last()).toContainText("Keep the old flag?");
+  await expect(fromMirador()).toHaveCount(0);
+
+  shortJob.kill();
+  expect((await asking.finished).stdout).toBe(`Answered: ${wakesWith}\n`);
+  await settle();
+  await expect(fromMirador()).toHaveCount(0);
+});
+
 test("a long reply after a page is sent back to be cut to a few lines, once", async () => {
   await startConversation(page);
   await sendMessage(

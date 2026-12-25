@@ -100,6 +100,7 @@ import { RoomPresenceService } from "./room-presence.ts";
 import { broughtAgentNamesIn, conversationBehindStandIn, isReadable, namesOthersGoBy, namesShownIn, personView } from "./person-view.ts";
 import { sharedPagePart } from "./shared-page.ts";
 import { scrubbingOf } from "./share-scrubbing.ts";
+import { CommandLineConversations } from "./command-line-conversations.ts";
 import { scrubbedRawOutput, shareName } from "./shared-view.ts";
 import { shareBecomingRoom, startedFromPart } from "./started-from.ts";
 import { invitedInto, isShareLasting, isShareRoom, isShareVisibility, linkReaderPersonId, linkReaderRoomIdOf, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
@@ -3873,6 +3874,36 @@ export function startServer(services: HostServices) {
     }
   }
 
+  /** For `mirador conversations`, `read` and `ask`, which sign in with the host's own token, as `mirador devices` does. */
+  const commandLineConversations = new CommandLineConversations(store, conversations, search, config);
+
+  async function askedByCommandLine(request: Request) {
+    const body = await scriptRequestText(request);
+    if (body === null) throw new Error(`The task is too long: at most ${MAX_SCRIPT_MESSAGE_BYTES / 1024} KB, with what goes with it.`);
+    return parsedJson(body);
+  }
+
+  const listConversationsForCommandLine = (request: Request) =>
+    answerCommandLine(request, async () => {
+      const query = new URL(request.url).searchParams;
+      return commandLineConversations.list({ workspace: query.get("workspace"), search: query.get("search") });
+    });
+
+  const startConversationForCommandLine = (request: Request) => answerCommandLine(request, async () => commandLineConversations.start(await askedByCommandLine(request)));
+
+  const readConversationForCommandLine = (request: Bun.BunRequest<"/command-line/conversations/:conversationId">) =>
+    answerCommandLine(request, async () => commandLineConversations.read(request.params.conversationId));
+
+  const askConversationForCommandLine = (request: Bun.BunRequest<"/command-line/conversations/:conversationId/messages">) =>
+    answerCommandLine(request, async () => commandLineConversations.ask(request.params.conversationId, await askedByCommandLine(request)));
+
+  const replyToCommandLine = (request: Bun.BunRequest<"/command-line/conversations/:conversationId/reply">) =>
+    answerCommandLine(request, async () => {
+      const after = new URL(request.url).searchParams.get("after");
+      if (after !== null && !/^\d+$/.test(after)) throw new Error(`"after" must be an event's number.`);
+      return commandLineConversations.reply(request.params.conversationId, after === null ? undefined : Number(after));
+    });
+
   /** For `mirador import-settings`, which leaves the saving to the running host, as Settings does. */
   async function answerCommandLine(request: Request, work: () => Promise<unknown>) {
     const refused = refusedAgentRequest(request, config.browserToken);
@@ -3981,6 +4012,10 @@ export function startServer(services: HostServices) {
     "/sessions/:sessionId/job-waits": { POST: receiveJobWait },
     "/sessions/:sessionId/plan-usage-alerts": { POST: receivePlanUsageAlert },
     "/devices": { GET: listDevicesForCommandLine },
+    "/command-line/conversations": { GET: listConversationsForCommandLine, POST: startConversationForCommandLine },
+    "/command-line/conversations/:conversationId": { GET: readConversationForCommandLine },
+    "/command-line/conversations/:conversationId/messages": { POST: askConversationForCommandLine },
+    "/command-line/conversations/:conversationId/reply": { GET: replyToCommandLine },
     "/settings-import/plan": { POST: planImportForCommandLine },
     "/settings-import": { POST: importForCommandLine },
     "/settings-import/plugins": { POST: offerPluginForCommandLine },

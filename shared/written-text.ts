@@ -45,6 +45,9 @@ const ACTED_ON_BY_A_TERMINAL = /[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu;
 /** Text as a terminal prints it as written: each character it would act on written out as its code, such as \u{1b}. */
 export const printableInTerminal = (text: string) => text.replace(ACTED_ON_BY_A_TERMINAL, (character) => `\\u{${character.codePointAt(0)!.toString(16)}}`);
 
+/** As `printableInTerminal`, but keeping new lines and tabs, for a text of many lines. */
+export const printableLinesInTerminal = (text: string) => text.replaceAll("\r\n", "\n").replace(/[^\n\t]+/g, printableInTerminal);
+
 /** Square brackets, and the brackets that read as them, of any width or script. */
 const OPENING_SQUARE_BRACKETS = "[\uFF3B\u27E6\u27EC\u3010\u3014\u3016\u3018\u301A\u2045\u298B\u298D\u298F\uFE47\uFE5D\u23A1\u23A2\u23A3\u2E22\u2E24";
 const CLOSING_SQUARE_BRACKETS = "]\uFF3D\u27E7\u27ED\u3011\u3015\u3017\u3019\u301B\u2046\u298C\u298E\u2990\uFE48\uFE5E\u23A4\u23A5\u23A6\u2E23\u2E25";

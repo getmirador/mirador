@@ -155,6 +155,7 @@ import { claudeCommand } from "./acp/claude-program.ts";
 import { backgroundTasksDisabledInSettings, NO_PROTECTIONS, protectionsKept, settingsFiles, userModelKept, type SettingSource } from "./acp/claude-protections.ts";
 import { ALL_OF_CLAUDE_SETUP, environmentInRoom, NO_ENVIRONMENT_CHOICES, NONE_OF_CLAUDE_SETUP, profileVariablesInRoom, roomSetupFingerprint, type EnvironmentChoices } from "../shared/room-agent-setup.ts";
 import { canvasFollowUp, canvasUseOf, isCanvasFollowUp, type TurnToolCall } from "./canvas/reply-check.ts";
+import { ANSWER_SPAN_EVENTS, answerSpan, withoutAskFraming } from "./command-line-asks.ts";
 import { HarnessProcess, type AgentLaunch, type ClassifierNoteRequest, type ConfigValue } from "./acp/harness.ts";
 import type { SessionInSandbox } from "./sandbox/agent-guidance.ts";
 import { repositoryHooksOff } from "./sandbox/hooks-off.ts";
@@ -437,8 +438,8 @@ interface PromptStart {
   startsTurn?: boolean;
 }
 
-/** Who wrote a new conversation's first message: a person, or a plugin by its title. */
-type WrittenBy = Pick<PromptStart, "authorId" | "fromPlugin">;
+/** Who wrote a new conversation's first message: a person, a script, or a plugin by its title. */
+type WrittenBy = Pick<PromptStart, "authorId" | "fromPlugin" | "fromScript">;
 
 /** Messages that joined a turn together, and what of the user's went to the agent with them. */
 export interface SteeredMessages {
@@ -913,6 +914,20 @@ export class ConversationService {
     return this.runtimes.get(conversationId)?.running === true;
   }
 
+  /** Whether the conversation's work goes on without the user: a turn, or something that will bring one. */
+  moreIsToCome(conversationId: string): boolean {
+    const runtime = this.runtimes.get(conversationId);
+    const queued = runtime?.queuedMessages ?? this.store.findConversation(conversationId)?.queuedMessages ?? [];
+    return (
+      runtime?.running === true ||
+      queued.length > 0 ||
+      runtime?.waitsForItsWorktree === true ||
+      (runtime !== undefined && this.holdsQueue(runtime)) ||
+      this.resumedByAJob(conversationId) ||
+      this.resumedByADelegation(conversationId)
+    );
+  }
+
   /** Active background jobs (`when_done`) and running Claude Code background tasks for this conversation, or null when none. */
   backgroundOf(conversationId: string): { count: number; since: number } | null {
     const waits = this.jobWaits.in(conversationId);
@@ -1136,7 +1151,7 @@ export class ConversationService {
    * Without a launch, on the workspace's default as the host has it, which a browser may not have heard of yet; with a
    * prompt, working on it at once; with a title that isn't blank, named as if by the user, so neither its first message
    * nor its agent renames it; with `choices`, on that model and effort from its first message on; with a `worktree`,
-   * working there rather than in the workspace's folder; `writtenBy` a person or a plugin, its first message shown as theirs;
+   * working there rather than in the workspace's folder; `writtenBy` a person, a script or a plugin, its first message shown as theirs;
    * `ownedBy` the plugin that starts it of its own, and the sidebar fold it keeps it in, if any.
    */
   create(
@@ -1294,6 +1309,12 @@ export class ConversationService {
     const profile = this.profileWithId(profileId);
     const worktree = await this.worktreeOfNewConversation(workspaceId);
     return this.startedOf(this.create(workspaceId, { harness: profile.harness, profileId: profile.id }, prompt, title, { model, effort }, worktree, { fromPlugin: pluginTitle }, undefined, ownedBy));
+  }
+
+  /** For `mirador ask`: a conversation in the workspace, where the workspace starts its conversations, on `profile` or else its default. */
+  async startFromScript(workspaceId: string, prompt: string, title: string, profile?: Profile): Promise<Conversation> {
+    const worktree = await this.worktreeOfNewConversation(workspaceId);
+    return this.create(workspaceId, profile && { harness: profile.harness, profileId: profile.id }, prompt, title, {}, worktree, { fromScript: true });
   }
 
   /**
@@ -3761,7 +3782,7 @@ export class ConversationService {
    * Late in a long turn, or rushing to end one, an agent told to use the canvas often still asks its question in chat,
    * or repeats in chat the page it just showed. Mirador answers such a turn with one follow-up message saying what to do
    * instead; the turn that follow-up starts goes through unchecked. A delegated conversation is left alone: its reply
-   * goes to the conversation that started it.
+   * goes to the conversation that started it. So is one that works for `mirador ask`, whose reply goes to whoever asked.
    */
   private followUpOnCanvasUse(conversationId: string, turn: TurnInProgress, response: acp.PromptResponse | undefined) {
     const conversation = this.store.findConversation(conversationId);
@@ -3774,7 +3795,8 @@ export class ConversationService {
       !isCanvasFollowUp(promptSent.text) &&
       this.store.canvasUse() === "often" &&
       !conversation.startedBy &&
-      !worksForARoom(conversation);
+      !worksForARoom(conversation) &&
+      !this.answersTheCommandLine(conversationId);
     const carriedOnOtherwise = this.stopping || runtime.running || runtime.queuedMessages.length > 0 || (runtime.steerInFlight ?? false);
     if (!checked || carriedOnOtherwise) return;
     const followUp = canvasFollowUp({
@@ -3787,6 +3809,11 @@ export class ConversationService {
       }),
     });
     if (followUp) this.sendFromMirador(conversationId, followUp);
+  }
+
+  /** Whether its latest work is for `mirador ask`, which gives back the last message, one after a job's end or a restart too. */
+  private answersTheCommandLine(conversationId: string) {
+    return answerSpan(this.store.listEventsOfTypes(conversationId, ANSWER_SPAN_EVENTS))?.until === null;
   }
 
   private sendFromMirador(conversationId: string, text: string) {
@@ -7451,7 +7478,7 @@ export class ConversationService {
   private retitleFromFirstMessage(conversationId: string, text: string) {
     const conversation = this.get(conversationId);
     if (conversation.title !== UNTITLED || conversation.titleSetByUser) return;
-    const title = titleFrom(text);
+    const title = titleFrom(withoutAskFraming(text));
     if (title) this.save({ ...conversation, title });
   }
 

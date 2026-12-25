@@ -286,11 +286,26 @@ export class TestHost {
 
   /** Runs Mirador's command line, as `mirador <args>` would on this host's machine, and gives what it printed. */
   mirador(...args: string[]) {
-    return execFileSync("bun", ["host/cli.ts", ...args], {
-      cwd: this.sourceDir,
-      encoding: "utf8",
-      env: { ...process.env, MIRADOR_PORT: String(this.port), MIRADOR_DATA_DIR: this.dataDir },
-    });
+    return execFileSync("bun", ["host/cli.ts", ...args], { cwd: this.sourceDir, encoding: "utf8", env: this.commandLineEnvironment() });
+  }
+
+  /**
+   * Like `mirador`, without blocking this process, for a command that waits on what this process serves, such as a fake
+   * API: with `input` on its stdin, or none.
+   */
+  startMirador(args: string[], input?: string) {
+    const child = spawn("bun", ["host/cli.ts", ...args], { cwd: this.sourceDir, env: this.commandLineEnvironment(), stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout!.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stderr!.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    child.stdin?.end(input);
+    const finished = new Promise<{ exitCode: number | null; stdout: string; stderr: string }>((settle) => child.on("close", (exitCode) => settle({ exitCode, stdout, stderr })));
+    return { finished, stderrSoFar: () => stderr, kill: () => child.kill() };
+  }
+
+  private commandLineEnvironment(): NodeJS.ProcessEnv {
+    return { ...process.env, MIRADOR_PORT: String(this.port), MIRADOR_DATA_DIR: this.dataDir };
   }
 
   private get bun() {

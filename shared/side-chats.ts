@@ -87,12 +87,22 @@ export const askedOutsideQuotes = (message: string) =>
 /** About a long working session's worth of messages; older ones are left out of the handover first. */
 const HANDOVER_CHARACTERS = 60_000;
 
-/** The conversation so far as plain text, newest kept when it is too long: for an agent that cannot copy the session itself. */
-export function conversationAsText(events: StoredEvent[], maxCharacters = HANDOVER_CHARACTERS): string {
+/** The end of a message too long to keep whole, after who said it and an ellipsis where its start was. */
+function endOfMessage(line: string, maxCharacters: number) {
+  const speaker = /^(?:User: |Assistant: |\(tool: )/.exec(line)?.[0] ?? "";
+  const cut = `${speaker}…`;
+  return cut + line.slice(Math.max(speaker.length, line.length - Math.max(0, maxCharacters - cut.length)));
+}
+
+/**
+ * The conversation so far as plain text, newest kept when it is too long: for an agent that cannot copy the session
+ * itself. Each message goes through `shown` before anything is cut, so that no cut can leave part of what it masks.
+ */
+export function conversationAsText(events: StoredEvent[], maxCharacters = HANDOVER_CHARACTERS, shown: (message: string) => string = (message) => message): string {
   const lines = buildTimeline(events).flatMap((block) => {
-    if (block.kind === "user") return [`User: ${block.text.trim()}`];
-    if (block.kind === "agent") return [`Assistant: ${block.text.trim()}`];
-    if (block.kind === "tool") return [`(tool: ${block.title})`];
+    if (block.kind === "user") return [shown(`User: ${block.text.trim()}`)];
+    if (block.kind === "agent") return [shown(`Assistant: ${block.text.trim()}`)];
+    if (block.kind === "tool") return [shown(`(tool: ${block.title})`)];
     return [];
   });
   const kept: string[] = [];
@@ -102,6 +112,8 @@ export function conversationAsText(events: StoredEvent[], maxCharacters = HANDOV
     kept.unshift(line);
     length += line.length + 2;
   }
+  const newest = lines.at(-1);
+  if (kept.length === 0 && newest !== undefined) kept.push(endOfMessage(newest, maxCharacters));
   return [...(kept.length < lines.length ? ["(earlier messages left out)"] : []), ...kept].join("\n\n");
 }
 
