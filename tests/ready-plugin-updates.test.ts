@@ -1403,6 +1403,21 @@ describe("ready plugin updates", () => {
     expect(versionIn(installedFolder)).toBe("1.0.1");
   });
 
+  test("the .DS_Store files Finder leaves in a checkout don't hold back its auto-update", async () => {
+    const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("finder-files");
+    const installedFolder = join(pluginsFolder, "counter");
+    mkdirSync(join(installedFolder, "icons"));
+    [installedFolder, join(installedFolder, "icons")].forEach((folder) => writeFileSync(join(folder, ".DS_Store"), "Finder"));
+    const notIgnoredByThisMachinesGitSettings = "!.DS_Store\n";
+    writeFileSync(join(installedFolder, ".git", "info", "exclude"), notIgnoredByThisMachinesGitSettings);
+    release(repo, "1.0.1");
+
+    const found = await plugins.updatesFound(null);
+    await ready.prepare(found);
+    expect(ready.marked(found)).toMatchObject([{ folder: "counter", release: "1.0.1", ready: true, heldBack: null }]);
+    expect((await restarted(pluginsFolder, store)).applied).toMatchObject([{ folder: "counter", from: "1.0.0", to: "1.0.1" }]);
+  });
+
   test("local edits made after an update was already prepared stop it at restart and flip its status on the next check", async () => {
     const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("dirtied-after-ready");
     release(repo, "1.0.1");
