@@ -10,7 +10,7 @@ const url = "https://huggingface.co/m/model.safetensors";
 test("a download that stops for a full disk says so and isn't asked for again, as the disk stays full", () => {
   const stopped = downloadStopped(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }), url);
   expect(stopped).toEqual(new HostProblemError({ code: "engine-disk-full" }));
-  expect(stopped.message).toBe("This Mac's disk is full, so the download stopped. Free up space and try again.");
+  expect(stopped.message).toBe("The disk is full, so the download stopped. Free up space and try again.");
   expect(isWorthAskingAgain(stopped)).toBe(false);
 });
 
