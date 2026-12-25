@@ -4,8 +4,8 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { release } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addWorkspace, clickWorkspaceButton, createProfile, lastAgentMessage, sendMessage, signIn, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
-import { modelServerStatus, ownersModelServer } from "./model-server.ts";
+import { addWorkspace, clickWorkspaceButton, createProfile, lastAgentMessage, sendMessage, signIn, untilTheModelServerAnswers, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
+import { ownersModelServer } from "./model-server.ts";
 import { BUN_IN_VM } from "./sandbox-vm-tools.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -110,7 +110,7 @@ test("a sandboxed workspace's pi agent answers from its VM, on a model of its mo
   await expect(dialog.locator(".room-sandbox-setup")).toHaveText("Set up on this Mac.", { timeout: 30 * 60_000 });
   await dialog.getByRole("button", { name: "Done" }).click();
 
-  await expect.poll(modelServerStatus, { message: "the model server answers", timeout: 180_000, intervals: [5_000] }).toBe(200);
+  await untilTheModelServerAnswers();
   const previousUrl = page.url();
   await card.getByRole("button", { name: "+ New conversation" }).click();
   await expect(page).not.toHaveURL(previousUrl);

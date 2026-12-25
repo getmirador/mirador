@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { MODEL_SERVER_ANSWERS } from "../e2e/model-server.ts";
 
 /**
  * The tests a release gate run failed, e2e tests from Playwright's JSON report and unit tests from bun's JUnit report,
@@ -229,11 +230,17 @@ function keptFilesOf(test: FailedTest, { keptCopy, aloneCopy }: GateRun) {
 
 const failureNote = (test: FailedTest, run: GateRun) => withoutSecrets([whatHappened(test, run), test.error, keptFilesOf(test, run)].join("\n\n"));
 
-export type BeadOutcome = { id: string; test: FailedTest; was: "filed" | "added to" | "reopened" } | { test: FailedTest; was: "not kept"; problem: string };
+export type BeadOutcome = { id: string; test: FailedTest; was: "filed" | "added to" | "reopened" } | { test: FailedTest; was: "not kept" | "no bead, as"; problem: string };
 
-/** Files a bead for each test that failed for the first time, and adds this failure to the bead of one that failed before. */
+const metAnOutage = ({ suite, error, alone }: FailedTest) => suite === "e2e" && alone === "passed alone" && error.includes(MODEL_SERVER_ANSWERS);
+
+/**
+ * Files a bead for each test that failed for the first time, and adds this failure to the bead of one that failed before.
+ * One that only waited in vain for the model server, and passed once it was back, is no flake and gets none.
+ */
 export function keepBeadsFor(tests: FailedTest[], beads: Beads, run: GateRun): BeadOutcome[] {
   return tests.map((test) => {
+    if (metAnOutage(test)) return { test, was: "no bead, as", problem: "the model server didn't answer" };
     try {
       return keepBeadFor(test, beads, run);
     } catch (error) {

@@ -4,8 +4,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import { release } from "node:os";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, clickWorkspaceButton, createProfile, sendMessage, signIn, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
-import { modelServerStatus } from "./model-server.ts";
+import { addWorkspace, clickWorkspaceButton, createProfile, sendMessage, signIn, untilTheModelServerAnswers, waitForTurnToEnd, workspaceCard } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 /**
@@ -91,7 +90,7 @@ test("a workspace's sandbox on the owner's own image: one without bash and glibc
     await expect(dialog.locator(".room-sandbox-setup")).toHaveText("Set up on this Mac.", { timeout: 15 * 60_000 });
     await dialog.getByRole("button", { name: "Done" }).click();
 
-    await expect.poll(modelServerStatus, { message: "the model server answers", timeout: 180_000, intervals: [5_000] }).toBe(200);
+    await untilTheModelServerAnswers();
     const previousUrl = page.url();
     await card.getByRole("button", { name: "+ New conversation" }).click();
     await expect(page).not.toHaveURL(previousUrl);

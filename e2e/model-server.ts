@@ -58,6 +58,9 @@ export function ownersModelServer(): Record<string, string> {
   return environment;
 }
 
+/** What a spec that waited in vain for the model server fails with, by which the release gate tells the server's outage from the spec's fault. */
+export const MODEL_SERVER_ANSWERS = "the model server answers";
+
 /** The HTTP status the model server gives a one-token request, 0 when nothing answers: a restart on the owner's machine shows as 502s for a while. */
 export async function modelServerStatus(timeoutMs = 30_000): Promise<number> {
   const { ANTHROPIC_BASE_URL: url = process.env.ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN: key = process.env.ANTHROPIC_AUTH_TOKEN } = ownersModelServer();

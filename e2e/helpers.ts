@@ -4,6 +4,7 @@ import { loadavg } from "node:os";
 import { expect, test, type Frame, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import type { DesktopMenu, DesktopMenuMessage } from "../shared/desktop-menu.ts";
 import type {} from "../web/desktop-bridge.ts";
+import { MODEL_SERVER_ANSWERS, modelServerStatus } from "./model-server.ts";
 import type { TestHost } from "./test-host.ts";
 
 /** A path as the agent's Bash takes it: Git Bash reads a backslash as an escape, so on Windows the path is written with slashes. */
@@ -336,6 +337,10 @@ export async function turnOnYolo(page: Page) {
   await page.keyboard.press("Escape");
   await expect(page.locator(".chat-header:visible .yolo-on")).toBeVisible();
 }
+
+/** A spec on a real model starts once the owner's model server answers, which a restart there holds up for a while. */
+export const untilTheModelServerAnswers = () =>
+  expect.poll(() => modelServerStatus(), { message: MODEL_SERVER_ANSWERS, timeout: 180_000, intervals: [5_000] }).toBe(200);
 
 /** `withModels` false for an agent that offers no model choice, such as Copilot on a bring-your-own-key provider. */
 export async function startConversation(page: Page, { withModels = true } = {}) {
