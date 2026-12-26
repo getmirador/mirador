@@ -79,9 +79,11 @@ function agentWithComputer({ harness = "claude", ask = async () => "conversation
     return JSON.parse(line ? line.slice("data:".length) : body).result as T;
   };
   const toolsOf = async (options?: Parameters<typeof request>[2]) =>
-    (await request<{ tools: { name: string; annotations?: object; inputSchema: object }[] }>("tools/list", {}, options)).tools.filter(({ name }) => name.startsWith("computer_"));
+    (await request<{ tools: { name: string; annotations?: object; inputSchema: object; _meta?: Record<string, unknown> }[] }>("tools/list", {}, options)).tools.filter(({ name }) => name.startsWith("computer_"));
+  const instructionsOf = async (options?: Parameters<typeof request>[2]) =>
+    (await request<{ instructions: string }>("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } }, options)).instructions;
   const use = (name: string, args: object = {}) => request<ToolReply>("tools/call", { name, arguments: args });
-  return { conversation, inRoom, desktop, state, toolsOf, use };
+  return { conversation, inRoom, desktop, state, toolsOf, instructionsOf, use };
 }
 
 test("your own agents get the tools while computer control is on", async () => {
@@ -95,6 +97,16 @@ test("a room's agent and one in a sandbox get none of them", async () => {
   const { toolsOf, inRoom } = agentWithComputer();
   expect(await toolsOf({ conversationId: inRoom.id })).toEqual([]);
   expect(await toolsOf({ from: "sandbox" })).toEqual([]);
+});
+
+test("Claude Code loads the tools when it needs them, told by a line of the instructions when that is", async () => {
+  const { toolsOf, instructionsOf, inRoom, state } = agentWithComputer();
+  expect((await toolsOf()).filter(({ _meta }) => _meta?.["anthropic/alwaysLoad"])).toEqual([]);
+  expect((await instructionsOf()).split("\n")).toContain("- computer_* tools: work in the user's desktop apps that have no command, API or tool of their own.");
+  expect(await instructionsOf({ conversationId: inRoom.id })).not.toContain("computer_");
+  expect(await instructionsOf({ from: "sandbox" })).not.toContain("computer_");
+  state.on = false;
+  expect(await instructionsOf()).not.toContain("computer_");
 });
 
 test("the tools say which only look and which act, to Codex too", async () => {
