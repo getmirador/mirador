@@ -49,8 +49,8 @@ export const offeredPluginsGuidance = (offered: CatalogPlugin[]) =>
   offered.length === 0
     ? []
     : [
-        `- ${PLUGIN_INSTALL_TOOL}: official Mirador plugins the user hasn't installed. When one would help with what the user is doing, recommend it in a sentence before you work around not having it; if they want it, call ${PLUGIN_INSTALL_TOOL}, which asks them before installing anything:`,
-        ...offered.map(({ name, title, description, tagline, recommendWhen }) => `  - ${name} (${title}): ${tagline ?? description} Recommend it when ${recommendWhen}.`),
+        `- ${PLUGIN_INSTALL_TOOL}: official Mirador plugins the user hasn't installed, each with when to recommend it. When one would help with what the user is doing, recommend it in a sentence before you work around not having it; if they want it, call ${PLUGIN_INSTALL_TOOL}, which asks them before installing anything:`,
+        ...offered.map(({ name, title, recommendWhen }) => `  - ${name} (${title}): when ${recommendWhen}.`),
       ];
 
 const linesAfter = (lines: string[]) => lines.map((line) => `\n${line}`).join("");

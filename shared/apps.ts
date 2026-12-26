@@ -472,7 +472,7 @@ export interface CatalogPlugin {
   name: string;
   title: string;
   description: string;
-  /** When an agent should offer it, completing "Recommend it when …". */
+  /** When an agent should offer it, completing "when …". */
   recommendWhen: string;
   /** What git clones, which the catalog's README asks to be an https URL anyone can clone. */
   repo: string;
