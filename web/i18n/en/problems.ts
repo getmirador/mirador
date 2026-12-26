@@ -67,6 +67,7 @@ export const problems = {
     "room-agent-turn-not-started": "The agent could not start its turn. Only the room's owner sees why.",
     "room-approval-not-yours": "Only the room's owner and its approvers can answer its agents' requests.",
     "only-the-owner": "Only the machine's owner can do that.",
+    "agents-let-in-from-itself": "A computer can't let its own agents in. Do it on the computer this Mirador runs on, or from another device of yours.",
     "room-guests-only-write": "A guest of the room writes in it, but tags no agent and follows up in no thread.",
     "room-reader-in-browser": "Someone reading in a browser only reads what they were let in to: they join no other room, and their role stays as it is.",
     "room-person-unknown": "That person is not known on this machine, or is its owner, who is in every room.",

@@ -1,6 +1,8 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { isAskedFromCommandLine } from "../host/command-line-asks.ts";
+import { END_OF_OTHERS_WORDS } from "../shared/rooms.ts";
 import { scratchPath } from "./test-host.ts";
 
 type ContentBlock = { type: string; text?: string; tool_use_id?: string; content?: string | { type: string; text?: string }[]; source?: { media_type?: string } };
@@ -26,12 +28,18 @@ const textOf = (content: MessagesRequest["messages"][number]["content"]) =>
 const imageTypesIn = (content: MessagesRequest["messages"][number]["content"]) =>
   typeof content === "string" ? [] : content.filter(({ type }) => type === "image").map(({ source }) => source?.media_type ?? "");
 
+/** An ask's prompt ends in words of Mirador's own, which nothing quoting the task should carry. */
+const withoutAsksClosingWords = (typed: string) =>
+  isAskedFromCommandLine(typed) && typed.endsWith(END_OF_OTHERS_WORDS) ? typed.slice(0, -END_OF_OTHERS_WORDS.length) : typed;
+
 /** What a reply quotes: the newest text the user typed, after Claude Code's system reminders and Mirador's restart notes. */
 const lastTypedText = ({ messages }: MessagesRequest) =>
-  textOf(messages.findLast(({ role }) => role === "user")?.content ?? "")
-    .split(/(?:<\/system-reminder>|<\/mirador-restart>)/)
-    .at(-1)!
-    .trim();
+  withoutAsksClosingWords(
+    textOf(messages.findLast(({ role }) => role === "user")?.content ?? "")
+      .split(/(?:<\/system-reminder>|<\/mirador-restart>)/)
+      .at(-1)!
+      .trim(),
+  );
 
 const asksAfterCutOff = ({ messages }: MessagesRequest) => textOf(messages.findLast(({ role }) => role === "user")?.content ?? "").includes(CUT_OFF_NOTICE);
 

@@ -109,6 +109,9 @@ export const hints: Messages["hints"] = {
   machines: "Más számítógépek, amelyeken Mirador fut, például egy szerver, amelynek az ágensei tovább dolgoznak, amíg ez a gép alszik.",
   plugins: "A bővítmények saját eszközöket adnak az ágensnek a vásznon, vagy alkalmazást hoznak, például videó- vagy Google Docs-szerkesztőt. Itt telepítheted, frissítheted és állíthatod be őket.",
   revokeDeviceArmed: "Kattints újra, hogy kijelentkeztesd ezt a készüléket. Az újbóli csatlakozáshoz új meghívókód kell.",
+  letAgentsIn:
+    "Annak a számítógépnek az ágensei ezután olvashatják ennek a Miradornak a beszélgetéseit, a szobákéi kivételével, és feladatot adhatnak az itteni ágenseknek bármelyik profillal, olyannal is, amely kérdezés nélkül fut. Kikapcsolva a Mirador visszautasítja az onnan jövő parancsokat, de maga a számítógép megtartja a teljes irányítást, amely minden készülékednek megvan.",
+  letOwnAgentsInElsewhere: "Egy számítógép nem engedheti be a saját ágenseit. Engedd be őket azon a számítógépen, amelyen ez a Mirador fut, vagy egy másik készülékedről, például a telefonodról. Ha a számítógépnek nincs képernyője, futtasd ott terminálban a mirador let-agents-in parancsot.",
   officialPlugin: "Az egyik hivatalos Mirador-bővítmény, amely a getmirador/mirador-plugins katalógusban szerepel.",
   installOfficialPlugin: "Klónozza a bővítmény repóját, és megmutatja, mi fut belőle. Semmi sem fut belőle, amíg bele nem egyezel.",
   addPlugin: "Klónozza a repót, és megmutatja, mi fut belőle: a build parancsát és a host-kódját. Semmi sem fut belőle, amíg bele nem egyezel.",

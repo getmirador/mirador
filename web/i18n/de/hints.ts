@@ -113,6 +113,9 @@ export const hints: Messages["hints"] = {
   machines: "Andere Computer, auf denen Mirador läuft, etwa ein Server, dessen Agenten weiterarbeiten, während dieser hier schläft.",
   plugins: "Plugins geben dem Agenten eigene Tools auf dem Canvas oder bringen Apps mit, etwa einen Video- oder Google-Docs-Editor. Installiere, aktualisiere und richte sie hier ein.",
   revokeDeviceArmed: "Klicke erneut, um dieses Gerät abzumelden. Es braucht einen neuen Einladungscode, um wieder beizutreten.",
+  letAgentsIn:
+    "Agenten auf jenem Computer dürfen dann die Unterhaltungen dieses Mirador lesen, außer denen von Räumen, und seinen Agenten Aufgaben geben, mit jedem Profil, auch mit einem, das ohne Nachfrage läuft. Ausgeschaltet werden Mirador-Befehle von dort abgewiesen, doch der Computer selbst behält die volle Kontrolle, die jedes deiner Geräte hat.",
+  letOwnAgentsInElsewhere: "Ein Computer kann seine eigenen Agenten nicht selbst hereinlassen. Lass sie auf dem Computer herein, auf dem dieser Mirador läuft, oder von einem anderen deiner Geräte aus, etwa deinem Handy. Hat der Computer keinen Bildschirm, führe dort in einem Terminal mirador let-agents-in aus.",
   officialPlugin: "Eines der offiziellen Mirador-Plugins, aufgeführt im Katalog getmirador/mirador-plugins.",
   installOfficialPlugin: "Klont das Repo des Plugins und zeigt, was davon ausgeführt wird. Nichts davon läuft, bevor du zustimmst.",
   addPlugin: "Klont das Repo und zeigt, was davon ausgeführt wird: seinen Build-Befehl und Host-Code. Nichts davon läuft, bevor du zustimmst.",

@@ -172,6 +172,8 @@ export interface Device {
   joinedAt: number;
   /** When it last connected or left. */
   lastSeenAt: number;
+  /** Whether `mirador` commands of that computer may read this Mirador's conversations and give its agents tasks. */
+  agentsLetIn: boolean;
 }
 
 /** Where a device reaches the host from: its address, and its Tailscale login when it comes through `tailscale serve`. */

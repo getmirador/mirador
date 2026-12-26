@@ -20,6 +20,10 @@ export class SubagentSessions {
       .forEach(([sessionId]) => this.conversationBySession.delete(sessionId));
   }
 
+  known(sessionId: string): string | undefined {
+    return this.conversationBySession.get(sessionId);
+  }
+
   async conversationOf(sessionId: string, waitMs = SESSION_WAIT_MS): Promise<string | undefined> {
     if (!this.conversationBySession.has(sessionId)) await once(this.seen, sessionId, { signal: AbortSignal.timeout(waitMs) }).catch(() => {});
     return this.conversationBySession.get(sessionId);

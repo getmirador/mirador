@@ -12352,9 +12352,22 @@ button.device-revoke:hover:not(:disabled) {
   color: var(--danger);
 }
 
+.device-agents {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: calc(12px * var(--font-scale));
+}
+
 @media (max-width: 640px) {
   .device-seen {
     order: 1;
+    flex-basis: 100%;
+  }
+
+  .device-agents {
+    order: 2;
     flex-basis: 100%;
   }
 }

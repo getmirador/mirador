@@ -392,6 +392,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "address.find": OWNER_ONLY,
   "address.serve": OWNER_ONLY,
   "device.revoke": OWNER_ONLY,
+  "device.set-agents-let-in": OWNER_ONLY,
   "join-request.approve": OWNER_ONLY,
   "join-request.deny": OWNER_ONLY,
   "browser-reader.let-in": OWNER_ONLY,

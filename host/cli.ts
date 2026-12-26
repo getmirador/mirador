@@ -5,13 +5,15 @@ import { windowsPidOf } from "./command-shell.ts";
 import { loadConfig } from "./config.ts";
 import { DeviceService } from "./devices.ts";
 import { JoinRequestService } from "./join-requests.ts";
+import type { MachineAgentsState, MachineAsked } from "./machine-agents.ts";
 import { SIGN_IN_CODE_LIFETIME_MINUTES, SignInCodes, signInLink } from "./sign-in-codes.ts";
 import { exportSettings, SettingsImportCommand } from "./settings-file/command-line.ts";
 import { Store } from "./store.ts";
-import { connectedFrom, deviceStatus, joinedOn, whoseDevice, type DevicesAndPeople } from "../shared/devices.ts";
+import { connectedFrom, deviceStatus, isMiradorDevice, joinedOn, whoseDevice, type DevicesAndPeople } from "../shared/devices.ts";
 import type { JoinRequest, PlanWindowName } from "../shared/model.ts";
 import { isContainerName, isPid, isSshHost, waitSetUpReply, type JobWaitRequest } from "../shared/job-waits.ts";
-import { inviteLink } from "../shared/machines.ts";
+import { inviteLink, machineOption } from "../shared/machines.ts";
+import { AGENT_SESSION_HEADER } from "../shared/protocol.ts";
 import { printableInTerminal, printableLinesInTerminal } from "../shared/written-text.ts";
 import { UsageData } from "./usage-data.ts";
 import { toolReport, usageReport, UsageQueryError, type Finding, type ToolReport, type Totals, type UsageReport } from "./usage-stats.ts";
@@ -22,7 +24,9 @@ const usage = `usage: mirador <command>
   invite           Make a one-time code another browser or app joins this Mirador with
   approve          Let in the devices that ask to join this Mirador, by typing the number each shows
   devices          List the devices that joined this Mirador, and which are connected now
-  conversations    List the conversations, for an agent or a script, such as one on another machine over ssh
+  let-agents-in    Say which of your other computers' agents may use this Mirador, for a computer without a screen
+  machines         List your other computers that run Mirador, and whether each lets agents of this one in
+  conversations    List the conversations, here or with --machine on another computer, for an agent or a script
   read             Print a conversation as text, or wait for the answer to what was last asked there
   ask              Give an agent a task, in a new conversation or one there is, and print its answer
   when-done        Have Mirador wait for a job an agent left running, then send the agent a message (run it from the agent)
@@ -57,24 +61,38 @@ const usageUsage = `usage: mirador usage [--since <12h|7d|2w|date>] [--until <da
   of the period before. --json prints the report as JSON, with the definitions of its numbers and samples of what you
   ask and what agents ask you, for agents and scripts.`;
 
-const conversationsUsage = `usage: mirador conversations [--workspace <name, folder or id>] [--search <text>]
+const ON_ANOTHER_COMPUTER = "  --machine asks another of your computers, named as mirador machines lists it, which must let this one's agents in.";
+
+const machinesUsage = `usage: mirador machines
+
+  Lists your other computers that run Mirador and are joined to this one, and whether each lets agents of this one in.`;
+
+const letAgentsInUsage = `usage: mirador let-agents-in
+
+  Goes through your computers that joined this Mirador and asks whether each one's agents may use it, as the box
+  in Settings → Devices does. Run it in a terminal.`;
+
+const conversationsUsage = `usage: mirador conversations [--workspace <name, folder or id>] [--search <text>] [--machine <name>]
 
   Lists the conversations of the running Mirador, the last active first, at most 50: each one's id, title, workspace,
   profile, state (needs you, working, failed or idle) and last activity. Those working for a room are left out.
-  --search keeps those whose messages hold the text.`;
+  --search keeps those whose messages hold the text.
+${ON_ANOTHER_COMPUTER}`;
 
-const readUsage = `usage: mirador read <conversation id> [--reply]
+const readUsage = `usage: mirador read <conversation id> [--reply] [--machine <name>]
 
   Prints a conversation of the running Mirador as text, after its title and state, with known secrets masked.
-  With --reply, it waits until the latest mirador ask there is done and prints its answer, as ask does.`;
+  With --reply, it waits until the latest mirador ask there is done and prints its answer, as ask does.
+${ON_ANOTHER_COMPUTER}`;
 
-const askUsage = `usage: mirador ask (--workspace <name, folder or id> [--profile <name>] [--title <title>] | --conversation <id>) ["<task>"]   (no task: read it from stdin)
+const askUsage = `usage: mirador ask (--workspace <name, folder or id> [--profile <name>] [--title <title>] | --conversation <id>) [--machine <name>] ["<task>"]   (no task: read it from stdin)
 
   Gives the task to an agent of the running Mirador: in a new conversation of the workspace, on the profile named or
   else the workspace's default, or in a conversation there is, which must not be working or waiting for you.
   It prints the conversation's id on stderr, waits until the work is done, and prints the agent's last message.
   The work goes on if the command is cut off: mirador read <id> --reply then gives the answer.
-  The agent runs with its profile's own settings, so what it asks permission for, you answer in Mirador.`;
+  The agent runs with its profile's own settings, so what it asks permission for, you answer in Mirador.
+${ON_ANOTHER_COMPUTER}`;
 
 const whenDoneUsage = `usage: mirador when-done (--pid <pid> | --container <name>) [--host <user@host>] [--no-resume] [--session <agent session id>] ["<message>"]
 
@@ -182,6 +200,27 @@ async function approve() {
   store.close();
 }
 
+/** For a computer without a screen; it writes the database, which the running host reads anew at each request. */
+async function letAgentsIn(args: string[]) {
+  const parsed = parsedOrUsage("let-agents-in", letAgentsInUsage, () => parseArgs({ args, options: {} }));
+  if (!parsed) return;
+  if (!process.stdin.isTTY) return fail("let-agents-in", "run it in a terminal, as it asks about each computer", 2);
+  const store = new Store(loadConfig().databasePath);
+  const devices = new DeviceService(store);
+  const computers = devices.list().filter(({ personId, name }) => personId === store.ownerId() && isMiradorDevice(name));
+  if (computers.length === 0) console.log("No other computer running Mirador has joined this one. Let one in with mirador invite.");
+  for (const computer of computers) {
+    console.log(`${printableInTerminal(computer.name)}: its agents ${computer.agentsLetIn ? "are" : "are not"} let in.`);
+    const answer = prompt("Let its agents use this Mirador? y, n, or Enter to leave it as it is:")?.trim().toLowerCase();
+    if (answer !== "y" && answer !== "n") console.log("Left as it is.");
+    else {
+      devices.setAgentsLetIn(computer.id, answer === "y");
+      console.log(answer === "y" ? "Let in." : "Not let in.");
+    }
+  }
+  store.close();
+}
+
 /** The running host knows who is connected; without it, the database still knows when each device was last seen. */
 async function listDevices() {
   const config = loadConfig();
@@ -245,11 +284,13 @@ class NotFromAnAgent extends Error {}
 
 const problemWithUsage = (error: unknown, usage: string) => (error instanceof NotFromAnAgent ? error.message : `${(error as Error).message}\n\n${usage}`);
 
+const runningAgentSession = () => process.env.CLAUDE_CODE_SESSION_ID || process.env.PI_SESSION_ID || process.env.CODEX_SESSION_ID;
+
 /** Mirador gives its agents the URL and token, and Claude Code and pi give every command they run its session id; a script started from there inherits all three. */
 function agentConversation(session: string | undefined) {
   const { MIRADOR_URL: url, MIRADOR_SCRIPT_TOKEN: token } = process.env;
   if (!url || !token) throw new NotFromAnAgent("MIRADOR_URL and MIRADOR_SCRIPT_TOKEN are not set; run it from an agent in Mirador, or a script it started");
-  const sessionId = session ?? (process.env.CLAUDE_CODE_SESSION_ID || process.env.PI_SESSION_ID || process.env.CODEX_SESSION_ID);
+  const sessionId = session ?? runningAgentSession();
   if (!sessionId) throw new NotFromAnAgent("none of CLAUDE_CODE_SESSION_ID, PI_SESSION_ID and CODEX_SESSION_ID is set; pass --session");
   const post = (path: string, contentType: string, body: string) =>
     fetch(`${url}/sessions/${encodeURIComponent(sessionId)}/${path}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": contentType }, body }).catch(() => null);
@@ -332,33 +373,66 @@ class HostUnreachable extends Error {}
 /** Calls the running host as `mirador devices` does, on this machine with its own token. */
 async function askHost<Answer>(path: string, body?: Record<string, string | undefined>): Promise<Answer> {
   const { appOrigin, browserToken } = loadConfig();
-  const answer = await fetch(`${appOrigin}/command-line/conversations${path}`, {
+  // The host turns some agents away from other computers, so it hears which one asks about them.
+  const session = path.startsWith("/machines") ? runningAgentSession() : undefined;
+  const answer = await fetch(`${appOrigin}/command-line${path}`, {
     ...(body && { method: "POST", body: JSON.stringify(body) }),
-    headers: { Authorization: `Bearer ${browserToken}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${browserToken}`, "Content-Type": "application/json", ...(session && { [AGENT_SESSION_HEADER]: session }) },
   })
-    .then(async (response) => ({ ok: response.ok, text: await response.text() }))
+    .then(async (response) => ({ ok: response.ok, status: response.status, text: await response.text() }))
     .catch(() => null);
   if (!answer) throw new HostUnreachable(`Mirador is not running at ${appOrigin}.`);
+  if (answer.status === 503) throw new HostUnreachable(printableLinesInTerminal(answer.text));
   if (!answer.ok) throw new Error(printableLinesInTerminal(answer.text));
   return JSON.parse(answer.text) as Answer;
 }
 
-const conversationPath = (conversationId: string) => `/${encodeURIComponent(conversationId)}`;
+/** The conversations of this Mirador, or with `--machine` those of another computer of the user's. */
+const conversationsPath = (machine: string | undefined) => (machine === undefined ? "/conversations" : `/machines/${encodeURIComponent(machine)}/conversations`);
+const conversationPath = (machine: string | undefined, conversationId: string) => `${conversationsPath(machine)}/${encodeURIComponent(conversationId)}`;
 
 function conversationIdFrom(typed: string) {
   if (!/^[\w-]+$/.test(typed)) throw new Error(`"${typed}" is not a conversation id`);
   return typed;
 }
 
+/** `.` and `..` would be taken as folders in the address the host is asked at. */
+function machineFrom(typed: string | undefined) {
+  if (typed !== undefined && ["", ".", ".."].includes(typed.trim())) throw new Error(`"${typed}" is not a computer's name`);
+  return typed;
+}
+
 const minuteOf = (at: number) => new Date(at).toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" });
 
-async function conversations(args: string[]) {
-  const options = { workspace: { type: "string" }, search: { type: "string" } } as const;
-  const parsed = parsedOrUsage("conversations", conversationsUsage, () => parseArgs({ args, options }).values);
+const MACHINE_STATES: Record<MachineAgentsState, string> = {
+  "lets agents in": "lets agents of this computer in",
+  "does not let agents in": "does not let agents of this computer in: the user can, there, in Settings → Devices",
+  "signed out": "signed this computer out",
+  "older Mirador": "runs an older Mirador, which can't be asked",
+  "not answering": "not answering",
+};
+
+async function machines(args: string[]) {
+  const parsed = parsedOrUsage("machines", machinesUsage, () => parseArgs({ args, options: {} }));
   if (!parsed) return;
+  await endingOnProblem("machines", async () => {
+    const listed = await askHost<MachineAsked[]>("/machines");
+    if (listed.length === 0) return console.log("No other computer of yours is joined to this Mirador. Join one under Machines on its page.");
+    printColumns(listed.map(({ name, state }) => [name, MACHINE_STATES[state]]));
+  });
+}
+
+async function conversations(args: string[]) {
+  const options = { workspace: { type: "string" }, search: { type: "string" }, machine: { type: "string" } } as const;
+  const parsed = parsedOrUsage("conversations", conversationsUsage, () => {
+    const { machine, ...query } = parseArgs({ args, options }).values;
+    return { machine: machineFrom(machine), query };
+  });
+  if (!parsed) return;
+  const { machine, query } = parsed;
   await endingOnProblem("conversations", async () => {
-    const { conversations: listed, leftOut } = await askHost<ConversationListing>(`?${new URLSearchParams(parsed as Record<string, string>)}`);
-    const narrowed = Object.keys(parsed).length > 0;
+    const { conversations: listed, leftOut } = await askHost<ConversationListing>(`${conversationsPath(machine)}?${new URLSearchParams(query as Record<string, string>)}`);
+    const narrowed = Object.keys(query).length > 0;
     if (listed.length === 0) return console.log(narrowed ? "No conversation matches." : "There are no conversations yet.");
     printColumns(listed.map(({ id, title, workspace, profile, state, lastActivity }) => [id, title, workspace, profile, state, minuteOf(lastActivity)]));
     if (leftOut > 0) process.stderr.write(`${counted(leftOut, "conversation")} left out; narrow the list with --workspace or --search.\n`);
@@ -367,65 +441,70 @@ async function conversations(args: string[]) {
 
 async function read(args: string[]) {
   const parsed = parsedOrUsage("read", readUsage, () => {
-    const { values, positionals } = parseArgs({ args, options: { reply: { type: "boolean" } }, allowPositionals: true });
+    const { values, positionals } = parseArgs({ args, options: { reply: { type: "boolean" }, machine: { type: "string" } }, allowPositionals: true });
     if (positionals.length !== 1) throw new Error("name one conversation");
-    return { ...values, conversationId: conversationIdFrom(positionals[0]!) };
+    return { ...values, machine: machineFrom(values.machine), conversationId: conversationIdFrom(positionals[0]!) };
   });
   if (!parsed) return;
   await endingOnProblem("read", async () => {
-    if (parsed.reply) return printAnswer("read", parsed.conversationId);
-    const { title, state, text } = await askHost<ConversationRead>(conversationPath(parsed.conversationId));
-    console.log(`${printableInTerminal(title)} (${state})\n\n${printableLinesInTerminal(text)}`);
+    if (parsed.reply) return printAnswer("read", parsed.machine, parsed.conversationId);
+    const { title, state, text } = await askHost<ConversationRead>(conversationPath(parsed.machine, parsed.conversationId));
+    console.log(`${printableInTerminal(title)} (${printableInTerminal(state)})\n\n${printableLinesInTerminal(text)}`);
   });
 }
 
 async function ask(args: string[]) {
   const parsed = parsedOrUsage("ask", askUsage, () => {
-    const options = { workspace: { type: "string" }, conversation: { type: "string" }, profile: { type: "string" }, title: { type: "string" } } as const;
+    const options = { workspace: { type: "string" }, conversation: { type: "string" }, profile: { type: "string" }, title: { type: "string" }, machine: { type: "string" } } as const;
     const { values, positionals } = parseArgs({ args, options, allowPositionals: true });
     const { workspace, conversation, profile, title } = values;
     if ((workspace === undefined) === (conversation === undefined)) throw new Error("say where to ask with either --workspace or --conversation");
     if (conversation !== undefined && (profile !== undefined || title !== undefined)) throw new Error("--profile and --title go with --workspace: a conversation keeps its own");
     if (conversation !== undefined) conversationIdFrom(conversation);
+    const machine = machineFrom(values.machine);
     const typed = positionals.join(" ").trim();
     if (!typed && process.stdin.isTTY) throw new Error("no task given");
-    return { ...values, typed };
+    return { ...values, machine, typed };
   });
   if (!parsed) return;
-  const { workspace, conversation, profile, title, typed } = parsed;
+  const { workspace, conversation, profile, title, machine, typed } = parsed;
   const task = typed || withoutFinalNewlines(await Bun.stdin.text());
   if (!task.trim()) return fail("ask", `the task is empty\n\n${askUsage}`, 2);
   await endingOnProblem("ask", async () => {
-    const { conversationId, after } =
+    const asked =
       conversation === undefined
-        ? await askHost<Asked>("", { workspace, profile, title, task })
-        : await askHost<Asked>(`${conversationPath(conversation)}/messages`, { task });
-    process.stderr.write(`Conversation ${conversationId}. If this command is cut off, mirador read ${conversationId} --reply gives the answer.\n`);
-    await printAnswer("ask", conversationId, after);
+        ? await askHost<Asked>(conversationsPath(machine), { workspace, profile, title, task })
+        : await askHost<Asked>(`${conversationPath(machine, conversation)}/messages`, { task });
+    const conversationId = printableInTerminal(asked.conversationId);
+    const there = machine === undefined ? "" : ` ${machineOption(machine)}`;
+    process.stderr.write(`Conversation ${conversationId}. If this command is cut off, mirador read ${conversationId} --reply${there} gives the answer.\n`);
+    await printAnswer("ask", machine, conversationId, asked.after);
   });
 }
 
 const WAITED_FOR: Record<AnswerWaitedFor, string> = { permission: "a permission request", question: "a question", network: "a network connection to allow" };
 
-function whatHoldsUp({ waitingFor, continuesAt }: Extract<AskedReply, { working: true }>) {
-  if (waitingFor !== null) return `It waits for you in Mirador: ${WAITED_FOR[waitingFor]}.`;
+function whatHoldsUp({ waitingFor, continuesAt }: Extract<AskedReply, { working: true }>, machine: string | undefined) {
+  const there = machine === undefined ? "" : ` on ${printableInTerminal(machine)}`;
+  if (waitingFor !== null) return `It waits for you in Mirador${there}: ${WAITED_FOR[waitingFor]}.`;
   return continuesAt === null ? null : `Its plan's usage limit is reached; it goes on by itself at ${minuteOf(continuesAt)}.`;
 }
 
 const REPLY_POLLED_EVERY_MS = 1_000;
-/** Mirador may be restarting, which leaves its conversations at work. */
+const REPLY_FROM_ANOTHER_COMPUTER_POLLED_EVERY_MS = 2_000;
+/** Mirador may be restarting, or another computer away for a moment, which leaves the conversations at work. */
 const UNREACHABLE_HOST_RETRIED_FOR_MS = 2 * 60_000;
 
 /** Waits until what was asked is done, then prints only the answer on stdout. */
-async function printAnswer(command: string, conversationId: string, after?: number) {
-  const { text, ended, problem } = await settledReply(conversationId, after);
+async function printAnswer(command: string, machine: string | undefined, conversationId: string, after?: number) {
+  const { text, ended, problem } = await settledReply(machine, conversationId, after);
   if (text !== null) console.log(printableLinesInTerminal(text));
   if (ended !== "finished") fail(command, problem ? printableLinesInTerminal(problem) : `the turn ${ended === "stopped" ? "was stopped" : "failed"}`, 1);
   else if (text === null) process.stderr.write("The turn finished without a reply in words.\n");
 }
 
-async function settledReply(conversationId: string, after: number | undefined) {
-  const path = `${conversationPath(conversationId)}/reply${after === undefined ? "" : `?after=${after}`}`;
+async function settledReply(machine: string | undefined, conversationId: string, after: number | undefined) {
+  const path = `${conversationPath(machine, conversationId)}/reply${after === undefined ? "" : `?after=${after}`}`;
   let reachedAt = Date.now();
   let unreachable = false;
   let told: string | null = null;
@@ -435,15 +514,15 @@ async function settledReply(conversationId: string, after: number | undefined) {
       if (!reply.working) return reply;
       reachedAt = Date.now();
       unreachable = false;
-      const heldUp = whatHoldsUp(reply);
+      const heldUp = whatHoldsUp(reply, machine);
       if (heldUp !== null && heldUp !== told) process.stderr.write(`${heldUp}\n`);
       told = heldUp;
     } catch (error) {
       if (!(error instanceof HostUnreachable) || Date.now() - reachedAt > UNREACHABLE_HOST_RETRIED_FOR_MS) throw error;
-      if (!unreachable) process.stderr.write(`${error.message} Trying again for ${UNREACHABLE_HOST_RETRIED_FOR_MS / 60_000} minutes, in case it restarts.\n`);
+      if (!unreachable) process.stderr.write(`${error.message} Trying again for ${UNREACHABLE_HOST_RETRIED_FOR_MS / 60_000} minutes, in case it ${machine === undefined ? "restarts" : "comes back"}.\n`);
       unreachable = true;
     }
-    await Bun.sleep(REPLY_POLLED_EVERY_MS);
+    await Bun.sleep(machine === undefined ? REPLY_POLLED_EVERY_MS : REPLY_FROM_ANOTHER_COMPUTER_POLLED_EVERY_MS);
   }
 }
 
@@ -616,6 +695,8 @@ const commands = new Map<string, (args: string[]) => void | Promise<void>>([
   ["invite", invite],
   ["approve", approve],
   ["devices", listDevices],
+  ["let-agents-in", letAgentsIn],
+  ["machines", machines],
   ["conversations", conversations],
   ["read", read],
   ["ask", ask],

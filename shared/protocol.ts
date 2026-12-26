@@ -122,6 +122,8 @@ export interface TerminalSplit {
 export const TOKEN_COOKIE = "mirador_token";
 /** The header the phone sends its token in, as no page it shows can set a header on the phone's own requests. */
 export const TOKEN_HEADER = "mirador-token";
+/** The agent session `mirador` runs in, which it says when it asks about the user's other computers. */
+export const AGENT_SESSION_HEADER = "mirador-agent-session";
 /** How the host closes the sockets of a person it took out of the last room they were in, whose devices it revoked with that. */
 export const OUT_OF_ROOMS_CLOSE_CODE = 4410;
 /**
@@ -570,6 +572,8 @@ export type ClientMessage =
   | { type: "address.find"; requestId: string }
   | { type: "address.serve"; requestId: string }
   | { type: "device.revoke"; deviceId: string }
+  /** Whether `mirador` commands of that computer may use this Mirador; a computer can't let its own in. */
+  | { type: "device.set-agents-let-in"; deviceId: string; letIn: boolean }
   /** number is what the approver typed: the number the device asking shows. */
   | { type: "join-request.approve"; requestId: string; joinRequestId: string; number: string }
   | { type: "join-request.deny"; joinRequestId: string }

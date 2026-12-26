@@ -59,6 +59,7 @@ export const problems: Messages["problems"] = {
     "room-agent-turn-not-started": "Az ágens nem tudta elkezdeni a körét. Hogy miért, azt csak a szoba tulajdonosa látja.",
     "room-approval-not-yours": "A szoba ágenseinek kéréseire csak a szoba tulajdonosa és jóváhagyói válaszolhatnak.",
     "only-the-owner": "Ezt csak a gép tulajdonosa teheti meg.",
+    "agents-let-in-from-itself": "Egy számítógép nem engedheti be a saját ágenseit. Engedd be őket azon a számítógépen, amelyen ez a Mirador fut, vagy egy másik készülékedről.",
     "room-guests-only-write": "A szoba vendége írhat a szobában, de nem jelölhet meg ágenst, és nem válaszolhat szálban.",
     "room-reader-in-browser": "Aki böngészőben olvas, csak azt olvassa, amihez beengedték: más szobába nem kerülhet, és a szerepe nem változtatható.",
     "room-person-unknown": "Ezt a személyt nem ismeri ez a gép, vagy ő a gép tulajdonosa, aki minden szobában benne van.",

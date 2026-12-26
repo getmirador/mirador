@@ -16,13 +16,14 @@ const MOST_LISTED = 50;
 /** A conversation asked from another machine can ask back, and so on without end. */
 export const MOST_ASKED_AT_WORK = 5;
 
-const ANSWERS_WAITED_FOR = ["permission", "question", "network"] as const;
+export const ANSWERS_WAITED_FOR = ["permission", "question", "network"] as const;
 export type AnswerWaitedFor = (typeof ANSWERS_WAITED_FOR)[number];
 
 /** A finished or failed turn that waits to be seen waits for no answer. */
 const answerWaitedFor = (waitingFor: WaitingFor | null): AnswerWaitedFor | null => ANSWERS_WAITED_FOR.find((each) => each === waitingFor) ?? null;
 
-export type ConversationState = "needs you" | "working" | "failed" | "idle";
+export const CONVERSATION_STATES = ["needs you", "working", "failed", "idle"] as const;
+export type ConversationState = (typeof CONVERSATION_STATES)[number];
 
 export interface ListedConversation {
   id: string;
@@ -80,7 +81,7 @@ type Conversations = Pick<ConversationService, "list" | "get" | "send" | "startF
 
 /**
  * What `mirador conversations`, `read` and `ask` do in the running host, for an agent or a script, often of another
- * machine over ssh. Conversations that work for a room are as if there were none: room text drives them.
+ * computer. Conversations that work for a room are as if there were none: room text drives them.
  */
 export class CommandLineConversations {
   /** The latest ask of each conversation asked, by the event it came after. */
@@ -119,7 +120,7 @@ export class CommandLineConversations {
     };
   }
 
-  async start(request: unknown): Promise<Asked> {
+  async start(request: unknown, otherComputer?: string): Promise<Asked> {
     const task = taskIn(request);
     const workspaceName = textIn(request, "workspace");
     if (!workspaceName) throw new Error("Name the workspace.");
@@ -130,7 +131,7 @@ export class CommandLineConversations {
     this.refuseOverTheLimit();
     this.starting += 1;
     try {
-      const { id } = await this.conversations.startFromScript(workspace.id, askedFromCommandLine(task), title, profile);
+      const { id } = await this.conversations.startFromScript(workspace.id, askedFromCommandLine(task, otherComputer), title, profile);
       this.asked.set(id, 0);
       return { conversationId: id, after: 0 };
     } finally {
@@ -138,7 +139,7 @@ export class CommandLineConversations {
     }
   }
 
-  ask(conversationId: string, request: unknown): Asked {
+  ask(conversationId: string, request: unknown, otherComputer?: string): Asked {
     const task = taskIn(request);
     const conversation = this.existing(conversationId);
     if (answerWaitedFor(conversation.waitingFor)) throw new Error(`Conversation ${conversationId} waits for you: answer it in Mirador first.`);
@@ -149,7 +150,7 @@ export class CommandLineConversations {
     const after = this.store.lastEventSeq(conversationId);
     this.asked.set(conversationId, after);
     // Its promise settles only when the turn ends.
-    this.conversations.send(conversationId, askedFromCommandLine(task), [], { fromScript: true }).catch(() => {});
+    this.conversations.send(conversationId, askedFromCommandLine(task, otherComputer), [], { fromScript: true }).catch(() => {});
     return { conversationId, after };
   }
 

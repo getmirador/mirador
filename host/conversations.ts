@@ -155,7 +155,7 @@ import { claudeCommand } from "./acp/claude-program.ts";
 import { backgroundTasksDisabledInSettings, NO_PROTECTIONS, protectionsKept, settingsFiles, userModelKept, type SettingSource } from "./acp/claude-protections.ts";
 import { ALL_OF_CLAUDE_SETUP, environmentInRoom, NO_ENVIRONMENT_CHOICES, NONE_OF_CLAUDE_SETUP, profileVariablesInRoom, roomSetupFingerprint, type EnvironmentChoices } from "../shared/room-agent-setup.ts";
 import { canvasFollowUp, canvasUseOf, isCanvasFollowUp, type TurnToolCall } from "./canvas/reply-check.ts";
-import { ANSWER_SPAN_EVENTS, answerSpan, withoutAskFraming } from "./command-line-asks.ts";
+import { ANSWER_SPAN_EVENTS, answerSpan, isAskedFromCommandLine, withoutAskFraming } from "./command-line-asks.ts";
 import { HarnessProcess, type AgentLaunch, type ClassifierNoteRequest, type ConfigValue } from "./acp/harness.ts";
 import type { SessionInSandbox } from "./sandbox/agent-guidance.ts";
 import { repositoryHooksOff } from "./sandbox/hooks-off.ts";
@@ -3571,7 +3571,7 @@ export class ConversationService {
           ...handover,
           ...(slashCommand ? [] : this.takeRestartWords(conversationId)),
           ...heldAlertWords,
-          ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds)),
+          ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds, isAskedFromCommandLine(text))),
           ...canvasGuidance,
         ];
         const conversationBeforePrompt = this.store.findConversation(conversationId);
@@ -3809,6 +3809,17 @@ export class ConversationService {
       }),
     });
     if (followUp) this.sendFromMirador(conversationId, followUp);
+  }
+
+  /** Why its agent may not have `mirador` ask the user's other computers, or null when it may. */
+  whyAsksNoOtherComputer(conversationId: string): string | null {
+    const conversation = this.get(conversationId);
+    if (worksForARoom(conversation)) return "An agent working for a room doesn't ask the user's other computers.";
+    if (conversation.inSandbox) return "An agent in a sandbox doesn't ask the user's other computers.";
+    if (conversation.sideChatOf) return "A side chat doesn't ask the user's other computers.";
+    if (this.answersTheCommandLine(conversationId)) return "A task of `mirador ask` isn't passed on to the user's other computers. Say in your answer what needs asking there.";
+    const delegatedBy = conversation.startedBy?.conversationId;
+    return delegatedBy !== undefined && this.store.hasConversation(delegatedBy) ? this.whyAsksNoOtherComputer(delegatedBy) : null;
   }
 
   /** Whether its latest work is for `mirador ask`, which gives back the last message, one after a job's end or a restart too. */
@@ -5890,6 +5901,15 @@ export class ConversationService {
     return this.sessions.conversationOf(sessionId) ?? this.subagentSessions.conversationOf(sessionId);
   }
 
+  /** As `conversationOfSession`, without waiting for a session not heard of yet, and also one that is closed now. */
+  knownConversationOfSession(sessionId: string): string | undefined {
+    return (
+      this.sessions.conversationOf(sessionId) ??
+      this.subagentSessions.known(sessionId) ??
+      this.store.listConversations().find(({ acpSessionId }) => acpSessionId === sessionId)?.id
+    );
+  }
+
   private isOnSession(conversationId: string, sessionId: string) {
     return this.store.hasConversation(conversationId) && this.get(conversationId).acpSessionId === sessionId;
   }
@@ -6785,7 +6805,8 @@ export class ConversationService {
     const switchWords = sideChatSwitchWords(runtime);
     this.showHeldBackReply(conversationId);
     runtime.steerInFlight = true;
-    const outcome = await this.promptContent(conversationId, withNotes(notes, text), imageIds)
+    const carriesAnAsk = messages.some((message) => isAskedFromCommandLine(message.text));
+    const outcome = await this.promptContent(conversationId, withNotes(notes, text), imageIds, carriesAnAsk)
       .then((prompt) => (this.oldestOwnToolCall(runtime) ? TOOL_CALL_OPENED_MEANWHILE : harness.steer(sessionId, [...switchWords, ...prompt])))
       .catch((error: unknown) => `failed: ${errorMessage(error)}`);
     runtime.steerInFlight = false;
@@ -7021,10 +7042,10 @@ export class ConversationService {
     runtime.restartContext = mergeRestartBackgroundContext(runtime.restartContext, context);
   }
 
-  private async promptContent(conversationId: string, text: string, imageIds: string[]): Promise<acp.ContentBlock[]> {
+  private async promptContent(conversationId: string, text: string, imageIds: string[], carriesAnAsk: boolean): Promise<acp.ContentBlock[]> {
     const images = await Promise.all(imageIds.map((imageId) => this.images.contentBlock(conversationId, imageId)));
     const conversation = this.get(conversationId);
-    const endsInMiradorsWords = worksForARoom(conversation) && readsFilesNamedInLastBlock(conversation.harness);
+    const endsInMiradorsWords = (carriesAnAsk || worksForARoom(conversation)) && readsFilesNamedInLastBlock(conversation.harness);
     return [{ type: "text", text }, ...images, ...(endsInMiradorsWords ? [{ type: "text" as const, text: END_OF_OTHERS_WORDS }] : [])];
   }
 

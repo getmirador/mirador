@@ -1,15 +1,27 @@
 import { endsTurnWithSpend, type ConversationEvent, type StoredEvent } from "../shared/model.ts";
+import { shownToAgents } from "../shared/rooms.ts";
 import { isCanvasFollowUp } from "./canvas/reply-check.ts";
 
-const FRAMING =
-  "[Sent with `mirador ask` by another agent or a script, not typed by the user. Your last message goes back as the answer, so put the whole answer in it, and any question too: whoever asked sees neither the canvas nor your other messages. Do the work in this conversation, and don't pass it on with `mirador ask`.]\n\n";
 /** How every version's framing begins, so asks made before an update are still known. */
 const FRAMING_BEGINS = "[Sent with `mirador ask`";
+const FRAMING_ENDS =
+  ", not typed by the user. Your last message goes back as the answer, so put the whole answer in it, and any question too: whoever asked sees neither the canvas nor your other messages. Do the work in this conversation, and don't pass it on with `mirador ask`.]\n\n";
 
-/** What the agent is sent for a task of `mirador ask`; the line ahead of it also keeps a task such as /clear from running as a command. */
-export const askedFromCommandLine = (task: string) => `${FRAMING}${task}`;
+const askedBy = (otherComputer: string | undefined) =>
+  otherComputer === undefined ? "by another agent or a script" : `by an agent or a script on another computer of the user's, “${shownToAgents(otherComputer)}”`;
 
-export const withoutAskFraming = (text: string) => (text.startsWith(FRAMING) ? text.slice(FRAMING.length) : text);
+/**
+ * What the agent is sent for a task of `mirador ask`, asked here or on the user's computer named `otherComputer`; the
+ * line ahead of it also keeps a task such as /clear from running as a command.
+ */
+export const askedFromCommandLine = (task: string, otherComputer?: string) => `${FRAMING_BEGINS} ${askedBy(otherComputer)}${FRAMING_ENDS}${task}`;
+
+export const isAskedFromCommandLine = (text: string) => text.startsWith(FRAMING_BEGINS);
+
+export function withoutAskFraming(text: string) {
+  const framingEndsAt = isAskedFromCommandLine(text) ? text.indexOf(FRAMING_ENDS) : -1;
+  return framingEndsAt < 0 ? text : text.slice(framingEndsAt + FRAMING_ENDS.length);
+}
 
 /** The events `answerSpan` is told by. */
 export const ANSWER_SPAN_EVENTS = ["user-message", "turn-end", "error"] as const satisfies ConversationEvent["type"][];
@@ -21,7 +33,7 @@ export interface AnswerSpan {
 }
 
 /** A turn carried on after a restart or an error repeats or follows its message, and is the same work. */
-const isAsk = (event: ConversationEvent) => event.type === "user-message" && event.fromScript === true && !event.continuesTurn && event.text.startsWith(FRAMING_BEGINS);
+const isAsk = (event: ConversationEvent) => event.type === "user-message" && event.fromScript === true && !event.continuesTurn && isAskedFromCommandLine(event.text);
 
 /** Another ask, Mirador's canvas follow-up, whose reply would replace the answer, or a message the owner typed, other than an answer to the agent's question. */
 function isOtherWork(event: ConversationEvent) {

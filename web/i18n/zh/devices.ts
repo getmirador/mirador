@@ -164,6 +164,7 @@ export const devices: Messages["devices"] = {
     personsDevice: (person) => `${person}，仅限房间`,
     revokeArmed: "撤销？",
     revoke: "撤销",
+    letAgentsIn: "允许它的 Agent 进入",
     none: "还没有设备加入。",
   },
   joinRequest: {

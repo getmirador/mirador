@@ -30,6 +30,7 @@ import {
   type KeepAwake,
   type ClientAddress,
   type FoundAddress,
+  type Device,
   type ListedDevice,
   type PromptTemplate,
   type PublicAddress,
@@ -49,7 +50,7 @@ import { avatarProblem } from "../shared/avatar.ts";
 import { joinRequestNotification } from "../shared/system-notifications.ts";
 import { NOTIFICATION_KINDS, type PushNotifications } from "./push-notifications.ts";
 import type { PushRelayRequest } from "../shared/push.ts";
-import { canvasAssetsOriginOnLoopback, DESKTOP_APP_CODE_PARAMETER, OUT_OF_ROOMS_CLOSE_CODE, PROFILE_LAUNCH_PARAMETER, TOKEN_COOKIE, TOKEN_HEADER, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
+import { AGENT_SESSION_HEADER, canvasAssetsOriginOnLoopback, DESKTOP_APP_CODE_PARAMETER, OUT_OF_ROOMS_CLOSE_CODE, PROFILE_LAUNCH_PARAMETER, TOKEN_COOKIE, TOKEN_HEADER, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
 import { claudeProgramLookUps, claudeProgramReport } from "./acp/claude-program.ts";
 import { installedHarnesses } from "./acp/harnesses.ts";
 import { agentProgramsOf } from "./agent-programs.ts";
@@ -100,7 +101,8 @@ import { RoomPresenceService } from "./room-presence.ts";
 import { broughtAgentNamesIn, conversationBehindStandIn, isReadable, namesOthersGoBy, namesShownIn, personView } from "./person-view.ts";
 import { sharedPagePart } from "./shared-page.ts";
 import { scrubbingOf } from "./share-scrubbing.ts";
-import { CommandLineConversations } from "./command-line-conversations.ts";
+import { CommandLineConversations, type Asked } from "./command-line-conversations.ts";
+import { AGENTS_NOT_LET_IN, MachineAgents, MachineNotAnswering } from "./machine-agents.ts";
 import { scrubbedRawOutput, shareName } from "./shared-view.ts";
 import { shareBecomingRoom, startedFromPart } from "./started-from.ts";
 import { invitedInto, isShareLasting, isShareRoom, isShareVisibility, linkReaderPersonId, linkReaderRoomIdOf, shareExpiresAfterSaving, type ShareLasting, type ShareVisibility } from "../shared/shares.ts";
@@ -1262,8 +1264,8 @@ export function startServer(services: HostServices) {
 
   async function scriptRequestText(request: Request) {
     if (Number(request.headers.get("content-length") ?? 0) > MAX_SCRIPT_MESSAGE_BYTES) return null;
-    const text = await request.text();
-    return text.length > MAX_SCRIPT_MESSAGE_BYTES ? null : text;
+    const bytes = await readStreamWithin(request.body, MAX_SCRIPT_MESSAGE_BYTES);
+    return bytes && new TextDecoder().decode(bytes);
   }
 
   async function receiveScriptMessage(request: Bun.BunRequest<"/sessions/:sessionId/messages">) {
@@ -3429,6 +3431,13 @@ export function startServer(services: HostServices) {
         );
       case "device.revoke":
         return revokeDevices([message.deviceId]);
+      case "device.set-agents-let-in": {
+        // Compared as the database has it: SQLite also finds a device by an id sent in a list of one.
+        const device = store.findDevice(message.deviceId);
+        if (message.letIn && device && socket.data.deviceId === device.id) throw new HostProblemError({ code: "agents-let-in-from-itself" });
+        if (device) devices.setAgentsLetIn(device.id, message.letIn);
+        return sendDevicesToEveryPage();
+      }
       case "settings.set-public-address":
         return reply({ type: "settings.saved", requestId: message.requestId, ...problemSaving(() => savePublicAddressFromSettings(message.address)) });
       case "settings.set-network":
@@ -3883,11 +3892,18 @@ export function startServer(services: HostServices) {
     return parsedJson(body);
   }
 
-  const listConversationsForCommandLine = (request: Request) =>
-    answerCommandLine(request, async () => {
-      const query = new URL(request.url).searchParams;
-      return commandLineConversations.list({ workspace: query.get("workspace"), search: query.get("search") });
-    });
+  function listingAskedBy(request: Request) {
+    const query = new URL(request.url).searchParams;
+    return { workspace: query.get("workspace"), search: query.get("search") };
+  }
+
+  function replyAskedAfter(request: Request) {
+    const after = new URL(request.url).searchParams.get("after");
+    if (after !== null && !/^\d+$/.test(after)) throw new Error(`"after" must be an event's number.`);
+    return after === null ? undefined : Number(after);
+  }
+
+  const listConversationsForCommandLine = (request: Request) => answerCommandLine(request, async () => commandLineConversations.list(listingAskedBy(request)));
 
   const startConversationForCommandLine = (request: Request) => answerCommandLine(request, async () => commandLineConversations.start(await askedByCommandLine(request)));
 
@@ -3898,20 +3914,121 @@ export function startServer(services: HostServices) {
     answerCommandLine(request, async () => commandLineConversations.ask(request.params.conversationId, await askedByCommandLine(request)));
 
   const replyToCommandLine = (request: Bun.BunRequest<"/command-line/conversations/:conversationId/reply">) =>
-    answerCommandLine(request, async () => {
-      const after = new URL(request.url).searchParams.get("after");
-      if (after !== null && !/^\d+$/.test(after)) throw new Error(`"after" must be an event's number.`);
-      return commandLineConversations.reply(request.params.conversationId, after === null ? undefined : Number(after));
+    answerCommandLine(request, async () => commandLineConversations.reply(request.params.conversationId, replyAskedAfter(request)));
+
+  /** The owner's computer each request to an "/agents/" route was let in for. */
+  const askingDevices = new WeakMap<Request, Device>();
+
+  /** Guards every "/agents/" route, on every listener: only `mirador` on a computer of the owner's passes, never a page. */
+  function lettingOwnAgentsIn(path: string, handler: RouteHandler): RouteHandler {
+    return (request, server) => {
+      if (!hasAllowedHost(request)) return new Response("forbidden host", { status: 403 });
+      if (request.headers.has("origin") || request.headers.has("sec-fetch-site")) return new Response("forbidden", { status: 403 });
+      const signedIn = ownersDeviceByHeader(request);
+      const device = signedIn?.deviceId ? store.findDevice(signedIn.deviceId) : undefined;
+      if (!device) return new Response("unauthorized", { status: 401 });
+      if (path !== "/agents/access" && !device.agentsLetIn) {
+        console.log(`agents of “${device.name}” were refused, as they aren't let in`);
+        return new Response(AGENTS_NOT_LET_IN, { status: 403 });
+      }
+      // The network and tunnel listeners close a request that is quiet for 10 s, and starting an agent can take longer.
+      (server as Bun.Server<SocketData>).timeout(request, 120);
+      askingDevices.set(request, device);
+      return handler(request, server);
+    };
+  }
+
+  const guardingAgentRoutes = <R extends Record<string, unknown>>(routes: R) =>
+    withEachHandler(routes, (path, handler) => (path.startsWith("/agents/") ? lettingOwnAgentsIn(path, handler) : handler));
+
+  /** Says in the log what a computer's agents did, never the task or the search text. */
+  async function answerAgents<T>(request: Request, done: (answer: T) => string, work: (device: Device) => T | Promise<T>) {
+    const device = askingDevices.get(request)!;
+    return answeringProblems(async () => {
+      const answer = await work(device);
+      console.log(`agents of “${device.name}” ${done(answer)}`);
+      return answer;
     });
+  }
+
+  const agentsAccess = (request: Request) => Response.json({ letIn: askingDevices.get(request)!.agentsLetIn });
+
+  const listConversationsForAgents = (request: Request) => {
+    const asked = listingAskedBy(request);
+    return answerAgents(
+      request,
+      () => (asked.search === null ? "listed the conversations" : "searched the conversations"),
+      () => commandLineConversations.list(asked),
+    );
+  };
+
+  const startConversationForAgents = (request: Request) =>
+    answerAgents(
+      request,
+      ({ conversationId }: Asked) => `started conversation ${conversationId}`,
+      async (device) => commandLineConversations.start(await askedByCommandLine(request), device.name),
+    );
+
+  const readConversationForAgents = (request: Bun.BunRequest<"/agents/conversations/:conversationId">) =>
+    answerAgents(
+      request,
+      () => `read conversation ${request.params.conversationId}`,
+      () => commandLineConversations.read(request.params.conversationId),
+    );
+
+  const askConversationForAgents = (request: Bun.BunRequest<"/agents/conversations/:conversationId/messages">) =>
+    answerAgents(
+      request,
+      ({ conversationId }: Asked) => `asked conversation ${conversationId}`,
+      async (device) => commandLineConversations.ask(request.params.conversationId, await askedByCommandLine(request), device.name),
+    );
+
+  const replyToAgents = (request: Bun.BunRequest<"/agents/conversations/:conversationId/reply">) =>
+    answeringProblems(async () => commandLineConversations.reply(request.params.conversationId, replyAskedAfter(request)));
+
+  const machineAgents = new MachineAgents(store, tunnels);
+
+  /**
+   * A brake, not a boundary, as an agent can leave its session out: it keeps words from a room, a sandbox or another
+   * computer's task from going on by `mirador` to a computer that may never have let their source in.
+   */
+  function answerAboutOtherComputers(request: Request, work: () => Promise<unknown>) {
+    return answerCommandLine(request, async () => {
+      const sessionId = request.headers.get(AGENT_SESSION_HEADER);
+      const conversationId = sessionId ? conversations.knownConversationOfSession(sessionId) : undefined;
+      const refusal = conversationId === undefined ? null : conversations.whyAsksNoOtherComputer(conversationId);
+      if (refusal) throw new Error(refusal);
+      return work();
+    });
+  }
+
+  const listMachinesForCommandLine = (request: Request) => answerAboutOtherComputers(request, () => machineAgents.machines());
+
+  const listConversationsThere = (request: Bun.BunRequest<"/command-line/machines/:machine/conversations">) =>
+    answerAboutOtherComputers(request, () => machineAgents.list(request.params.machine, listingAskedBy(request)));
+
+  const startConversationThere = (request: Bun.BunRequest<"/command-line/machines/:machine/conversations">) =>
+    answerAboutOtherComputers(request, async () => machineAgents.start(request.params.machine, await askedByCommandLine(request)));
+
+  const readConversationThere = (request: Bun.BunRequest<"/command-line/machines/:machine/conversations/:conversationId">) =>
+    answerAboutOtherComputers(request, () => machineAgents.read(request.params.machine, request.params.conversationId));
+
+  const askConversationThere = (request: Bun.BunRequest<"/command-line/machines/:machine/conversations/:conversationId/messages">) =>
+    answerAboutOtherComputers(request, async () => machineAgents.ask(request.params.machine, request.params.conversationId, await askedByCommandLine(request)));
+
+  const replyFromThere = (request: Bun.BunRequest<"/command-line/machines/:machine/conversations/:conversationId/reply">) =>
+    answerAboutOtherComputers(request, () => machineAgents.reply(request.params.machine, request.params.conversationId, replyAskedAfter(request)));
 
   /** For `mirador import-settings`, which leaves the saving to the running host, as Settings does. */
   async function answerCommandLine(request: Request, work: () => Promise<unknown>) {
-    const refused = refusedAgentRequest(request, config.browserToken);
-    if (refused) return refused;
+    return refusedAgentRequest(request, config.browserToken) ?? answeringProblems(work);
+  }
+
+  async function answeringProblems(work: () => Promise<unknown>) {
     try {
       return Response.json((await work()) ?? null);
     } catch (error) {
-      return new Response(shownProblemOf(error).problem, { status: 400 });
+      return new Response(shownProblemOf(error).problem, { status: error instanceof MachineNotAnswering ? 503 : 400 });
     }
   }
 
@@ -3955,7 +4072,7 @@ export function startServer(services: HostServices) {
 
   const webBundle = config.developmentMode ? null : new WebBundle(joinPath(import.meta.dir, "../web/index.html"));
 
-  const routesForDevices = refusingPeople({
+  const deviceRoutes = {
     "/": webBundle ? (request: Request) => webBundle.servePage(request) : index,
     "/share/": webBundle ? (request: Request) => webBundle.servePage(request) : index,
     "/join": { POST: join },
@@ -4001,7 +4118,13 @@ export function startServer(services: HostServices) {
     "/mirador-ca.pem": serveAuthority,
     "/mirador-here": here,
     "/tunnel": { POST: registerTunnel },
-  } satisfies RouteHandlers<typeof DEVICE_ROUTES>);
+    "/agents/access": { GET: agentsAccess },
+    "/agents/conversations": { GET: listConversationsForAgents, POST: startConversationForAgents },
+    "/agents/conversations/:conversationId": { GET: readConversationForAgents },
+    "/agents/conversations/:conversationId/messages": { POST: askConversationForAgents },
+    "/agents/conversations/:conversationId/reply": { GET: replyToAgents },
+  } satisfies RouteHandlers<typeof DEVICE_ROUTES>;
+  const routesForDevices = refusingPeople(guardingAgentRoutes(deviceRoutes));
   const routesForThisMachine = refusingPeople({
     "/auth": authenticate,
     "/sign-in-codes": { POST: mintSignInCode },
@@ -4016,6 +4139,11 @@ export function startServer(services: HostServices) {
     "/command-line/conversations/:conversationId": { GET: readConversationForCommandLine },
     "/command-line/conversations/:conversationId/messages": { POST: askConversationForCommandLine },
     "/command-line/conversations/:conversationId/reply": { GET: replyToCommandLine },
+    "/command-line/machines": { GET: listMachinesForCommandLine },
+    "/command-line/machines/:machine/conversations": { GET: listConversationsThere, POST: startConversationThere },
+    "/command-line/machines/:machine/conversations/:conversationId": { GET: readConversationThere },
+    "/command-line/machines/:machine/conversations/:conversationId/messages": { POST: askConversationThere },
+    "/command-line/machines/:machine/conversations/:conversationId/reply": { GET: replyFromThere },
     "/settings-import/plan": { POST: planImportForCommandLine },
     "/settings-import": { POST: importForCommandLine },
     "/settings-import/plugins": { POST: offerPluginForCommandLine },

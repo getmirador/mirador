@@ -74,7 +74,9 @@ const TEMPLATES_OFFERED_BEFORE_TRACKING = ["default-deep-pr-review"];
 /** Set once the conversations from before they kept their agent's commands have them filled in from their events. */
 const AGENT_COMMANDS_FILLED = "agent_commands_filled";
 
-const deviceColumns = "id, name, person_id AS personId, joined_at AS joinedAt, last_seen_at AS lastSeenAt";
+const deviceColumns = "id, name, person_id AS personId, joined_at AS joinedAt, last_seen_at AS lastSeenAt, agents_let_in AS agentsLetIn";
+type DeviceRow = Omit<Device, "agentsLetIn"> & { agentsLetIn: number };
+const toDevice = (row: DeviceRow): Device => ({ ...row, agentsLetIn: row.agentsLetIn === 1 });
 const joinRequestColumns = `id, secret_hash AS secretHash, name, from_address AS fromAddress, tailscale_user AS tailscaleUser,
   authority_fingerprint AS authorityFingerprint, commitment, machine_nonce AS machineNonce, requester_nonce AS requesterNonce, answer, device_id AS deviceId, expires_at AS expiresAt`;
 
@@ -379,6 +381,7 @@ const addedColumns = [
   { table: "workspaces", column: "default_profile_id", definition: "TEXT" },
   { table: "machines", column: "relay_port", definition: "INTEGER" },
   { table: "machines", column: "device_token", definition: "TEXT" },
+  { table: "devices", column: "agents_let_in", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "machines", column: "authority", definition: "TEXT" },
   { table: "machines", column: "color", definition: "TEXT" },
   { table: "machines", column: "host_id", definition: "TEXT" },
@@ -4183,14 +4186,24 @@ export class Store {
   }
 
   listDevices(): Device[] {
-    return this.db.query(`SELECT ${deviceColumns} FROM devices ORDER BY joined_at`).all() as Device[];
+    return (this.db.query(`SELECT ${deviceColumns} FROM devices ORDER BY joined_at`).all() as DeviceRow[]).map(toDevice);
+  }
+
+  findDevice(id: string): Device | undefined {
+    const row = this.db.query(`SELECT ${deviceColumns} FROM devices WHERE id = ?`).get(id) as DeviceRow | null;
+    return row ? toDevice(row) : undefined;
   }
 
   findDeviceByTokenHash(tokenHash: string): Device | undefined {
-    return (this.db.query(`SELECT ${deviceColumns} FROM devices WHERE token_hash = ?`).get(tokenHash) as Device | null) ?? undefined;
+    const row = this.db.query(`SELECT ${deviceColumns} FROM devices WHERE token_hash = ?`).get(tokenHash) as DeviceRow | null;
+    return row ? toDevice(row) : undefined;
   }
 
-  insertDevice({ id, name, personId, joinedAt, lastSeenAt }: Device, tokenHash: string) {
+  setDeviceAgentsLetIn(id: string, letIn: boolean) {
+    this.db.query("UPDATE devices SET agents_let_in = ? WHERE id = ?").run(letIn === true ? 1 : 0, id);
+  }
+
+  insertDevice({ id, name, personId, joinedAt, lastSeenAt }: Omit<Device, "agentsLetIn">, tokenHash: string) {
     this.db
       .query("INSERT INTO devices (id, name, person_id, token_hash, joined_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, name, personId, tokenHash, joinedAt, lastSeenAt);

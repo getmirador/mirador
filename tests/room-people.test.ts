@@ -258,6 +258,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "address.find": true,
   "address.serve": true,
   "device.revoke": true,
+  "device.set-agents-let-in": true,
   "join-request.approve": true,
   "join-request.deny": true,
   "browser-reader.let-in": true,
@@ -583,6 +584,7 @@ async function routesRefusedTo(token: string) {
       .replace(":seq", "1")
       .replace(":index", "0")
       .replace(":sessionId", "session")
+      .replace(":machine", "machine")
       .replace(":id", "request");
   const refused: string[] = [];
   for (const [path, method] of routes) {

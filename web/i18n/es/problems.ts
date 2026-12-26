@@ -59,6 +59,7 @@ export const problems: Messages["problems"] = {
     "room-agent-turn-not-started": "El agente no pudo empezar su turno. Solo el propietario de la sala ve por qué.",
     "room-approval-not-yours": "Solo el propietario de la sala y sus aprobadores pueden responder a las solicitudes de sus agentes.",
     "only-the-owner": "Solo el propietario de la máquina puede hacer eso.",
+    "agents-let-in-from-itself": "Un equipo no puede dejar entrar a sus propios agentes. Hazlo en el equipo donde se ejecuta este Mirador o desde otro dispositivo tuyo.",
     "room-guests-only-write": "Un invitado de la sala escribe en ella, pero no etiqueta agentes ni responde en hilos.",
     "room-reader-in-browser": "Quien lee en un navegador solo lee aquello a lo que se le dejó entrar: no entra en otra sala y su papel no cambia.",
     "room-person-unknown": "Esta máquina no conoce a esa persona, o es su propietario, que está en todas las salas.",

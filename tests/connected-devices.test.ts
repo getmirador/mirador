@@ -39,7 +39,7 @@ describe("Hub.deviceConnections", () => {
 });
 
 describe("device wording", () => {
-  const device = (id: string, connection: DeviceConnection | null): ListedDevice => ({ id, name: id, personId: "owner", joinedAt: 0, lastSeenAt: Date.now() - 3 * 3_600_000, connection });
+  const device = (id: string, connection: DeviceConnection | null): ListedDevice => ({ id, name: id, personId: "owner", joinedAt: 0, lastSeenAt: Date.now() - 3 * 3_600_000, agentsLetIn: false, connection });
 
   test("a connected device says how many pages it has open, or that it listens in the background; another when it was last seen", () => {
     expect(deviceStatus(device("a", { ...laptopAddress, pages: 1 }))).toBe("connected now, 1 page open");
@@ -70,7 +70,7 @@ describe("device wording", () => {
 });
 
 describe("whose device mirador devices says it is", () => {
-  const device = (personId: string): ListedDevice => ({ id: personId, name: personId, personId, joinedAt: 0, lastSeenAt: 0, connection: null });
+  const device = (personId: string): ListedDevice => ({ id: personId, name: personId, personId, joinedAt: 0, lastSeenAt: 0, agentsLetIn: false, connection: null });
   const people = [
     { id: "owner", name: "Ann", color: null, number: 1001 },
     { id: "dora", name: "Dora", color: null, number: 1002 },

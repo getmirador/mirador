@@ -59,6 +59,7 @@ export const problems: Messages["problems"] = {
     "room-agent-turn-not-started": "Der Agent konnte seine Runde nicht beginnen. Warum, sieht nur der Besitzer des Raums.",
     "room-approval-not-yours": "Nur der Besitzer des Raums und seine Genehmiger können die Anfragen seiner Agenten beantworten.",
     "only-the-owner": "Das kann nur der Besitzer dieser Maschine.",
+    "agents-let-in-from-itself": "Ein Computer kann seine eigenen Agenten nicht selbst hereinlassen. Lass sie auf dem Computer herein, auf dem dieser Mirador läuft, oder von einem anderen deiner Geräte aus.",
     "room-guests-only-write": "Ein Gast des Raums schreibt darin, markiert aber keinen Agenten und antwortet in keinem Thread.",
     "room-reader-in-browser": "Wer im Browser liest, liest nur, wozu er hereingelassen wurde: Er kommt in keinen anderen Raum, und seine Rolle bleibt, wie sie ist.",
     "room-person-unknown": "Diese Person kennt die Maschine nicht, oder sie ist ihr Besitzer, der in jedem Raum ist.",

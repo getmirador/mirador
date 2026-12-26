@@ -107,6 +107,9 @@ export const hints = {
   machines: "Other computers running Mirador, such as a server whose agents keep working while this one sleeps.",
   plugins: "Plugins give the agent tools of its own on the canvas, or bring apps such as a video or a Google Docs editor. Install, update and set them up here.",
   revokeDeviceArmed: "Click again to sign this device out. It needs a new invite code to join again.",
+  letAgentsIn:
+    "Agents on that computer may then read this Mirador's conversations, except rooms', and give its agents tasks, on any profile, also one that runs without asking. Off, Mirador's commands there are refused, but the computer itself keeps the full control every device of yours has.",
+  letOwnAgentsInElsewhere: "A computer can't let its own agents in. Do it on the computer this Mirador runs on, or from another device of yours, such as your phone. If that computer has no screen, run mirador let-agents-in in a terminal there.",
   officialPlugin: "One of the official Mirador plugins, listed in the getmirador/mirador-plugins catalog.",
   installOfficialPlugin: "Clones the plugin's repo and shows what of it runs. Nothing of it runs until you agree.",
   addPlugin: "Clones the repo and shows what of it runs: its build command and host code. Nothing of it runs until you agree.",

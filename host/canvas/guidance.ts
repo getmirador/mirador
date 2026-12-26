@@ -1,5 +1,6 @@
 import type { CatalogPlugin } from "../../shared/apps.ts";
 import type { HarnessId } from "../../shared/model.ts";
+import { oneLine } from "../../shared/written-text.ts";
 import { PLUGIN_LOAD_TOOL, TITLE_CONVERSATION_TOOL, USE_TOOL_TOOL } from "./tool-names.ts";
 
 /**
@@ -13,6 +14,8 @@ export interface CanvasPluginGuidance {
   often: string[];
   onRequest?: string[];
   useToolNames?: string[];
+  /** Told after the plugins' lines, each as a section of its own. */
+  sections?: string[];
 }
 
 export const NO_CANVAS_PLUGINS: CanvasPluginGuidance = { toolNames: [], instructions: [], often: [] };
@@ -74,13 +77,16 @@ const pluginsOnRequest = (lines: string[] = []) =>
  */
 export const getsPluginLinesInSystemPrompt = (harness: HarnessId | undefined) => harness === "claude";
 
-export const withoutPluginLines = (plugins: CanvasPluginGuidance): CanvasPluginGuidance => ({ ...plugins, instructions: [], onRequest: [], useToolNames: [] });
+export const withoutPluginLines = (plugins: CanvasPluginGuidance): CanvasPluginGuidance => ({ ...plugins, instructions: [], onRequest: [], useToolNames: [], sections: [] });
 
 /** The plugins' lines of the canvas server's instructions, for the agents that get them in their system prompt instead. */
 export function canvasPluginInstructions(plugins = NO_CANVAS_PLUGINS) {
   const lines = `${pluginsOnRequest(plugins.onRequest)}${pluginToolLines(plugins)}`;
-  return lines === "" ? "" : `# Canvas plugins\nMirador's plugins add these to the canvas server, whose tools are named mcp__canvas__<tool>.${lines}`;
+  const listed = lines === "" ? "" : `# Canvas plugins\nMirador's plugins add these to the canvas server, whose tools are named mcp__canvas__<tool>.${lines}`;
+  return [listed, ...(plugins.sections ?? [])].filter(Boolean).join("\n\n");
 }
+
+const sectionsAfter = (sections: string[] = []) => sections.map((section) => `\n\n${section}`).join("");
 
 export interface MediaGuidanceAvailability {
   image: boolean;
@@ -137,7 +143,7 @@ Rendering environment: every page renders in a sandboxed iframe with NO network 
 - three.js (ES modules): <script type="module">import * as THREE from "three"; import { OrbitControls } from "three/addons/controls/OrbitControls.js";</script>
 - D3 v7: <script src="${assetsOrigin}/d3.min.js"></script> (global d3)
 - Mermaid: <script src="${assetsOrigin}/mermaid.min.js"></script><script>mermaid.initialize({ startOnLoad: true, theme: getComputedStyle(document.documentElement).colorScheme === "dark" ? "dark" : "default" })</script> with <pre class="mermaid">...</pre>
-When someone is viewing the conversation, show and ask report back script errors and failed Mermaid diagrams on their pages so you can fix them.${mediaGuidanceLine(mediaAvailability)}${pluginsOnRequest(plugins.onRequest)}${pluginToolLines(plugins)}`;
+When someone is viewing the conversation, show and ask report back script errors and failed Mermaid diagrams on their pages so you can fix them.${mediaGuidanceLine(mediaAvailability)}${pluginsOnRequest(plugins.onRequest)}${pluginToolLines(plugins)}${sectionsAfter(plugins.sections)}`;
 }
 
 /** Claude Code, Codex and Vibe publish a title after their first turn; the others are asked to name their conversation instead. */
@@ -162,3 +168,7 @@ Pages are much easier for the user to read than long terminal text, so reach for
 - ask: every choice you would otherwise put to the user in text, including "which approach?", "help me decide" and "should I go ahead?". Give the options, mark what you recommend with recommended: true, give an option its file when the user chooses between sounds, videos or pictures, and add a preview when it helps.${linesAfter(plugins.often)}
 - Keep pages lean: plain semantic HTML and a little CSS, no decoration for its own sake.
 - Plain text stays right for short answers, single facts and code the user will copy.`;
+
+/** For an owner's agent, which the user may want something of on another computer of theirs. */
+export const otherComputersGuidance = (names: string[]) => `# The user's other computers
+They run Mirador too: ${names.map((name) => `“${oneLine(name)}”`).join(", ")}. When the user wants something done, looked up or asked there, run \`mirador machines\` first: it says which of them let agents of this computer in. On one that does, \`mirador ask --machine <name> --workspace <name> < task.txt\` gives an agent there a task and prints its answer, and \`mirador conversations --machine <name>\` and \`mirador read <id> --machine <name>\` show the conversations there. For a long task, leave the command running in the background and wait for it with when-done. On one that doesn't, only tell the user that agents of this computer aren't let in there and that they let them in on that computer, in Settings → Devices: don't look for another way in, such as ssh or its page. Ask another computer only when the user wants it.`;

@@ -40,6 +40,7 @@ test("a Codex conversation replies, runs commands and uses the canvas tools", as
   const dialog = await createProfile(page, PROFILE, scriptedCodexEnvironment(model, host.root), "", "Codex");
   await dialog.getByRole("button", { name: "Close" }).click();
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${PROFILE} · Codex` });
+  execFileSync("bun", [join(import.meta.dirname, "seed-joined-machine.ts"), join(host.dataDir, "state.sqlite"), "Elsewhere"]);
   await startConversation(page);
   await expect(page.locator(".chat-header:visible .conversation-settings-toggle")).toHaveAttribute("data-agent", "Codex");
 
@@ -67,6 +68,7 @@ test("a Codex conversation replies, runs commands and uses the canvas tools", as
 
 test("Codex hears the canvas server's instructions with the canvas tools", () => {
   expect(model.namespaceDescription("mcp__canvas")).toContain(CANVAS_RENDERING_RULES);
+  expect(model.namespaceDescription("mcp__canvas")).toContain("# The user's other computers\nThey run Mirador too: “Elsewhere”.");
 });
 
 test("a command Codex runs messages its own conversation with mirador message, and Codex reads it", async () => {

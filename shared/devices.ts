@@ -2,6 +2,14 @@ import type { DeviceConnection, ListedDevice, Person } from "./model.ts";
 import { PERSON_WITHOUT_A_NAME, personGoesBy } from "./people.ts";
 import { relativeTimeOf } from "./relative-time.ts";
 
+const MIRADOR_DEVICE = "Mirador on ";
+
+/** What a Mirador that joins another goes by there. */
+export const miradorDeviceName = (machineName: string) => `${MIRADOR_DEVICE}${machineName}`;
+
+/** Whether the device is a computer that runs Mirador itself, so it has agents to let in, unlike a phone or a browser. */
+export const isMiradorDevice = (name: string) => name.startsWith(MIRADOR_DEVICE);
+
 export const joinedOn = (at: number, locale?: string) => new Date(at).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
 
 const pagesOpen = (pages: number) => (pages === 0 ? "in the background" : pages === 1 ? "1 page open" : `${pages} pages open`);

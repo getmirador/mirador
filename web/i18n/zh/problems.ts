@@ -59,6 +59,7 @@ export const problems: Messages["problems"] = {
     "room-agent-turn-not-started": "Agent 无法开始它的轮次。只有房间的所有者能看到原因。",
     "room-approval-not-yours": "只有房间的所有者和批准人才能回应其 Agent 的请求。",
     "only-the-owner": "只有这台机器的所有者才能这样做。",
+    "agents-let-in-from-itself": "电脑不能自己放行它上面的 Agent。请在运行这个 Mirador 的电脑上，或从你的另一台设备上放行。",
     "room-guests-only-write": "房间的访客可以在房间里发言，但不能标记 Agent，也不能在话题中跟进。",
     "room-reader-in-browser": "在浏览器中阅读的人只能阅读获准进入的内容：不能加入其他房间，角色也不能更改。",
     "room-person-unknown": "这台机器不认识此人，或此人是机器的所有者，所有者在每个房间里。",

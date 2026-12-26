@@ -64,7 +64,7 @@ import type { Hub } from "../hub.ts";
 import { profileNamed } from "../profiles.ts";
 import type { Store } from "../store.ts";
 import type { PluginCatalog } from "../plugin-catalog.ts";
-import { enableablePluginsGuidance, NO_CANVAS_PLUGINS, offeredPluginsGuidance, PLUGIN_ENABLE_TOOL, PLUGIN_INSTALL_TOOL, type CanvasPluginGuidance, type EnableablePlugin } from "./guidance.ts";
+import { enableablePluginsGuidance, NO_CANVAS_PLUGINS, offeredPluginsGuidance, otherComputersGuidance, PLUGIN_ENABLE_TOOL, PLUGIN_INSTALL_TOOL, type CanvasPluginGuidance, type EnableablePlugin } from "./guidance.ts";
 import { BUILT_IN_CANVAS_TOOLS, PLUGIN_GUIDE_TOOL, PLUGIN_LOAD_TOOL, USE_TOOL_TOOL } from "./tool-names.ts";
 import type { CanvasNote } from "./notes.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
@@ -695,11 +695,18 @@ export class CanvasPlugins {
           };
     const finalize = (combined: CanvasPluginGuidance) => (inWorkspaceSandbox ? combined : this.withOfferedPlugins(withEnableable(combined)));
     const added = addedByPlugin.flatMap(({ added }) => added ?? []);
-    return finalize({
+    const finalized = finalize({
       ...guidance,
       instructions: [...added.flatMap(({ instructions }) => instructions ?? []), ...guidance.instructions],
       often: [...guidance.often, ...added.flatMap(({ often }) => often ?? [])],
     });
+    const mayAskOtherComputers = conversation !== undefined && !conversation.inSandbox && !conversation.sideChatOf;
+    return mayAskOtherComputers ? this.withOtherComputers(finalized) : finalized;
+  }
+
+  private withOtherComputers(guidance: CanvasPluginGuidance): CanvasPluginGuidance {
+    const names = this.store.listMachines().flatMap(({ name, joined, asPerson }) => (joined && !asPerson ? [name] : []));
+    return names.length === 0 ? guidance : { ...guidance, sections: [otherComputersGuidance(names)] };
   }
 
   /** Plugins enabled for owner conversations on a profile (outside rooms and sandboxes). */
@@ -746,7 +753,7 @@ export class CanvasPlugins {
       instructions: [...added.flatMap(({ instructions }) => instructions ?? []), ...guidance.instructions, ...enableablePluginsGuidance(enableable)],
       often: [...guidance.often, ...added.flatMap(({ often }) => often ?? [])],
     };
-    return this.withOfferedPlugins(withEnableable);
+    return this.withOtherComputers(this.withOfferedPlugins(withEnableable));
   }
 
   /** The plugins that load on request and the conversation hasn't asked for already: the same for its whole session, as plugin_load is loaded up front. */

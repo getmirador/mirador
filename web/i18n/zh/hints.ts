@@ -105,6 +105,9 @@ export const hints: Messages["hints"] = {
   machines: "运行 Mirador 的其他电脑，例如在这台电脑休眠时 Agent 仍能继续工作的服务器。",
   plugins: "插件为 Agent 提供画布上的额外工具，或带来视频、Google Docs 编辑器之类的应用。在这里安装、更新和设置它们。",
   revokeDeviceArmed: "再次点击，将让这台设备退出登录。它需要新的邀请码才能再次加入。",
+  letAgentsIn:
+    "开启后，那台电脑上的 Agent 可以读取这个 Mirador 的对话（房间的除外），并用任意配置给这里的 Agent 下达任务，包括不经询问就运行的配置。关闭时，那边的 Mirador 命令会被拒绝，但那台电脑本身仍拥有你每台设备都有的完全控制权。",
+  letOwnAgentsInElsewhere: "电脑不能自己放行它上面的 Agent。请在运行这个 Mirador 的电脑上，或从你的另一台设备（例如手机）上放行。如果那台电脑没有屏幕，请在它的终端里运行 mirador let-agents-in。",
   officialPlugin: "官方 Mirador 插件之一，列在 getmirador/mirador-plugins 目录中。",
   installOfficialPlugin: "克隆插件的仓库，并显示其中会运行的内容。在你同意之前，它的任何内容都不会运行。",
   addPlugin: "克隆仓库，并显示其中会运行的内容：构建命令和 host 代码。在你同意之前，它的任何内容都不会运行。",
