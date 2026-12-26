@@ -1,10 +1,10 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NewerVersionWatcher, newerCommits, newerRelease, newerVersionLookup, pullCheckout } from "../host/newer-version.ts";
-import { isNewerVersion, newerVersionKey, newerVersionLabel, type NewerVersion } from "../shared/newer-version.ts";
+import { NewerVersionWatcher, newerCommits, newerNightly, newerRelease, newerVersionLookup, pullCheckout } from "../host/newer-version.ts";
+import { isNewerBuild, isNewerVersion, isNightly, newerVersionKey, newerVersionLabel, nightlyNumber, updatesUrl, type NewerVersion } from "../shared/newer-version.ts";
 
 describe("comparing versions", () => {
   test("compares each part as a number", () => {
@@ -31,6 +31,106 @@ describe("comparing versions", () => {
     expect(newerVersionLabel(commits)).toBe("3 new commits on origin/main");
     expect(newerVersionLabel({ ...commits, commits: 1 })).toBe("1 new commit on origin/main");
     expect([newerVersionKey(release), newerVersionKey(commits)]).toEqual(["0.4.0", "abc123"]);
+  });
+});
+
+describe("comparing nightly builds", () => {
+  test("reads a nightly's number, and nothing from any other version", () => {
+    expect(nightlyNumber("0.27.0-nightly.2825")).toBe(2825);
+    expect(["0.27.0", "0.4.0-rc1", "nightly", "0.27.0-nightly", "0.27.0-nightly.1a", "v0.27.0-nightly.1"].map(nightlyNumber)).toEqual([null, null, null, null, null, null]);
+    expect([isNightly("0.27.0-nightly.1"), isNightly("0.27.0")]).toEqual([true, false]);
+  });
+
+  test("goes by the number between two nightlies, whatever release they are on the way to", () => {
+    expect(isNewerBuild("0.27.0-nightly.10", "0.27.0-nightly.9")).toBe(true);
+    expect(isNewerBuild("0.28.0-nightly.11", "0.27.0-nightly.10")).toBe(true);
+    expect(isNewerBuild("0.27.0-nightly.9", "0.27.0-nightly.10")).toBe(false);
+    expect(isNewerBuild("0.27.0-nightly.9", "0.27.0-nightly.9")).toBe(false);
+    expect(isNewerBuild("0.28.0-nightly.9", "0.27.0-nightly.10")).toBe(false);
+  });
+
+  test("never offers a nightly a release, nor a release a nightly", () => {
+    expect(isNewerBuild("0.28.0", "0.27.0-nightly.10")).toBe(false);
+    expect(isNewerBuild("0.28.0-nightly.10", "0.27.0")).toBe(false);
+  });
+
+  test("compares two releases as versions", () => {
+    expect(isNewerBuild("0.28.0", "0.27.0")).toBe(true);
+    expect(isNewerBuild("0.27.0", "0.27.0")).toBe(false);
+    expect(isNewerBuild("0.26.0", "0.27.0")).toBe(false);
+  });
+
+  test("updates a nightly from the nightly release, and a release from the latest one", () => {
+    expect(updatesUrl("0.27.0-nightly.2825")).toBe("https://github.com/getmirador/mirador/releases/download/nightly");
+    expect(updatesUrl("0.27.0")).toBe("https://github.com/getmirador/mirador/releases/latest/download");
+  });
+});
+
+describe("the published nightly", () => {
+  const RUNNING = "0.27.0-nightly.10";
+  const os = { darwin: "macos", linux: "linux", win32: "win" }[process.platform as "darwin" | "linux" | "win32"];
+  const UPDATE_FILE = `stable-${os}-${process.arch}-update.json`;
+  let answer: () => Response = () => new Response(null, { status: 404 });
+  const asked: string[] = [];
+  const github = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) => {
+      asked.push(new URL(request.url).pathname);
+      return answer();
+    },
+  });
+  const address = `http://127.0.0.1:${github.port}/nightly`;
+  const source = mkdtempSync(join(tmpdir(), "mirador-nightly-source-"));
+  afterAll(() => {
+    github.stop(true);
+    rmSync(source, { recursive: true, force: true });
+  });
+
+  const newer = (version: string): NewerVersion => ({ kind: "release", version, url: "https://github.com/getmirador/mirador/releases/tag/nightly" });
+
+  test("is newer when this platform's update.json names a later one", async () => {
+    answer = () => Response.json({ version: "0.27.0-nightly.11" });
+    asked.length = 0;
+
+    expect(await newerNightly(RUNNING, address)).toEqual(newer("0.27.0-nightly.11"));
+    expect(asked).toEqual([`/nightly/${UPDATE_FILE}`]);
+  });
+
+  test("is nothing to show when it is this one, an older one or no nightly at all", async () => {
+    for (const version of [RUNNING, "0.27.0-nightly.9", "0.28.0", undefined]) {
+      answer = () => Response.json({ version });
+      expect(await newerNightly(RUNNING, address)).toBeNull();
+    }
+  });
+
+  test("is nothing to show before this platform has one", async () => {
+    answer = () => new Response("Not Found", { status: 404 });
+    expect(await newerNightly(RUNNING, address)).toBeNull();
+  });
+
+  test("can't be told when GitHub fails or can't be reached", async () => {
+    answer = () => new Response("unavailable", { status: 503 });
+    await expect(newerNightly(RUNNING, address)).rejects.toThrow("GitHub answered 503");
+    await expect(newerNightly(RUNNING, "http://127.0.0.1:9/nightly")).rejects.toThrow("Couldn't reach GitHub");
+  });
+
+  test("is what a nightly host without a checkout looks for, instead of the latest release", async () => {
+    answer = () => Response.json({ version: "0.27.0-nightly.11", tag_name: "v9.0.0" });
+    const latestRelease = `http://127.0.0.1:${github.port}/latest`;
+
+    expect(await newerVersionLookup(source, latestRelease, RUNNING, address)(true)).toEqual(newer("0.27.0-nightly.11"));
+    expect(await newerVersionLookup(source, latestRelease, "0.27.0", address)(true)).toMatchObject({ version: "9.0.0" });
+  });
+
+  test("is asked for at the nightly release's own address", async () => {
+    const fetching = spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 404 }));
+    try {
+      expect(await newerVersionLookup(source, "http://127.0.0.1:9/unused", RUNNING)(true)).toBeNull();
+      expect(fetching.mock.calls.map(([url]) => url)).toEqual([`https://github.com/getmirador/mirador/releases/download/nightly/${UPDATE_FILE}`]);
+    } finally {
+      fetching.mockRestore();
+    }
   });
 });
 

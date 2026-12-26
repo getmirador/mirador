@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { isNewerVersion, releasePage, type NewerVersion } from "../shared/newer-version.ts";
+import { isNewerBuild, isNewerVersion, isNightly, NIGHTLY_TAG, releasePage, updatesUrl, type NewerVersion } from "../shared/newer-version.ts";
 import { MIRADOR_VERSION } from "../shared/version.ts";
 import { environmentWithoutPrompts, GIT_WITH_OWNERS_HOOKS, GIT_WITHOUT_REPOSITORY_PROGRAMS } from "./git-environment.ts";
 import { Lookout } from "./lookout.ts";
@@ -56,20 +56,37 @@ export async function pullCheckout(checkout: string): Promise<string | null> {
 }
 
 /** GitHub answers 404 while the repository is private or nothing is published yet, which leaves nothing to show. */
-export async function newerRelease(latestReleaseUrl: string, current = MIRADOR_VERSION): Promise<NewerVersion | null> {
-  const response = await fetch(latestReleaseUrl, { headers: { Accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(GIVE_UP_AFTER_MILLISECONDS) }).catch(() => {
+async function publishedAt<Published>(url: string, headers: Record<string, string> = {}): Promise<Published | null> {
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(GIVE_UP_AFTER_MILLISECONDS) }).catch(() => {
     throw new HostProblemError({ code: "newer-version-github-unreachable" });
   });
   if (response.status === 404) return null;
   if (!response.ok) throw new HostProblemError({ code: "newer-version-github-answered", status: response.status });
-  const { tag_name: tag } = (await response.json()) as { tag_name?: unknown };
+  return (await response.json()) as Published;
+}
+
+export async function newerRelease(latestReleaseUrl: string, current = MIRADOR_VERSION): Promise<NewerVersion | null> {
+  const release = await publishedAt<{ tag_name?: unknown }>(latestReleaseUrl, { Accept: "application/vnd.github+json" });
+  const tag = release?.tag_name;
   if (typeof tag !== "string") return null;
   const version = tag.replace(/^v/, "");
   return isNewerVersion(version, current) ? { kind: "release", version, url: releasePage(tag) } : null;
 }
 
-/** A host with `.git` in its own source directory runs from a checkout; a release's copy of the source has none. */
-export const newerVersionLookup = (sourceDir: string, latestReleaseUrl: string) =>
-  existsSync(join(sourceDir, ".git")) ? (fetching: boolean) => newerCommits(sourceDir, fetching) : () => newerRelease(latestReleaseUrl);
+const UPDATE_PLATFORM_NAMES: Partial<Record<NodeJS.Platform, string>> = { darwin: "macos", linux: "linux", win32: "win" };
+
+/** Reads the file the desktop app updates itself from, so the host and the app find the same nightly. */
+export async function newerNightly(current = MIRADOR_VERSION, address = updatesUrl(current)): Promise<NewerVersion | null> {
+  const update = await publishedAt<{ version?: unknown }>(`${address}/stable-${UPDATE_PLATFORM_NAMES[process.platform]}-${process.arch}-update.json`);
+  const version = update?.version;
+  if (typeof version !== "string" || !isNewerBuild(version, current)) return null;
+  return { kind: "release", version, url: releasePage(NIGHTLY_TAG) };
+}
+
+/** A host with `.git` in its own source directory runs from a checkout; a release's or a nightly's copy of the source has none. */
+export function newerVersionLookup(sourceDir: string, latestReleaseUrl: string, current = MIRADOR_VERSION, nightlyAddress = updatesUrl(current)) {
+  if (existsSync(join(sourceDir, ".git"))) return (fetching: boolean) => newerCommits(sourceDir, fetching);
+  return isNightly(current) ? () => newerNightly(current, nightlyAddress) : () => newerRelease(latestReleaseUrl, current);
+}
 
 export class NewerVersionWatcher extends Lookout<NewerVersion> {}

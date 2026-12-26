@@ -103,7 +103,7 @@ run_in_container --volume "$results:/results" --env "RELEASE=$release" "mirador-
       # after install, so the self-update check builds and installs a pair aimed at the local server (leaving /results untouched).
       echo "== build and install a local-update base release"
       cd /tmp/mirador
-      sed -i "s#baseUrl: \`https://github.com/\${RELEASES_REPOSITORY}/releases/latest/download\`#baseUrl: \"http://127.0.0.1:4699\"#" desktop/electrobun.config.ts
+      sed -i "s#baseUrl: updatesUrl(MIRADOR_VERSION)#baseUrl: \"http://127.0.0.1:4699\"#" desktop/electrobun.config.ts
       grep -q "baseUrl: \"http://127.0.0.1:4699\"" desktop/electrobun.config.ts || { echo "could not point electrobun.config.ts at the local update server"; exit 1; }
       cd desktop && bun run build:release > /results/build-base.log 2>&1 || { echo "the local-update base release failed to build"; tail -20 /results/build-base.log; exit 1; }
       "$tools/zig-zstd" decompress -i "artifacts/stable-linux-$a-Mirador.tar.zst" -o /tmp/old.tar --no-timing > /dev/null
@@ -117,7 +117,7 @@ run_in_container --volume "$results:/results" --env "RELEASE=$release" "mirador-
 
       echo "== build the release after this one"
       cd /tmp/mirador
-      next_version=$(bun -e "const [major, minor, patch] = require(\"./shared/version.ts\").MIRADOR_VERSION.split(\".\"); console.log([major, minor, Number(patch) + 1].join(\".\"))")
+      next_version=$(bun -e "console.log(require(\"./shared/version.ts\").MIRADOR_VERSION.replace(/\d+$/, (last) => Number(last) + 1))")
       sed -i "s/^export const MIRADOR_VERSION = .*/export const MIRADOR_VERSION = \"$next_version\";/" shared/version.ts
       cd desktop && bun run build:release > /results/build-next.log 2>&1 || { echo "the next release failed to build"; tail -20 /results/build-next.log; exit 1; }
 

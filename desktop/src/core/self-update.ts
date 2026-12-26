@@ -1,4 +1,4 @@
-import { isNewerVersion, type NewerVersion } from "../../../shared/newer-version.ts";
+import { isNewerBuild, type NewerVersion } from "../../../shared/newer-version.ts";
 
 const CHECK_EVERY_MILLISECONDS = 6 * 60 * 60 * 1000;
 const RETRY_UNCHECKED_MILLISECONDS = 10 * 60 * 1000;
@@ -135,7 +135,7 @@ export class SelfUpdate {
     // A check that could not reach the latest release tells nothing new, so what it offered stays, a downloaded update too.
     const build = await ports.published().catch(() => undefined);
     if (build === undefined) return;
-    if (!build || !isNewerVersion(build.version, ports.currentVersion)) {
+    if (!build || !isNewerBuild(build.version, ports.currentVersion)) {
       this.needsFreshDownload = false;
       this.resetRetries();
       return this.show(null);

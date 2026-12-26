@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { machOFiles, newestNotarytool } from "../desktop/scripts/sign-macos-app.ts";
+import { LOGIN_KEYCHAIN, machOFiles, newestNotarytool, notaryCredentials } from "../desktop/scripts/sign-macos-app.ts";
 
 const app = mkdtempSync(join(tmpdir(), "mirador-sign-"));
 afterAll(() => rmSync(app, { recursive: true, force: true }));
@@ -76,4 +76,11 @@ test.skipIf(process.platform === "win32")("notarizing uses the newest notarytool
 
 test("without an Xcode's notarytool, notarizing goes through xcrun", () => {
   expect(newestNotarytool(join(app, "no-applications"))).toEqual(["xcrun", "notarytool"]);
+});
+
+test("notarizing reads its key from the login keychain, unless the environment names another keychain", () => {
+  const readingFrom = (keychain: string) => ["--keychain-profile", "mirador-notary", "--keychain", keychain];
+  expect(notaryCredentials({})).toEqual(readingFrom(LOGIN_KEYCHAIN));
+  expect(notaryCredentials({ MIRADOR_NOTARY_KEYCHAIN: "" })).toEqual(readingFrom(LOGIN_KEYCHAIN));
+  expect(notaryCredentials({ MIRADOR_NOTARY_KEYCHAIN: "/tmp/nightly.keychain-db" })).toEqual(readingFrom("/tmp/nightly.keychain-db"));
 });
