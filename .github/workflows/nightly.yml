@@ -2,6 +2,10 @@ name: Nightly
 
 # Builds the desktop app from main on GitHub's runners and publishes it on the prerelease `nightly` (docs/releasing.md).
 on:
+  # Off the hour, when GitHub is less busy. The later runs build only what the first could not, such as macOS when GitHub
+  # had no runner to give, or what main gained since.
+  schedule:
+    - cron: "23 0,3,6 * * *"
   workflow_dispatch:
     inputs:
       publish:
@@ -21,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # A run that nobody dispatched, such as a scheduled one, has no inputs, and publishes.
+      # A scheduled run has no inputs, and publishes.
       PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
     outputs:
       publish: ${{ env.PUBLISH }}
