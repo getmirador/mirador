@@ -42,6 +42,12 @@ export function resolvedGit(env?: Record<string, string | undefined>): string {
   });
 }
 
+/** Where it isn't, as on a Windows without Git for Windows, every folder counts as one outside a repository. */
+export const gitIsInstalled = () => Bun.which("git", { PATH: process.env.PATH ?? "" }) !== null;
+
+/** What git exits with outside a repository, and what stands in for its answer where it isn't installed. */
+export const WITHOUT_GIT = { stdout: "", said: "Git isn't installed on this computer.", exitCode: 128 };
+
 /** Nobody is there to type a password or a key's passphrase, and a prompt would land in the terminal the host was started from. */
 export const environmentWithoutPrompts = () => ({
   ...process.env,

@@ -392,6 +392,7 @@ export class TestHost {
       MIRADOR_SOURCE_WATCH: this.options.copiesSource ? "on" : "off",
       MIRADOR_PLUGIN_CATALOG: "off",
       MIRADOR_AGENT_RELEASES: "off",
+      MIRADOR_AGENT_INSTALLERS: "off",
       MIRADOR_DEFAULT_PLUGINS: "off",
       MIRADOR_CONFIG_FILE: "off",
       MIRADOR_PUSH_RELAY: "off",

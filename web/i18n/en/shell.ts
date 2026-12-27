@@ -519,7 +519,6 @@ export const shell = {
     desktopAppOutdatedBefore: "The Mirador app is older than its code. Run",
     desktopAppOutdatedAfter: " in the Mirador folder, then quit the app: it opens again with the new build.",
     noConversation: "No conversation selected",
-    noConversationHint: "Add a workspace (a project directory) on the left, then start a conversation in it on one of your profiles.",
     desktopApp: "Desktop app…",
     desktopAppMenu: "Desktop app",
   },

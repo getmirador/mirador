@@ -48,6 +48,9 @@ import { computerYoloCovers } from "../shared/computer.ts";
 import { MUTED_LIST_FILE, NotifierMute } from "./notifier.ts";
 import { agentEnvironment } from "./acp/environment.ts";
 import { installedHarnesses } from "./acp/harnesses.ts";
+import { installedAgent } from "./guided-start/installed-agent.ts";
+import { installerCommand } from "./guided-start/installers.ts";
+import { GuidedStartService } from "./guided-start/service.ts";
 import { basicEnvironment } from "../shared/room-agent-setup.ts";
 import { giveEveryWorkspaceAProfile, moveProfilelessOntoProfiles, ProfileService } from "./profiles.ts";
 import { RoomService } from "./rooms.ts";
@@ -86,7 +89,7 @@ import { keepDataFolderToHostAccount } from "./windows-folder-access.ts";
 import { stopIgnoringCtrlC } from "./windows-processes.ts";
 import { askFormOnCanvas } from "./acp/elicitation.ts";
 import { conversationCanvasToken } from "./canvas-token.ts";
-import { currentPath } from "./current-path.ts";
+import { currentPath, hostEnvironment } from "./current-path.ts";
 import { homedir } from "node:os";
 import { agentToolsOf } from "./sandbox/agent-version.ts";
 import { computersOwnOnLinux } from "./sandbox/podman.ts";
@@ -553,6 +556,19 @@ profiles.whenSavedOver((previous, saved) => {
   const toolsOf = (profile: Profile) => [...canvasPlugins.pluginsOffFor(profile), "|", ...canvasPlugins.directToolsForProfile(profile)].join("\n");
   if (toolsOf(previous) !== toolsOf(saved)) mcp.toolsChangedForProfile(saved.id);
 });
+const guidedStart = new GuidedStartService({
+  installedAgent: (harness) => installedAgent(harness, store.claudeProgramSetting()),
+  installerOf: (harness) => installerCommand(harness, config.agentInstallers[harness], process.platform, agentEnvironment(hostEnvironment())),
+  testProfile: async (draft) => {
+    const result = await conversations.testProfile(draft);
+    if (!result.ok) throw new Error(result.message);
+    return result;
+  },
+  profiles: () => store.listProfiles(),
+  saveProfile: (draft) => profiles.save(draft),
+  changed: (guidedStart) => hub.publishWhere(({ data }) => data.followsGuidedStart, { type: "guided-start.changed", guidedStart }),
+  accountsChanged: (accounts) => hub.publishWhere(({ data }) => data.followsGuidedStart, { type: "guided-start.accounts", accounts }),
+});
 const statusline = new StatuslineService(store, conversations, canvasPlugins, config.runsUserStatusLine);
 const restart = new HostRestart(hub, conversations, config.dataDir, stopServices, relaunchHow && (() => relaunch(relaunchHow)));
 const desktopApp = new DesktopAppCheck(
@@ -718,7 +734,7 @@ const settingsImport = new SettingsImport({
 });
 const configFile = config.userConfigFile === null ? null : await applyConfigFile(config.userConfigFile, settingsImport, store);
 if (configFile) reportConfigFile(configFile);
-const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, statusline, terminals, images, droppedFiles, voice, voiceEngine, computerSetup, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, roomImages: roomImageStore, roomEmojis: roomEmojiStore, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, mediaGen, configFile });
+const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, guidedStart, statusline, terminals, images, droppedFiles, voice, voiceEngine, computerSetup, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, roomImages: roomImageStore, roomEmojis: roomEmojiStore, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, mediaGen, configFile });
 const pageRebuilds = new PageRebuilds({ rebuild: server.rebuildUi, hostRunsOlderCode: () => restart.codeChanged });
 const sourceWatcher = new SourceWatcher(sourceDir, {
   uiEdited: (edited) => {
@@ -774,6 +790,7 @@ async function stopServices() {
   rooms.shutdown();
   mediaGen.stop();
   const voiceEngineStopped = voiceEngine.stop();
+  const guidedStartStopped = guidedStart.stop();
   const computerDriverStopped = computerSetup.stop();
   terminalSessions.stop();
   sourceWatcher.stop();
@@ -792,7 +809,7 @@ async function stopServices() {
   apps.stop();
   const sandboxesStopped = childrenExited.then(() => sandboxes.stopAll());
   // An agent's exit is handled before its stop resolves, and that handling still reads and writes the store.
-  await Promise.all([childrenExited, voiceEngineStopped, computerDriverStopped, sandboxesStopped]);
+  await Promise.all([childrenExited, voiceEngineStopped, guidedStartStopped, computerDriverStopped, sandboxesStopped]);
   sandboxNetworkLog.stop();
   store.close();
 }
@@ -816,4 +833,5 @@ process.on("exit", () => {
   rooms.shutdown();
   conversations.shutdown();
   voiceEngine.killServersNow();
+  guidedStart.killNow();
 });

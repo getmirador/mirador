@@ -682,18 +682,25 @@ function ProfileEditor({
 }
 
 /** With no profile yet, the main pane offers the first: an agent this machine has, named after it, run as it is set up here. */
-export function FirstProfile({ installedAgents, conversations }: { installedAgents: HarnessId[]; conversations: Conversation[] }) {
+export function FirstProfile({ installedAgents, conversations, onBack }: { installedAgents: HarnessId[]; conversations: Conversation[]; onBack: () => void }) {
   useInstalledAgentsKeptCurrent();
+  const back = (
+    <button type="button" className="link" onClick={onBack}>
+      {t.guidedStart.backToAccounts}
+    </button>
+  );
   if (installedAgents.length === 0) {
     return (
       <div className="empty-state">
         <h2>{words.installAgentTitle}</h2>
         <p>{words.installAgentText}</p>
+        {back}
       </div>
     );
   }
   return (
     <div className="empty-state first-profile">
+      {back}
       <h2>{words.firstProfileTitle}</h2>
       <p>{words.firstProfileText}</p>
       <FirstProfileEditor installedAgents={installedAgents} conversations={conversations} />

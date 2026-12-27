@@ -14,6 +14,7 @@ test.afterAll(async () => {
 
 test("with no profile yet, Mirador offers the first one filled in; workspaces start on it, and the last profile stays", async ({ page }) => {
   await signIn(page, host);
+  await page.getByRole("button", { name: "I'm a developer, I'll set it up myself" }).click();
   const setUp = page.locator(".first-profile");
   await expect(setUp.getByRole("heading", { name: "Set up a profile to start" })).toBeVisible();
   await expect(setUp.getByLabel("Profile name")).toHaveValue("Claude Code");

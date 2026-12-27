@@ -1003,6 +1003,180 @@ button.home-row-title,
   color: var(--muted);
 }
 
+/* The first screens: picking an account, setting it up, and starting with a task. */
+.guided {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.guided-column {
+  width: 100%;
+  max-width: 560px;
+  margin: auto;
+  padding: 32px 16px 48px;
+  overflow-wrap: anywhere;
+}
+
+.guided h2 {
+  margin: 0 0 8px;
+  font-size: calc(18px * var(--font-scale));
+  font-weight: 600;
+}
+
+.guided h3 {
+  margin: 0 0 4px;
+  font-size: calc(14px * var(--font-scale));
+  font-weight: 600;
+}
+
+.guided p {
+  margin: 0 0 12px;
+}
+
+.guided-accounts,
+.starter-tasks {
+  list-style: none;
+  margin: 16px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.guided-account,
+.starter-tasks button {
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+
+.guided-account {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.guided-account-name {
+  font-weight: 600;
+}
+
+.guided-account-line {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.guided-badge {
+  margin-top: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  font-size: calc(11px * var(--font-scale));
+}
+
+.guided-badge.ready {
+  border-color: var(--ok);
+}
+
+.guided-steps {
+  margin: 16px 0;
+  padding-left: 20px;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.guided-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.guided-busy {
+  color: var(--muted);
+}
+
+.guided-code strong {
+  display: block;
+  margin-bottom: 12px;
+  font-family: var(--mono);
+  font-size: calc(28px * var(--font-scale));
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+.guided-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.guided-link a {
+  color: var(--accent);
+}
+
+.guided-paste {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.guided-paste label {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.guided-paste input {
+  width: 100%;
+  min-width: 0;
+}
+
+.guided-log {
+  margin-top: 24px;
+  color: var(--muted);
+}
+
+.guided-log pre {
+  max-height: 240px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  font-family: var(--mono);
+  font-size: calc(12px * var(--font-scale));
+  white-space: pre-wrap;
+}
+
+.starter-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.starter-form textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.starter-folder {
+  margin-top: 16px;
+  color: var(--muted);
+}
+
 .first-profile {
   max-width: 640px;
   overflow-y: auto;

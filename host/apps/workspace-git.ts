@@ -1,7 +1,7 @@
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import { posix, resolve } from "node:path";
 import type { AppGitRefs } from "../../shared/apps.ts";
-import { GIT_WITHOUT_REPOSITORY_PROGRAMS, gitEnvironmentFor } from "../git-environment.ts";
+import { GIT_WITHOUT_REPOSITORY_PROGRAMS, gitEnvironmentFor, gitIsInstalled, WITHOUT_GIT } from "../git-environment.ts";
 import { toPosix } from "../paths.ts";
 import { AppProblem } from "./plugins.ts";
 
@@ -33,6 +33,7 @@ const spawnGit = (directory: string, args: string[], input = "") =>
   Bun.spawn(["git", ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "--no-optional-locks", "-C", directory, ...args], { env: gitEnvironmentFor(directory), stdin: new Blob([input]), stdout: "pipe", stderr: "pipe" });
 
 async function git(directory: string, args: string[], input = "") {
+  if (!gitIsInstalled()) return { bytes: new ArrayBuffer(0), stdout: WITHOUT_GIT.stdout, stderr: WITHOUT_GIT.said, exitCode: WITHOUT_GIT.exitCode };
   const child = spawnGit(directory, args, input);
   const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).arrayBuffer(), new Response(child.stderr).text(), child.exited]);
   return { bytes: stdout, stdout: new TextDecoder().decode(stdout), stderr: stderr.trim(), exitCode };

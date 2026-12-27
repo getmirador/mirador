@@ -187,6 +187,7 @@ import { agentEditsIn, Changes } from "./changes.ts";
 import type { Landable, Landed } from "../shared/changes.ts";
 import { Checkpoints, SNAPSHOTS_KEPT } from "./checkpoints.ts";
 import { profileNamed, profileToLaunch } from "./profiles.ts";
+import { isOffFreeModel, withFreeModelAlone } from "./guided-start/starter-profiles.ts";
 import type { ProfileDraft, ProfileTestResult } from "../shared/protocol.ts";
 import type { PendingSessionAdoption, Store, UnseenTurnEnd } from "./store.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
@@ -1117,6 +1118,7 @@ export class ConversationService {
           );
         }, stopGraceMs);
       }, answeredWithin);
+      this.assertOnFreeModel(conversationId);
       const response = await harness.prompt(openSession, [{ type: "text", text }]);
       const harnessId = this.store.findConversation(conversationId)?.harness;
       const failedReply =
@@ -2236,6 +2238,17 @@ export class ConversationService {
     throw new HostProblemError({ code: "room-agent-model-not-offered", agent: profile.name, model, heldBack: this.valuesHeldBackInRoom(conversation.roomId!, profile) });
   }
 
+  /** The free account's profile sends nothing once its model is gone, where Mirador would go on with the agent's default. */
+  private assertOnFreeModel(conversationId: string) {
+    const conversation = this.get(conversationId);
+    const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
+    if (profile && isOffFreeModel(profile, conversation.configOptions)) throw new HostProblemError({ code: "free-model-gone" });
+  }
+
+  private optionsItMayTake({ profileId }: Conversation, configOptions: acp.SessionConfigOption[]) {
+    return withFreeModelAlone(profileId === null ? undefined : this.store.findProfile(profileId), configOptions);
+  }
+
   private valuesHeldBackInRoom(roomId: string, profile: Profile) {
     const { variables } = this.environmentChoicesOf(roomId, profile.id);
     return profileVariablesInRoom(this.roomAgentKindIn(roomId, profile), profile.environment, variables).flatMap(({ name, given }) => (given ? [] : [name]));
@@ -3326,7 +3339,7 @@ export class ConversationService {
     if (cacheChoiceChanged(conversation.configOptions, configOptions)) {
       this.promptCacheKeepAlive.disarm(conversationId);
     }
-    this.save({ ...conversation, configOptions });
+    this.save({ ...conversation, configOptions: this.optionsItMayTake(conversation, configOptions) });
     this.outdateProfileChoicesListingOtherModels(conversation, configOptions);
   }
 
@@ -3336,7 +3349,7 @@ export class ConversationService {
    */
   private outdateProfileChoicesListingOtherModels(conversation: Conversation, configOptions: acp.SessionConfigOption[]) {
     if (!conversation.profileId || worksForARoom(conversation)) return;
-    const listed = modelsListedIn(configOptions);
+    const listed = modelsListedIn(this.optionsItMayTake(conversation, configOptions));
     const answered = this.store.offeredOptionsOf(conversation.profileId);
     if (!listed || !answered || modelsListedIn(answered) === listed) return;
     this.forgetProfileAnswer(conversation.profileId);
@@ -3407,7 +3420,7 @@ export class ConversationService {
     const profile = this.store.findProfile(profileId);
     if (!profile) return null;
     const probe = await this.probeProfile(profile, profileId, PROFILE_PROBE_TIMEOUT_MS, { logApart: true });
-    return "error" in probe ? null : probe.configOptions;
+    return "error" in probe || !probe.configOptions ? null : withFreeModelAlone(profile, probe.configOptions);
   }
 
   /**
@@ -3559,6 +3572,7 @@ export class ConversationService {
         const sessionId = await this.ensureSession(conversationId);
         sessionOpened = true;
         this.assertRoomAgentModelOffered(conversationId);
+        this.assertOnFreeModel(conversationId);
         this.setStatus(conversationId, "running");
         const reintroducedToTheRoom = !slashCommand && this.takeRoomContextLost(runtime) && turnSeq !== undefined;
         const sent = reintroducedToTheRoom ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
@@ -5575,7 +5589,7 @@ export class ConversationService {
     this.sessions.bind(conversationId, sessionId);
     runtime.cancelledReply = undefined;
     const conversation = this.get(conversationId);
-    this.save({ ...conversation, acpSessionId: sessionId, configOptions: configOptions ?? [] });
+    this.save({ ...conversation, acpSessionId: sessionId, configOptions: this.optionsItMayTake(conversation, configOptions ?? []) });
     this.outdateProfileChoicesListingOtherModels(conversation, configOptions ?? []);
     this.store.setSetupOfSession(conversationId, runtime.openedUnder ?? null);
     this.updatesForUnknownSessions.take(sessionId).forEach((notification) => this.handleSessionUpdate(notification));

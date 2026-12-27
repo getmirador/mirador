@@ -10,6 +10,7 @@ import type {
 
 export const problems = {
   fixed: {
+    "free-model-gone": "The free model that keeps nothing you write isn't available now. Choose an account instead.",
     "sandbox-held-files-unsettled": "A sandboxed agent changed an agent config file in this folder that Mirador could not put back, so this agent did not start here.",
     "sandboxed-room-side-chat": "Side chats don't run in a sandboxed room: they would run on this computer.",
     "side-chat-access-no-choice": "What this side chat may do can't be switched: its agent can't be held to reading, or its conversation works for a room.",

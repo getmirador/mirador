@@ -166,7 +166,7 @@ test("a machine the laptop has joined shows in the desk's own rail, to join from
 
     await laptopButton.click({ button: "right" });
     await expect(laptopMenu).toBeVisible();
-    await laptopFrame.locator(".layout").click();
+    await laptopFrame.getByRole("heading", { name: "What shall we start with?" }).click();
     await expect(laptopMenu).toHaveCount(0);
   });
 

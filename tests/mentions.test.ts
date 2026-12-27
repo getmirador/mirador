@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { matchScore, mentionSuggestions } from "../host/mentions.ts";
 import { mentionAt, withMention } from "../shared/mentions.ts";
+import { withoutGit } from "./without-git.ts";
 
 const workspace = mkdtempSync(join(tmpdir(), "mirador-mentions-"));
 afterAll(() => rmSync(workspace, { recursive: true, force: true }));
@@ -74,6 +75,11 @@ describe("@mentions", () => {
     } finally {
       rmSync(plainFolder, { recursive: true, force: true });
     }
+  });
+
+  test("where git isn't installed, words search the files as outside git", async () => {
+    const found = await withoutGit(() => mentionSuggestions(join(workspace, "src"), "server"));
+    expect(found.map(({ path }) => path)).toEqual(["server/", "server/main.ts", "server/routes.ts"]);
   });
 
   test("words search the workspace's files and directories that git does not ignore, the closest match first", async () => {

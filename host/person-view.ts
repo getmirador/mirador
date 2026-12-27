@@ -721,6 +721,8 @@ export function personView(
     "profile.saved": HIDDEN,
     "profile.choices.got": HIDDEN,
     "profile.tested": HIDDEN,
+    "guided-start.accounts": HIDDEN,
+    "guided-start.changed": HIDDEN,
     "plugin.profile-checked": HIDDEN,
     "plugin.settings-described": HIDDEN,
     "prompt-template.upserted": HIDDEN,

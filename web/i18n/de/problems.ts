@@ -2,6 +2,7 @@ import type { Messages } from "../en/index.ts";
 
 export const problems: Messages["problems"] = {
   fixed: {
+    "free-model-gone": "Das kostenlose Modell, das nichts von dem speichert, was du schreibst, ist gerade nicht verfügbar. Wähle stattdessen ein Konto.",
     "sandbox-held-files-unsettled": "Ein Agent in einer Sandbox hat in diesem Ordner eine Agenten-Konfigurationsdatei geändert, die Mirador nicht zurücksetzen konnte, daher ist dieser Agent hier nicht gestartet.",
     "sandboxed-room-side-chat": "Nebenchats laufen nicht in einem Raum mit Sandbox: Sie liefen auf diesem Computer.",
     "side-chat-access-no-choice": "Was dieser Nebenchat darf, lässt sich nicht umstellen: Sein Agent lässt sich nicht aufs Lesen beschränken, oder seine Unterhaltung arbeitet für einen Raum.",

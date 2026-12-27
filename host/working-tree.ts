@@ -1,4 +1,4 @@
-import { GIT_WITHOUT_REPOSITORY_PROGRAMS, gitEnvironmentFor } from "./git-environment.ts";
+import { GIT_WITHOUT_REPOSITORY_PROGRAMS, gitEnvironmentFor, gitIsInstalled, WITHOUT_GIT } from "./git-environment.ts";
 import { lstat, readdir, stat } from "node:fs/promises";
 import { join, posix } from "node:path";
 import type { ChangeStatus } from "../shared/changes.ts";
@@ -60,6 +60,7 @@ const lineCount = (text: string) => (text === "" ? 0 : text.split("\n").length -
 
 /** Read-only git: no optional locks, so it never rewrites the user's index while they or the agent use the repository. */
 async function git(directory: string, args: string[], input = "") {
+  if (!gitIsInstalled()) return { stdout: WITHOUT_GIT.stdout, stderr: WITHOUT_GIT.said, exitCode: WITHOUT_GIT.exitCode };
   const child = Bun.spawn(["git", ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "--no-optional-locks", "-C", directory, ...args], { env: gitEnvironmentFor(directory), stdin: new Blob([input]), stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   return { stdout, stderr: stderr.trim(), exitCode };

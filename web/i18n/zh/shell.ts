@@ -472,7 +472,6 @@ export const shell: Messages["shell"] = {
     desktopAppOutdatedBefore: "Mirador 应用比它的代码旧。请在 Mirador 文件夹中运行",
     desktopAppOutdatedAfter: "，然后退出应用：它会以新版本重新打开。",
     noConversation: "没有选中的对话",
-    noConversationHint: "在左侧添加一个工作区（项目目录），然后用你的某个配置在其中开始一个对话。",
     desktopApp: "桌面应用…",
     desktopAppMenu: "桌面应用",
   },

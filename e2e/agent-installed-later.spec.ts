@@ -32,6 +32,7 @@ test.afterAll(async () => {
 test("an agent installed while a new profile is open can be picked without reloading the page", async ({ page }) => {
   test.skip(onWindows && programOnRegistryPath("pi") !== "", "This Windows machine has a pi on the PATH its registry holds, where the host looks too");
   await signIn(page, host);
+  await page.getByRole("button", { name: "I'm a developer, I'll set it up myself" }).click();
 
   await test.step("on the first profile's page, it shows once installed and goes once removed", async () => {
     const setUp = page.locator(".first-profile");

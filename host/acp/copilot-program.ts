@@ -3,7 +3,12 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 
 /** Where Copilot's installers put it, for hosts started without a login shell's PATH (e.g. by launchd). */
-const copilotInstallDirectories = () => ["/opt/homebrew/bin", "/usr/local/bin", join(homedir(), ".local", "bin")];
+const copilotInstallDirectories = () => [
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  join(homedir(), ".local", "bin"),
+  ...(process.platform === "win32" && process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, "GitHubCopilotCLI")] : []),
+];
 
 /** Plain node:fs, so the end-to-end specs, which run under Node, can use this file too. */
 const executableIn = (directory: string): string | null => {

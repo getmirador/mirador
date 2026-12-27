@@ -215,7 +215,7 @@ test("a checkout shows the commits on its upstream that it lacks, and Pull bring
   await expect.poll(starts, { timeout: 60_000 }).toBe(startsBefore + 1);
   const loadedBeforePull = () => page.evaluate(() => "loadedBeforePull" in window).catch(() => "loading");
   await expect.poll(loadedBeforePull, { timeout: 30_000 }).toBe(false);
-  await expect(page.getByRole("heading", { name: "No conversation selected" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "What shall we start with?" })).toBeVisible({ timeout: 30_000 });
   await expect(banner).toHaveCount(0);
   await expect(page.getByText("Restarting the host…")).toHaveCount(0);
   expect(checkedOutText(join(checkoutHost.sourceDir, "web", "pulled.txt"))).toBe("pulled\n");

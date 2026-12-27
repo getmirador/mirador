@@ -79,8 +79,11 @@ export async function signIn(page: Page, host: TestHost, triesLeft = 8) {
     await new Promise((done) => setTimeout(done, RELOAD_RETRY_MS));
     return signIn(page, host, triesLeft - 1);
   }
-  await expect(page.getByText("No conversation selected").or(page.getByRole("heading", { name: "Set up a profile to start" }))).toBeVisible();
+  await expect(page.getByText("No conversation selected").or(page.getByRole("heading", { name: FIRST_SCREEN_HEADINGS }))).toBeVisible();
 }
+
+/** What the main pane says with no profile yet, and with a profile but no workspace. */
+const FIRST_SCREEN_HEADINGS = /^(Hi! Which one do you already use\?|What shall we start with\?)$/;
 
 /** How Chromium fails a reload another one cut short: as an aborted load, or with the page it ran on already replaced. */
 const RELOAD_CUT_SHORT = ["net::ERR_ABORTED", "Not attached to an active page", "interrupted by another navigation"];

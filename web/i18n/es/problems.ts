@@ -2,6 +2,7 @@ import type { Messages } from "../en/index.ts";
 
 export const problems: Messages["problems"] = {
   fixed: {
+    "free-model-gone": "El modelo gratuito que no guarda nada de lo que escribes no está disponible ahora. Elige mejor una cuenta.",
     "sandbox-held-files-unsettled": "Un agente con sandbox cambió en esta carpeta un archivo de configuración de agentes que Mirador no pudo restaurar, así que este agente no arrancó aquí.",
     "sandboxed-room-side-chat": "Los chats laterales no funcionan en una sala con sandbox: se ejecutarían en este equipo.",
     "side-chat-access-no-choice": "No se puede cambiar lo que este chat lateral puede hacer: a su agente no se le puede limitar a leer, o su conversación trabaja para una sala.",

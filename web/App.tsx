@@ -77,7 +77,8 @@ import { Palette, ShortcutHelp } from "./Palette.tsx";
 import type { PaletteEntry } from "./palette-sections.ts";
 import { DEFAULT_SIDEBAR_WIDTH, inView, sidebarWidthWithinLimits, swapPanes, toggledInView, type PaneId, type PaneLayout } from "./layout.ts";
 import { useConversationLayouts, useSidebarHidden, useSidebarWidth } from "./paneLayouts.ts";
-import { FirstProfile, ProfilesDialog } from "./Profiles.tsx";
+import { FirstSteps } from "./GuidedStart.tsx";
+import { ProfilesDialog } from "./Profiles.tsx";
 import { AskToRevert, RevertDialog } from "./Revert.tsx";
 import { ForkDialog } from "./ForkDialog.tsx";
 import { SessionsDialog } from "./Sessions.tsx";
@@ -85,7 +86,7 @@ import { SettingsDialog } from "./Settings.tsx";
 import { findsInCanvasPage, useShortcutKeys, type ShortcutCommand } from "./shortcuts.ts";
 import { resetTextSize, stepTextSize } from "./text-size.ts";
 import { Sidebar, statusDot } from "./Sidebar.tsx";
-import { LayoutToggles, LayoutToggleState } from "./LayoutToggles.tsx";
+import { LayoutToggles, LayoutToggleState, SidebarToggle } from "./LayoutToggles.tsx";
 import { Splitter } from "./Splitter.tsx";
 import { initialStateFor, reducer, selectedOpen, type AppAction, type AppState, type OpenConversation } from "./state.ts";
 import { useSystemNotifications } from "./system-notifications.ts";
@@ -593,6 +594,7 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
   const [sidebarHidden, setSidebarHidden] = useSidebarHidden();
   const toggleSidebar = () => setSidebarHidden((wasHidden) => !wasHidden);
+  const [setsUpByHand, setSetsUpByHand] = useState(false);
   useSidebarShownForItsFields(state.overlay, () => setSidebarHidden(false));
   const layoutElement = useRef<HTMLDivElement>(null);
   const layoutArea = () => {
@@ -1471,7 +1473,12 @@ export function App() {
           (shownKnock ? (
             <KnockView {...shownKnock} />
           ) : state.profiles.length === 0 ? (
-            <FirstProfile installedAgents={state.installedAgents} conversations={state.conversations} />
+            <>
+              <div className="empty-state-bar" data-pane-bar>
+                <SidebarToggle sidebar={{ visible: !sidebarHidden, toggle: toggleSidebar }} />
+              </div>
+              <FirstSteps state={state} byHand={setsUpByHand} onByHand={setSetsUpByHand} />
+            </>
           ) : (
             <>
               <div className="empty-state-bar" data-pane-bar>

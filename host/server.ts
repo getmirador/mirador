@@ -8,6 +8,7 @@ import { isKnownTerminalShellId, isTerminalShellSetting, type TerminalShellSetti
 import { agentEnvironment, loginShell } from "./acp/environment.ts";
 import { terminalShellState } from "./command-shell.ts";
 import { hostEnvironment } from "./current-path.ts";
+import type { GuidedStartService } from "./guided-start/service.ts";
 import type { ShownFile } from "../shared/shown-file.ts";
 import { homedir, tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
@@ -53,6 +54,7 @@ import type { PushRelayRequest } from "../shared/push.ts";
 import { AGENT_SESSION_HEADER, canvasAssetsOriginOnLoopback, DESKTOP_APP_CODE_PARAMETER, OUT_OF_ROOMS_CLOSE_CODE, PROFILE_LAUNCH_PARAMETER, TOKEN_COOKIE, TOKEN_HEADER, type ClientMessage, type ServerMessage } from "../shared/protocol.ts";
 import { claudeProgramLookUps, claudeProgramReport } from "./acp/claude-program.ts";
 import { installedHarnesses } from "./acp/harnesses.ts";
+import { starterAccounts } from "../shared/guided-start.ts";
 import { agentProgramsOf } from "./agent-programs.ts";
 import { isAgentList, type UpdatableHarness } from "../shared/agent-updates.ts";
 import type { CanvasMcpEndpoints } from "./canvas/mcp.ts";
@@ -196,6 +198,7 @@ export interface HostServices {
   pluginLooks: Record<string, PluginLook>;
   catalog: PluginCatalog;
   profiles: ProfileService;
+  guidedStart: GuidedStartService;
   statusline: StatuslineService;
   terminals: TerminalService;
   images: ImageStore;
@@ -383,6 +386,7 @@ export function startServer(services: HostServices) {
     pluginLooks,
     catalog,
     profiles,
+    guidedStart,
     statusline,
     terminals,
     images,
@@ -2665,6 +2669,17 @@ export function startServer(services: HostServices) {
         return void conversations
           .profileChoices(message.profileId)
           .then((configOptions) => reply({ type: "profile.choices.got", requestId: message.requestId, profileId: message.profileId, configOptions }));
+      case "guided-start.look":
+        socket.data.followsGuidedStart = true;
+        reply({ type: "guided-start.changed", guidedStart: guidedStart.current });
+        return guidedStart.look();
+      case "guided-start.begin":
+        if (!starterAccounts.includes(message.account)) return;
+        return guidedStart.begin(message.account, { pageOnHost: pageOnHost(socket.data) });
+      case "guided-start.paste-code":
+        return guidedStart.pasteCode(String(message.code));
+      case "guided-start.cancel":
+        return guidedStart.cancel();
       case "profile.test":
         return void conversations.testProfile(message.profile).then(
           (result) => reply({ type: "profile.tested", requestId: message.requestId, result }),

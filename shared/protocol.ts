@@ -91,6 +91,7 @@ import type { ChangeList, ChangeScope, Committable, FileChanges, Landable, Lande
 import type { ConversationOrder } from "./conversation-order.ts";
 import type { ConfigFileStatus, SettingsImportReport, SettingsPlan } from "./settings-file.ts";
 import type { HostProblem } from "./host-problems.ts";
+import type { AccountState, GuidedStart, StarterAccount } from "./guided-start.ts";
 import type { ShareLasting, ShareVisibility } from "./shares.ts";
 import type { PageLibraries } from "./canvas-export.ts";
 import type { InviteTunnel } from "./tunnel.ts";
@@ -245,6 +246,12 @@ export type ClientMessage =
   | { type: "profile.choices.get"; requestId: string; profileId: string }
   /** Starts the agent the draft describes, which need not be saved, and asks what it offers. */
   | { type: "profile.test"; requestId: string; profile: ProfileDraft }
+  /** What the first screen offers: which accounts' programs are installed and signed in here, and how setting one up goes. */
+  | { type: "guided-start.look" }
+  /** Installs the account's program if it is missing, signs it in if it is signed out, and makes its profile. */
+  | { type: "guided-start.begin"; account: StarterAccount }
+  | { type: "guided-start.paste-code"; code: string }
+  | { type: "guided-start.cancel" }
   /** A plugin's check of what the Profiles dialog holds for it, saved or not; answered with "plugin.profile-checked". */
   | { type: "plugin.check-profile"; requestId: string; plugin: string; profile: ProfileDraft }
   /** What a plugin says its settings will do: those the Profiles dialog holds, saved or not, or a conversation's own; answered with "plugin.settings-described". */
@@ -932,6 +939,9 @@ export type ServerMessage =
   /** What the profile's agent said it offers; null when it was not there to answer. */
   | { type: "profile.choices.got"; requestId: string; profileId: string; configOptions: SessionConfigOption[] | null }
   | { type: "profile.tested"; requestId: string; result: ProfileTestResult }
+  /** Only to the owner's pages that sent `guided-start.look`, as older apps know neither. */
+  | { type: "guided-start.accounts"; accounts: AccountState[] }
+  | { type: "guided-start.changed"; guidedStart: GuidedStart | null }
   /** The plugin's answer, or the problem it found. */
   | { type: "plugin.profile-checked"; requestId: string; answer: string | null; problem: string | null }
   | { type: "plugin.settings-described"; requestId: string; text: string | null }

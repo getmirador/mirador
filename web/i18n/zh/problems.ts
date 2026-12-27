@@ -2,6 +2,7 @@ import type { Messages } from "../en/index.ts";
 
 export const problems: Messages["problems"] = {
   fixed: {
+    "free-model-gone": "那个不会保存你所写内容的免费模型现在无法使用。请改为选择一个账号。",
     "sandbox-held-files-unsettled": "一个沙箱中的 Agent 改动了此文件夹中的一个 Agent 配置文件，Mirador 无法将其恢复，因此这个 Agent 没有在这里启动。",
     "sandboxed-room-side-chat": "沙箱房间中不能使用旁聊：它会在这台电脑上运行。",
     "side-chat-access-no-choice": "无法切换这个旁聊可以做什么：它的 Agent 无法限制为只读，或者它的对话在为房间工作。",

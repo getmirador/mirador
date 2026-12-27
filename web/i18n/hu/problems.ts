@@ -2,6 +2,7 @@ import type { Messages } from "../en/index.ts";
 
 export const problems: Messages["problems"] = {
   fixed: {
+    "free-model-gone": "Az az ingyenes modell, amelyik semmit sem őriz meg abból, amit írsz, most nem érhető el. Válassz inkább egy fiókot.",
     "sandbox-held-files-unsettled": "Egy sandboxolt ágens módosított ebben a mappában egy ágensbeállítás-fájlt, amelyet a Mirador nem tudott visszaállítani, ezért ez az ágens itt nem indult el.",
     "sandboxed-room-side-chat": "Sandboxolt szobában nem fut mellékszál: ezen a gépen futna.",
     "side-chat-access-no-choice": "Nem állítható át, mit tehet ez a mellékszál: az ágensét nem lehet olvasásra korlátozni, vagy a beszélgetése egy szobának dolgozik.",

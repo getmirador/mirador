@@ -3,7 +3,12 @@ import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 
 /** Where Antigravity's installer puts `agy`, for hosts started without a login shell's PATH (e.g. by launchd). */
-const antigravityInstallDirectories = () => [join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
+const antigravityInstallDirectories = () => [
+  join(homedir(), ".local", "bin"),
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  ...(process.platform === "win32" && process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, "agy", "bin")] : []),
+];
 
 /** Plain node:fs, so the end-to-end specs, which run under Node, can use this file too. */
 const executableIn = (directory: string): string | null => {

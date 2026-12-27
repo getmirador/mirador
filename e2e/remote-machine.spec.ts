@@ -295,7 +295,7 @@ test("the laptop joins the server with an invite link and shows its own Mirador 
     await page.reload();
     await expect(workspaceCard(frame, serverOnly)).toBeVisible();
     await rail.getByRole("button", { name: "This computer" }).click();
-    await expect(page.getByText("No conversation selected")).toBeVisible();
+    await expect(page.getByText("What shall we start with?")).toBeVisible();
     await expect(page.locator('iframe[aria-label="Home server"]')).toBeHidden();
     await expect(page).not.toHaveURL(/#\/m\//);
   });

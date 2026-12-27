@@ -265,7 +265,7 @@ test("an address saved in Settings goes to config.json, and invite links use it 
   await test.step("after the restart, invites come with a link to the saved address", async () => {
     await settings.getByRole("region", { name: "Invite" }).getByRole("button", { name: "Restart host" }).click();
     await expect(settings, "the page reloads once the restarted host answers").toBeHidden({ timeout: 30_000 });
-    await expect(page.getByText("No conversation selected")).toBeVisible();
+    await expect(page.getByText("What shall we start with?")).toBeVisible();
     settings = await openSettings(page, "Devices");
     await expect(settings.getByText("Address: box.example.ts.net"), "the saved address is the one shown after the restart").toBeVisible();
     await expect(afterRestart(settings)).toHaveCount(0);

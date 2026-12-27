@@ -61,6 +61,8 @@ export interface SocketData {
   readsDeflatedMessages: boolean;
   /** The socket's page edits profiles, so it gets their environments and prelaunch commands. */
   readsProfileLaunch: boolean;
+  /** The page asked for the first screen's accounts, so it hears how they change; older clients never ask. */
+  followsGuidedStart: boolean;
   terminalConversationId: string | null;
   presence: Presence;
   /** Where the page loads canvas libraries from, fitting the address it reached the host at. */
@@ -107,6 +109,7 @@ export const socketData = (
   readsDeflatedMessages,
   readsProfileLaunch,
   desktopAppCode,
+  followsGuidedStart: false,
   subscriptions: new Set<string>(),
   appSubscriptions: new Set<string>(),
   appStorageSubscriptions: new Set<string>(),

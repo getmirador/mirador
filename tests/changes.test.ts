@@ -17,6 +17,7 @@ import { createdSince, filesWrittenSince, ignoredFilesWritten, loggedCommitsIn, 
 import type { StoredEvent } from "../shared/model.ts";
 import { changesRefreshPoint, firstChangedLine, resolveConflictsRequest, squashMessageOf } from "../web/changes.ts";
 import { removeOnceFree } from "./remove-once-free.ts";
+import { withoutGit } from "./without-git.ts";
 
 let root: string;
 let projectDir: string;
@@ -1079,6 +1080,20 @@ test("outside a git repository, the session lists the files the agent's commands
   expect(session.inRepository).toBe(false);
   expect(session.project.map((file) => file.path)).toEqual(["doomed.txt"]);
   expect((await changes.diff("c1", "session", "doomed.txt")).diffs[0]).toMatchObject({ hiddenBecause: expect.stringContaining("not a git repository") });
+});
+
+test("where git isn't installed, the lists are those of a folder outside a repository", async () => {
+  await leaveGit();
+  await startTurn();
+  await agentRuns("script", () => write("doomed.txt", "rewritten by a script\n"));
+  const lists = await withoutGit(() => Promise.all([changes.list("c1", "turn"), changes.list("c1", "session"), changes.list("c1", "uncommitted")]));
+  expect(lists.map(({ base, inRepository }) => ({ base, inRepository }))).toEqual([
+    { base: "turn-file-times", inRepository: false },
+    { base: "session", inRepository: false },
+    { base: "not-a-repository", inRepository: false },
+  ]);
+  expect(lists[0]!.project.map(({ path }) => path)).toEqual(["doomed.txt"]);
+  expect((await withoutGit(() => changes.files("c1"))).paths).toContain("doomed.txt");
 });
 
 const identifyCommitter = async () => {

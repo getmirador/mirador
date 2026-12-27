@@ -84,6 +84,7 @@ import { END_OF_OTHERS_WORDS, ROOM_MESSAGES_HEADING } from "../shared/rooms.ts";
  * canvas server and the folders beside its own the resume gave it.
  * `FAKE_ACP_NEW_SESSIONS_HELD_BY` names a file no new session is answered while it exists.
  * `FAKE_ACP_COMMANDS`, a JSON list of ACP available commands, is announced as each session starts, for its / menu.
+ * `FAKE_ACP_SIGNED_IN_FILE` names the file that signs it in: while it is missing, new sessions are refused as signed out.
  * Each of these may come named `OPENCODE_FAKE_ACP_…` instead, as a room's opencode agent gets them of its profile.
  * A side chat's brief, sent before its first question, and an embedded resource such as Vibe's canvas guidance are written to
  * the prompts file but leave the commands alone.
@@ -99,6 +100,7 @@ function takeSettingsNamedAsOpencodes() {
 
 takeSettingsNamedAsOpencodes();
 const promptsFile = process.env.FAKE_ACP_PROMPTS;
+const signedInFile = process.env.FAKE_ACP_SIGNED_IN_FILE;
 const availableCommands: acp.AvailableCommand[] | null = process.env.FAKE_ACP_COMMANDS ? JSON.parse(process.env.FAKE_ACP_COMMANDS) : null;
 const offersModes = process.env.FAKE_ACP_MODES === "1";
 const offersModels = process.env.FAKE_ACP_MODELS === "1";
@@ -725,6 +727,7 @@ const agentConnection = acp
   .onRequest(acp.methods.agent.session.new, async (ctx) => {
     trace("asked for a new session");
     await heldBy(process.env.FAKE_ACP_NEW_SESSIONS_HELD_BY);
+    if (signedInFile && !existsSync(signedInFile)) throw acp.RequestError.authRequired();
     const sessionId = `fake-session-${process.pid}-${++nextSession}`;
     sessionFolders.set(sessionId, ctx.params.cwd);
     sessionAddedFolders.set(sessionId, ctx.params.additionalDirectories ?? []);

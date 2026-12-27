@@ -524,7 +524,6 @@ export const shell: Messages["shell"] = {
     desktopAppOutdatedBefore: "La aplicación de Mirador es más antigua que su código. Ejecuta",
     desktopAppOutdatedAfter: " en la carpeta de Mirador y luego cierra la aplicación: se abre de nuevo con la nueva versión.",
     noConversation: "No hay ninguna conversación seleccionada",
-    noConversationHint: "Agrega un espacio de trabajo (un directorio de proyecto) a la izquierda y luego inicia en él una conversación con uno de tus perfiles.",
     desktopApp: "Aplicación de escritorio…",
     desktopAppMenu: "Aplicación de escritorio",
   },
