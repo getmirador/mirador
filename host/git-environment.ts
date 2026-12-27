@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 const MACOS_GIT_SHIM = "/usr/bin/git";
+const MACOS_XCODE_SELECT = "/usr/bin/xcode-select";
 let darwinGitPath: string | null | undefined;
 
 export interface GitResolution {
@@ -9,6 +10,14 @@ export interface GitResolution {
   which?: (program: string, path?: string) => string | null;
   findWithXcrun?: () => string | null;
   exists?: (path: string) => boolean;
+}
+
+let seenDeveloperTools = false;
+
+/** Only a yes is kept, as a Mac without them may get them while the host runs. */
+function hasDeveloperTools() {
+  seenDeveloperTools ||= Bun.spawnSync([MACOS_XCODE_SELECT, "-p"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exitCode === 0;
+  return seenDeveloperTools;
 }
 
 function findDarwinGit(): string | null {
@@ -36,14 +45,26 @@ export function resolveGitBinary(
 export function resolvedGit(env?: Record<string, string | undefined>): string {
   return resolveGitBinary(env, {
     findWithXcrun: () => {
+      if (!hasDeveloperTools()) return null;
       if (darwinGitPath === undefined) darwinGitPath = findDarwinGit();
       return darwinGitPath;
     },
   });
 }
 
-/** Where it isn't, as on a Windows without Git for Windows, every folder counts as one outside a repository. */
-export const gitIsInstalled = () => Bun.which("git", { PATH: process.env.PATH ?? "" }) !== null;
+/**
+ * Where it isn't, as on a Windows without Git for Windows, every folder counts as one outside a repository. On a Mac
+ * without the developer tools `/usr/bin/git` and `xcrun` are there all the same, but bring up Apple's offer to install them.
+ */
+export function gitIsInstalled({
+  platform = process.platform,
+  which = (program) => Bun.which(program, { PATH: process.env.PATH ?? "" }),
+  developerTools = hasDeveloperTools,
+}: { platform?: NodeJS.Platform; which?: (program: string) => string | null; developerTools?: () => boolean } = {}) {
+  const git = which("git");
+  if (git === null) return false;
+  return platform !== "darwin" || git !== MACOS_GIT_SHIM || developerTools();
+}
 
 /** What git exits with outside a repository, and what stands in for its answer where it isn't installed. */
 export const WITHOUT_GIT = { stdout: "", said: "Git isn't installed on this computer.", exitCode: 128 };
