@@ -1176,7 +1176,10 @@ export class ConversationService {
     opened.then(() => this.idleUnlessBusyByNow(conversation.id)).catch(() => {});
     if (prompt?.trim()) {
       const startTurn = () => this.prompt(conversation.id, prompt, { startsTurn: true, ...writtenBy });
-      if (worktree) this.startOnceInItsWorktree(conversation.id, opened, startTurn).catch(() => {});
+      const neverStarted = (ended: "stopped" | "failed") => {
+        if (this.store.findConversation(conversation.id)?.ownedByPlugin) this.hearActivity(conversation.id, { kind: "turn-ended", ended });
+      };
+      if (worktree) this.startOnceInItsWorktree(conversation.id, opened, startTurn, neverStarted).catch(() => {});
       else {
         opened.catch(() => {});
         startTurn().catch(() => {});
@@ -1185,15 +1188,24 @@ export class ConversationService {
     return conversation;
   }
 
-  /** The plugin that started it of its own hears its work end when its first turn never begins, as no turn's end tells it. */
-  private async startOnceInItsWorktree(conversationId: string, opened: Promise<unknown>, startTurn: () => Promise<unknown>) {
+  /**
+   * What is written there meanwhile waits in the queue, and goes after the first message, or without it where the first
+   * turn never begins: `neverStarted` then tells whoever waits for its work how that ended, as no turn's end does.
+   */
+  private async startOnceInItsWorktree(
+    conversationId: string,
+    opened: Promise<unknown>,
+    startTurn: () => Promise<unknown>,
+    neverStarted: (ended: "stopped" | "failed", error?: unknown) => void,
+  ) {
     const runtime = this.runtime(conversationId);
     runtime.waitsForItsWorktree = true;
-    const couldOpen = await opened.then(() => true, () => false);
+    const failure = await opened.then(() => null, (error: unknown) => ({ error }));
     runtime.waitsForItsWorktree = false;
-    if (couldOpen && !runtime.stoppedBeforeItsFirstTurn) return void (await startTurn());
-    if (!this.store.findConversation(conversationId)?.ownedByPlugin) return;
-    this.hearActivity(conversationId, { kind: "turn-ended", ended: runtime.stoppedBeforeItsFirstTurn ? "stopped" : "failed" });
+    if (!failure && !runtime.stoppedBeforeItsFirstTurn) return void (await startTurn());
+    if (runtime.stoppedBeforeItsFirstTurn) neverStarted("stopped");
+    else neverStarted("failed", failure?.error);
+    this.sendNextQueuedMessage(conversationId);
   }
 
   /** A new conversation whose session opened goes idle, unless a turn or other work that says so itself began meanwhile. */
@@ -1271,12 +1283,12 @@ export class ConversationService {
     if (this.sandboxOf(caller) !== null) throw new Error("This conversation runs in a sandbox, which sees only the workspace's folder and no worktree: start the conversation beside you instead.");
     const worktree = await this.worktrees.plan(workspace, { from });
     const conversation = this.createFor(caller, plugin, profile, title, choices, worktree);
-    this.ensureSession(conversation.id)
-      .then(
-        () => (this.runtime(conversation.id).stoppedBeforeItsFirstTurn ? this.deliverOwedReply(conversation.id, "stopped") : this.prompt(conversation.id, prompt, { startsTurn: true })),
-        (error: unknown) => this.deliverOwedReply(conversation.id, "failed", error),
-      )
-      .catch(() => {});
+    this.startOnceInItsWorktree(
+      conversation.id,
+      this.ensureSession(conversation.id),
+      () => this.prompt(conversation.id, prompt, { startsTurn: true }),
+      (ended, error) => this.deliverOwedReply(conversation.id, ended, error),
+    ).catch(() => {});
     return this.startedOf(conversation);
   }
 
@@ -1350,8 +1362,9 @@ export class ConversationService {
    */
   async stopForPlugin(workspaceId: string, plugin: string, conversationId: string): Promise<boolean> {
     if (!this.startedForPlugin(workspaceId, plugin, conversationId)) return false;
-    const { running, waitsForItsWorktree } = this.runtime(conversationId);
+    const { running, waitsForItsWorktree, queuedMessages } = this.runtime(conversationId);
     if (!running && waitsForItsWorktree) {
+      if (queuedMessages.some(isFromUser)) return false;
       this.stopBeforeItsFirstTurn(conversationId);
       return true;
     }
@@ -7258,6 +7271,7 @@ export class ConversationService {
   private whatHoldsQueue(runtime: Runtime, { ignoreSteer = false } = {}) {
     if (runtime.holdingQueue) return "the queue waits for a profile switch or for a stopped turn to go on";
     if (this.stopping) return "the host is stopping";
+    if (runtime.waitsForItsWorktree) return "the queue waits for the first message, which goes once the worktree is made";
     if (runtime.usageLimit?.timer !== undefined) return "the queue waits for the usage limit to reset";
     if (!ignoreSteer && runtime.steerInFlight) return "messages are on their way into the turn";
     if (runtime.forkSummary) return "the queue waits for the fork's summary";
