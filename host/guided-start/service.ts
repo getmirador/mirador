@@ -4,6 +4,7 @@ import {
   harnessOfAccount,
   starterAccounts,
   type AccountState,
+  type DownloadProgress,
   type GuidedStart,
   type GuidedStartStep,
   type SignInPrompt,
@@ -16,7 +17,7 @@ import type { ProfileDraft } from "../../shared/protocol.ts";
 import { claudeCommand, isTooOldClaudeCode, refuseTooOldClaudeCode, versionOf } from "../acp/claude-program.ts";
 import { isAuthRequiredError } from "../acp/harnesses.ts";
 import type { InstallerCommand } from "./installers.ts";
-import { logTail, scrubbed, signInPageIn, withMoreOutput } from "./output.ts";
+import { downloadPercent, logTail, scrubbed, signInPageIn, withMoreOutput } from "./output.ts";
 import { runProgram, type ProgramRun, type ProgramStart } from "./program-run.ts";
 import { showsDeviceCode, signInCommand, signInStatusCommand, takesPastedCode, type InstalledAgent, type SigningInHarness } from "./sign-in.ts";
 import { freeProfileDraft, isFreeProfile, starterProfileDraft, startsOnFreeModel } from "./starter-profiles.ts";
@@ -63,6 +64,13 @@ const withStringsScrubbed = (value: unknown, pasted: string[]): unknown => {
 };
 
 const messageOf = (error: unknown) => (error as { message?: string } | null)?.message ?? String(error);
+
+/** A small file arrives at once, at 100%, which is no download to tell of. */
+function downloadAfter(shown: DownloadProgress | undefined, percent: number | null): DownloadProgress | undefined {
+  if (!percent) return shown;
+  if (percent < 100) return percent;
+  return shown === undefined ? undefined : "done";
+}
 
 /**
  * Takes a newcomer from the account they have to a profile that works: installs the vendor's program where it is
@@ -255,13 +263,24 @@ export class GuidedStartService {
     this.show(run, { phase: "installing" });
     const installer = this.dependencies.installerOf(harness);
     if (!installer) throw new Error("Installing is turned off: MIRADOR_AGENT_INSTALLERS is off.");
-    await this.unlessCancelled(run, this.start({ ...installer, timeoutMs: INSTALL_TIME_LIMIT_MS }, run).exited);
+    const installing = this.start({ ...installer, timeoutMs: INSTALL_TIME_LIMIT_MS, onOutput: this.downloadFollower(run) }, run);
+    await this.unlessCancelled(run, installing.exited);
     const agent = this.dependencies.installedAgent(harness);
     if (!agent || !(await this.unlessCancelled(run, this.starts(agent, run)))) {
       throw new Error("The installer finished, but its program isn't there or doesn't start.");
     }
     if (harness === "claude") await this.unlessCancelled(run, refuseTooOldClaudeCode(agent.environment));
     return agent;
+  }
+
+  private downloadFollower(run: Run) {
+    let shown: DownloadProgress | undefined;
+    return () => {
+      const download = downloadAfter(shown, downloadPercent(run.output));
+      if (download === shown || run.during !== "install") return;
+      shown = download;
+      this.show(run, { phase: "installing", download });
+    };
   }
 
   private async starts({ program, environment }: InstalledAgent, run: Run) {

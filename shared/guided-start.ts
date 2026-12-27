@@ -33,8 +33,11 @@ export type SignInPrompt = {
   takesCode: boolean;
 };
 
+/** A percentage from 1 to 99, then "done" while the installer goes on without one. */
+export type DownloadProgress = number | "done";
+
 export type GuidedStartStep =
-  | { phase: "installing" }
+  | { phase: "installing"; download?: DownloadProgress }
   | { phase: "checking" }
   | ({ phase: "signing-in" } & SignInPrompt)
   | { phase: "ready"; profileId: string }

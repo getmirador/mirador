@@ -1103,6 +1103,22 @@ button.home-row-title,
   color: var(--muted);
 }
 
+.guided-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.guided-progress progress {
+  flex: 0 1 14em;
+  min-width: 0;
+}
+
+.guided-progress span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .guided-code strong {
   display: block;
   margin-bottom: 12px;

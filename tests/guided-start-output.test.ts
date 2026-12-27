@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { logTail, scrubbed, signInPageIn, withMoreOutput } from "../host/guided-start/output.ts";
+import { downloadPercent, logTail, scrubbed, signInPageIn, withMoreOutput } from "../host/guided-start/output.ts";
 
 const codexSignIn = [
   "Starting local login server on http://localhost:1455.",
@@ -82,4 +82,74 @@ test("output too long to keep is cut where a line starts, so no link loses the s
 
   expect(kept).toBe(`${link}\n${"y".repeat(20)}\n`);
   expect(withMoreOutput("", "z".repeat(70_000))).toBe("");
+});
+
+/** As curl 8 draws them over one line of 79 columns. */
+const percentBar = (percent: string) => `\r${"#".repeat(Math.floor(parseFloat(percent) * 0.72)).padEnd(72)} ${percent.padStart(5)}%`;
+const sizelessBar = (frame: string) => `\r${frame.padEnd(79)}`;
+
+const inChunks = (output: string, length: number) =>
+  Array.from({ length: Math.ceil(output.length / length) }, (_, chunk) => output.slice(chunk * length, (chunk + 1) * length));
+
+test("the latest percentage curl drew is read, rounded down", () => {
+  expect(downloadPercent(percentBar("12.5") + percentBar("47.9"))).toBe(47);
+  expect(downloadPercent(percentBar("47,9"))).toBe(47);
+  expect(downloadPercent(percentBar("0.4"))).toBe(0);
+  expect(downloadPercent(`${percentBar("100.0")}\n`)).toBe(100);
+  expect(downloadPercent(`${percentBar("37.5")}curl: (18) end of response with 1310720 bytes missing\n`)).toBe(37);
+});
+
+test("no percentage is read before curl has drawn one, nor out of a sentence", () => {
+  expect(downloadPercent("")).toBeNull();
+  expect(downloadPercent(`Downloading the release\n${sizelessBar("#=#=#")}${sizelessBar("##O#-#")}`)).toBeNull();
+  expect(downloadPercent("The archive is 45.2% smaller\n  45.2% smaller\n# 45.2% of it is done\nDone: 45.2%\n")).toBeNull();
+});
+
+test("a percentage cut in half by two chunks is read once the rest is there", () => {
+  const drawn = percentBar("12.5") + percentBar("37.5");
+
+  const half = withMoreOutput("", drawn.slice(0, -4));
+  expect(downloadPercent(half)).toBe(12);
+  expect(downloadPercent(withMoreOutput(half, drawn.slice(-4)))).toBe(37);
+});
+
+test("however the output is cut into chunks, no percentage goes unread", () => {
+  const all = Array.from({ length: 101 }, (_, percent) => percent);
+  const drawn = all.map((percent) => percentBar(`${percent}.0`)).join("");
+
+  for (const length of [1, 7, 80]) {
+    let kept = "";
+    const read = new Set<number | null>();
+    for (const chunk of inChunks(drawn, length)) {
+      kept = withMoreOutput(kept, chunk);
+      read.add(downloadPercent(kept));
+    }
+    expect([...read].filter((percent) => percent !== null)).toEqual(all);
+  }
+});
+
+const beforeTheDownload = "# Installing\n## 2. Downloading\n==> from the release server\n";
+const hundredsOfRedraws = [
+  ...Array.from({ length: 1_000 }, () => sizelessBar("##O#-#")),
+  ...Array.from({ length: 1_000 }, (_, tick) => percentBar((tick / 40).toFixed(1))),
+].join("");
+const failure = "curl: (18) end of response with 1310720 bytes missing";
+
+test("the log leaves curl's bars out and keeps the error that follows one on its line", () => {
+  const output = `${beforeTheDownload}${hundredsOfRedraws}${failure}\n`;
+
+  expect(logTail(output)).toBe(`${beforeTheDownload}${failure}`);
+  expect(logTail(`Fetching\n${sizelessBar("##O#-#")}curl: (22) The requested URL returned error: 404\n\n`)).toBe(
+    "Fetching\ncurl: (22) The requested URL returned error: 404",
+  );
+  expect(logTail(`Fetching\n${percentBar("100.0")}\nDone\n`)).toBe("Fetching\nDone");
+});
+
+test("hundreds of redraws push nothing out of the output that is kept", () => {
+  for (const length of [80, 4_096, hundredsOfRedraws.length]) {
+    const kept = [beforeTheDownload, ...inChunks(hundredsOfRedraws, length), `${failure}\n`].reduce(withMoreOutput, "");
+
+    expect(logTail(kept)).toBe(`${beforeTheDownload}${failure}`);
+    expect(kept.length).toBeLessThan(1_000);
+  }
 });

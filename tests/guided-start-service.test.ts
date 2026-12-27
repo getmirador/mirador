@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import * as acp from "@agentclientprotocol/sdk";
 import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InstallerCommand } from "../host/guided-start/installers.ts";
@@ -49,13 +49,32 @@ process.stdin.on("data", (data) => {
 setInterval(() => existsSync(join(state, "approve")) && signIn(), 20);
 `;
 
+/**
+ * An installer's downloads as the test draws them: it prints the file `print-0`, then `print-1` and so on as each
+ * appears, until one is empty. Told to stop, it draws once more.
+ */
+const printsWhatItIsGiven = (state: string) => `
+const printing = require("node:fs");
+process.on("SIGTERM", () => (process.stderr.write("\\r######## 90.0%"), process.exit(1)));
+(async () => {
+  for (let next = 0; ; next++) {
+    const file = require("node:path").join(${JSON.stringify(state)}, "print-" + next);
+    while (!printing.existsSync(file)) await Bun.sleep(10);
+    const text = printing.readFileSync(file, "utf8");
+    if (!text) break;
+    process.stderr.write(text);
+  }
+  install();
+})();
+`;
+
 const programNames: Record<StarterHarness, string> = { codex: "codex", claude: "claude", antigravity: "agy", copilot: "copilot", opencode: "opencode" };
 
 const modelOptions = (current: string, offered: string[]): SessionConfigOption[] => [
   { type: "select", id: "model", name: "Model", category: "model", currentValue: current, options: offered.map((value) => ({ value, name: value })) },
 ];
 
-function setUp({ installed = [] as StarterHarness[], signedIn = false, installerInstalls = true, profiles = [] as Profile[] } = {}) {
+function setUp({ installed = [] as StarterHarness[], signedIn = false, installerInstalls = true, installerPrints = false, profiles = [] as Profile[] } = {}) {
   const state = mkdtempSync(join(scratch, "state-"));
   const bin = join(state, "bin");
   mkdirSync(bin);
@@ -70,11 +89,13 @@ function setUp({ installed = [] as StarterHarness[], signedIn = false, installer
 const { appendFileSync, chmodSync, rmSync, writeFileSync } = require("node:fs");
 appendFileSync(${JSON.stringify(join(state, "installer-runs"))}, ${JSON.stringify(`${harness}\n`)});
 console.log("Downloading https://example.com/release.tar.gz?token=abc");
-if (${installerInstalls}) {
+function install() {
+  if (!${installerInstalls}) return;
   writeFileSync(${JSON.stringify(programOf(harness))}, "#!" + process.execPath + "\\n" + ${JSON.stringify(vendorProgram(state))});
   chmodSync(${JSON.stringify(programOf(harness))}, 0o755);
   rmSync(${JSON.stringify(join(state, "version"))}, { force: true });
 }
+${installerPrints ? printsWhatItIsGiven(state) : "install();"}
 `;
     return { command: [fakeProgram(state, `install-${harness}`, script)], env: {} };
   };
@@ -108,6 +129,13 @@ if (${installerInstalls}) {
   services.push(service);
 
   const step = () => published.at(-1)?.step;
+  let printed = 0;
+  const print = (text: string) => {
+    const file = join(state, `print-${printed++}`);
+    writeFileSync(`${file}.partial`, text);
+    renameSync(`${file}.partial`, file);
+  };
+  const downloads = () => published.flatMap((guidedStart) => (guidedStart?.step.phase === "installing" ? [guidedStart.step.download] : []));
   const reaches = async (phase: string) => {
     await until(() => step()?.phase === phase);
     return step() as Extract<GuidedStart["step"], { phase: "failed" }>;
@@ -123,6 +151,8 @@ if (${installerInstalls}) {
     installerRuns,
     step,
     reaches,
+    print,
+    downloads,
     phases: () => published.map((guidedStart) => guidedStart?.step.phase).filter((phase, index, all) => phase !== all[index - 1]),
     approve: () => writeFileSync(join(state, "approve"), ""),
     answerTests: (next: typeof answer) => (answer = next),
@@ -418,4 +448,54 @@ posixTest("looking during a run starts no check beside it", async () => {
   expect(guided.tested).toEqual([]);
   guided.service.cancel();
   await until(() => guided.tested.length === 1);
+});
+
+const bar = (percent: string) => `\r##########  ${percent}%`;
+
+posixTest("how far the download is gets published once for each whole percentage, then that it is done", async () => {
+  const guided = setUp({ installerPrints: true });
+  const shows = (download: number | "done") => until(() => guided.downloads().at(-1) === download);
+  guided.service.begin("chatgpt", { pageOnHost: true });
+
+  guided.print(`\r#=#=#                              ${bar("0.4")}`);
+  guided.print(bar("10.0"));
+  await shows(10);
+  guided.print(bar("10.9"));
+  guided.print(bar("45.5"));
+  await shows(45);
+  guided.print(`${bar("100.0")}\n`);
+  await shows("done");
+  guided.print(`${bar("100.0")}\n`);
+  guided.print(bar("3.0"));
+  await shows(3);
+  guided.print("");
+  await guided.reaches("signing-in");
+
+  expect(guided.downloads()).toEqual([undefined, undefined, 10, 45, "done", 3]);
+  guided.service.cancel();
+});
+
+posixTest("a small file that arrives at once shows no download", async () => {
+  const guided = setUp({ installerPrints: true });
+  guided.service.begin("chatgpt", { pageOnHost: true });
+
+  guided.print(`${bar("100.0")}\n`);
+  guided.print("");
+  await guided.reaches("signing-in");
+
+  expect(guided.downloads()).toEqual([undefined, undefined]);
+  guided.service.cancel();
+});
+
+posixTest("what a cancelled installer still draws is not published", async () => {
+  const guided = setUp({ installerPrints: true });
+  guided.service.begin("chatgpt", { pageOnHost: true });
+  guided.print(bar("10.0"));
+  await until(() => guided.downloads().at(-1) === 10);
+
+  guided.service.cancel();
+  await guided.service.stop();
+
+  expect(guided.published.at(-1)).toBeNull();
+  expect(guided.downloads()).toEqual([undefined, undefined, 10]);
 });

@@ -55,6 +55,7 @@ function newComputer() {
     signInPid: (vendor: Vendor) => Number(readFileSync(environmentOf(vendor).FAKE_VENDOR_PID_FILE, "utf8")),
     holdDownload: () => writeFileSync(at("download-held"), ""),
     releaseDownload: () => rmSync(at("download-held")),
+    drawDownloaded: (percentage: string) => writeFileSync(at("download-held"), percentage),
     breakDownload: () => writeFileSync(at("download-fails"), ""),
     repairDownload: () => rmSync(at("download-fails")),
     async remove() {
@@ -162,6 +163,38 @@ test("choosing another ends the sign-in", async ({ page }) => {
   await expect.poll(() => isRunning(signingIn)).toBe(false);
   await page.reload();
   await expect(firstQuestion(page)).toBeVisible();
+});
+
+test("how far the download is shows on a bar, which moves while that is not known", async ({ page }) => {
+  await signIn(page, computer.host);
+  await account(page, "copilot").click();
+  computer.holdDownload();
+  await button(page, "Download and sign in").click();
+  const busy = page.locator(".guided-busy");
+  const bar = page.getByRole("progressbar", { name: "Downloading…" });
+  const beside = page.locator(".guided-progress");
+  await expect(busy).toHaveText("Downloading…");
+  await expect(bar).toHaveJSProperty("position", -1);
+  await expect(beside).toHaveText("");
+
+  computer.drawDownloaded("42.7");
+  await expect(bar).toHaveAttribute("value", "42");
+  await expect(beside).toHaveText("42%");
+  await expect(busy).toHaveText("Downloading…");
+  await page.reload();
+  await expect(bar).toHaveAttribute("value", "42");
+  await expect(beside).toHaveText("42%");
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await sidewaysOverflow(page)).toBe(0);
+
+  computer.drawDownloaded("100.0");
+  await expect(busy).toHaveText("Installing…");
+  await expect(page.getByRole("progressbar", { name: "Installing…" })).toHaveJSProperty("position", -1);
+  await expect(beside).toHaveText("");
+
+  computer.releaseDownload();
+  await expect(page.locator(".guided-code strong")).toHaveText("ABCD-1234");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
 });
 
 test("a download that failed can be tried again", async ({ page }) => {

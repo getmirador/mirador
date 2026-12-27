@@ -49,6 +49,79 @@ const officialInstallers: Record<StarterHarness, OfficialInstaller> = {
   opencode: { unix: { url: "https://opencode.ai/install", shell: "bash" }, windows: opencodeFromRelease },
 };
 
+/**
+ * The vendors' scripts download their programs silently, so this goes before curl on their PATH alone. The options that
+ * undo `-s` have to come after it, where a `--` would make them addresses to download.
+ */
+const curlShowingProgressIntoFiles = [
+  "#!/bin/sh",
+  "into_file=",
+  'for argument in "$@"; do',
+  '  case "$argument" in',
+  "    -o) into_file=yes ;;",
+  "    --output) into_file=yes ;;",
+  '    --) exec "$MIRADOR_REAL_CURL" "$@" ;;',
+  "  esac",
+  "done",
+  'if [ -n "$into_file" ]; then set -- "$@" --no-silent --progress-bar; fi',
+  'exec "$MIRADOR_REAL_CURL" "$@"',
+];
+
+/**
+ * The same for the vendors' PowerShell scripts, drawn as curl draws it: the download itself stays the cmdlet's own, and
+ * beside it a second thread compares the file with the size the server names, and draws nothing once the download ended.
+ * It asks on a connection of its own, as Windows allows two for each server, which the vendor's script may already hold.
+ */
+const invokeWebRequestShowingProgressIntoFiles = [
+  "function Invoke-WebRequest {",
+  "  $file = $null; $uri = $null; $drawing = $null; $download = @{ Ended = $false }",
+  "  for ($at = 0; $at -lt $args.Count - 1; $at++) {",
+  "    if ($args[$at] -eq '-OutFile') { $file = $args[$at + 1] }",
+  "    if ($args[$at] -eq '-Uri') { $uri = $args[$at + 1] }",
+  "  }",
+  "  if ($file -and $uri) {",
+  "    $drawing = [PowerShell]::Create().AddScript({",
+  "      param($uri, $file, $download)",
+  "      try {",
+  "        $request = [Net.WebRequest]::Create($uri)",
+  "        $request.Method = 'HEAD'",
+  "        $request.UserAgent = 'mirador'",
+  "        $request.Timeout = 15000",
+  "        $request.KeepAlive = $false",
+  "        $request.ConnectionGroupName = 'mirador'",
+  "        $answer = $request.GetResponse()",
+  "        $size = $answer.ContentLength",
+  "        $answer.Close()",
+  "        while ($size -gt 0 -and -not $download.Ended) {",
+  "          Start-Sleep -Milliseconds 300",
+  "          [Threading.Monitor]::Enter($download)",
+  "          try {",
+  "            if (-not $download.Ended -and [IO.File]::Exists($file)) {",
+  "              $arrived = (New-Object IO.FileInfo $file).Length",
+  "              [Console]::Out.Write([char]13 + '# ' + [Math]::Min(99, [Math]::Floor(100 * $arrived / $size)) + '.0%')",
+  "            }",
+  "          } finally { [Threading.Monitor]::Exit($download) }",
+  "        }",
+  "      } catch {}",
+  "    }).AddArgument([string]$uri).AddArgument([string]$file).AddArgument($download)",
+  "    $null = $drawing.BeginInvoke()",
+  "  }",
+  "  $last = ''",
+  "  try {",
+  "    Microsoft.PowerShell.Utility\\Invoke-WebRequest @args",
+  "    $last = [char]13 + '# 100.0%'",
+  "  } finally {",
+  "    if ($drawing) {",
+  "      [Threading.Monitor]::Enter($download)",
+  "      try {",
+  "        $download.Ended = $true",
+  "        [Console]::Out.Write($last + [char]10)",
+  "      } finally { [Threading.Monitor]::Exit($download) }",
+  "    }",
+  "  }",
+  "}",
+].join("\n");
+
 /** A pipe from curl into a shell would hide a failed download, so the script is downloaded first. */
 const downloadThenRun = [
   "set -e",
@@ -56,7 +129,13 @@ const downloadThenRun = [
   `trap 'rm -rf "$scratch"' EXIT`,
   "trap 'exit 1' HUP INT TERM",
   'curl -fsSL "$1" -o "$scratch/install"',
-  '"$2" "$scratch/install"',
+  "real_curl=$(command -v curl)",
+  'mkdir "$scratch/bin"',
+  `cat > "$scratch/bin/curl" <<'CURL'`,
+  ...curlShowingProgressIntoFiles,
+  "CURL",
+  'chmod +x "$scratch/bin/curl"',
+  'MIRADOR_REAL_CURL="$real_curl" PATH="$scratch/bin:$PATH" "$2" "$scratch/install"',
 ].join("\n");
 
 const variableNamed = (env: Record<string, string>, wanted: string) =>
@@ -79,7 +158,7 @@ export function officialInstaller(harness: StarterHarness, platform: NodeJS.Plat
   if (platform !== "win32") {
     return { command: ["/bin/sh", "-c", downloadThenRun, "mirador-install", installer.unix.url, installer.unix.shell], env: installerEnv };
   }
-  const script = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'\n${ALLOW_TLS_1_2}\n${installer.windows}`;
+  const script = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'\n${ALLOW_TLS_1_2}\n${invokeWebRequestShowingProgressIntoFiles}\n${installer.windows}`;
   return {
     command: [windowsPowerShell(env), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
     env: withoutInheritedModulePath(installerEnv),

@@ -25,6 +25,7 @@ export const guidedStart = {
   chooseAnother: "Choose another",
   tryAgain: "Try again",
   downloading: "Downloading…",
+  installing: "Installing…",
   waitingForSignIn: "Waiting for you to sign in…",
   checking: "Checking…",
   noPageOpened: "No page opened?",

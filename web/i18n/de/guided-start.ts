@@ -27,6 +27,7 @@ export const guidedStart: Messages["guidedStart"] = {
   chooseAnother: "Etwas anderes wählen",
   tryAgain: "Erneut versuchen",
   downloading: "Wird heruntergeladen…",
+  installing: "Wird installiert…",
   waitingForSignIn: "Warten, bis du dich angemeldet hast…",
   checking: "Wird geprüft…",
   noPageOpened: "Keine Seite geöffnet?",

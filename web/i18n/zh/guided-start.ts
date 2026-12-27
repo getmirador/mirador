@@ -27,6 +27,7 @@ export const guidedStart: Messages["guidedStart"] = {
   chooseAnother: "换一个",
   tryAgain: "重试",
   downloading: "正在下载…",
+  installing: "正在安装…",
   waitingForSignIn: "正在等你登录…",
   checking: "正在检查…",
   noPageOpened: "没有打开页面？",

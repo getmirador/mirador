@@ -1,5 +1,12 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { starterAccounts, type AccountState, type GuidedStart as Run, type GuidedStartStep, type StarterAccount } from "../shared/guided-start.ts";
+import {
+  starterAccounts,
+  type AccountState,
+  type DownloadProgress,
+  type GuidedStart as Run,
+  type GuidedStartStep,
+  type StarterAccount,
+} from "../shared/guided-start.ts";
 import { connection } from "./connection.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { t } from "./i18n/index.ts";
@@ -150,6 +157,8 @@ type RunningStep = Exclude<GuidedStartStep, { phase: "failed" | "ready" }>;
 const busyLineOf: Record<RunningStep["phase"], string> = { installing: words.downloading, "signing-in": words.waitingForSignIn, checking: words.checking };
 
 function Progress({ account, step, downloadText, onChooseAnother }: { account: StarterAccount; step: RunningStep; downloadText: ReactNode; onChooseAnother: () => void }) {
+  const downloaded = step.phase === "installing" && step.download === "done";
+  const busyLine = downloaded ? words.installing : busyLineOf[step.phase];
   return (
     <>
       <h2>{titleOf(account)}</h2>
@@ -166,8 +175,9 @@ function Progress({ account, step, downloadText, onChooseAnother }: { account: S
         </>
       )}
       <p className="guided-busy" role="status">
-        {busyLineOf[step.phase]}
+        {busyLine}
       </p>
+      {step.phase === "installing" && <InstallBar download={step.download} label={busyLine} />}
       {step.phase === "signing-in" && <SignInHelp step={step} />}
       <div className="guided-actions">
         <button type="button" onClick={onChooseAnother}>
@@ -175,6 +185,17 @@ function Progress({ account, step, downloadText, onChooseAnother }: { account: S
         </button>
       </div>
     </>
+  );
+}
+
+/** Without a value the bar moves, for as long as no percentage is known. */
+function InstallBar({ download, label }: { download: DownloadProgress | undefined; label: string }) {
+  const percent = typeof download === "number" ? download : undefined;
+  return (
+    <div className="guided-progress">
+      <progress aria-label={label} max={100} value={percent} />
+      {percent !== undefined && <span>{`${percent}%`}</span>}
+    </div>
   );
 }
 

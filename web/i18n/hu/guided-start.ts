@@ -27,6 +27,7 @@ export const guidedStart: Messages["guidedStart"] = {
   chooseAnother: "Másikat választok",
   tryAgain: "Újra",
   downloading: "Letöltés…",
+  installing: "Telepítés…",
   waitingForSignIn: "Várakozás a belépésre…",
   checking: "Ellenőrzés…",
   noPageOpened: "Nem nyílt meg az oldal?",
