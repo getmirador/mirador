@@ -3,7 +3,7 @@ import type { Conversation, Profile } from "../shared/model.ts";
 import type { Room } from "../shared/rooms.ts";
 import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
-import { conversationPlugins, looksOfPlugins } from "./plugin-settings.ts";
+import { usePluginsRunning } from "./plugin-settings.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
 import { nameOf, roomStartsAfreshText, StartsAfreshWarning, useChangeStartingAfresh, workingThere } from "./RoomAgentSetup.tsx";
 import { RoomSection } from "./RoomSection.tsx";
@@ -29,8 +29,9 @@ export function RoomPluginsTab({
   installedApps: InstalledApp[];
   roomTabs?: Record<string, string>;
 }) {
+  const { ofConversations, looks } = usePluginsRunning();
   const byName = new Map<string, { plugin: string; title: string; tools: string[] }>();
-  for (const entry of conversationPlugins()) byName.set(entry.plugin, entry);
+  for (const entry of ofConversations) byName.set(entry.plugin, entry);
   for (const app of installedApps) {
     const existing = byName.get(app.name);
     if (existing) byName.set(app.name, { ...existing, tools: [...existing.tools, ...APP_TOOL_NAMES] });
@@ -40,7 +41,6 @@ export function RoomPluginsTab({
     if (!byName.has(plugin)) byName.set(plugin, { plugin, title, tools: [] });
   }
   const installed = [...byName.values()].toSorted((a, b) => a.title.localeCompare(b.title));
-  const looks = looksOfPlugins();
   const { shown, saved, change, pending, confirm, keep } = useChangeStartingAfresh(room.plugins, (plugins) =>
     connection.send({ type: "room.set-plugins", roomId: room.id, plugins }),
   );

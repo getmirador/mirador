@@ -423,6 +423,9 @@ export const problems = {
   pluginNotFromGit: (folder: string) => `${folder} wasn't installed from a git repo, so there's nothing to update it from.`,
   pluginHasNothingToUpdateFrom: (folder: string) => `${folder} has no remote branch or release to update from.`,
   pluginNameAlreadyUsed: (name: string) => `another plugin is already named ${name}`,
+  pluginDidntLoad: (cause: string) => `The plugin didn't load: ${cause}`,
+  pluginLoadTimedOut: (seconds: number) => `it took longer than ${seconds} seconds to load`,
+  pluginNameChanged: (name: string, runningName: string) => `its plugin.json names it ${name} now, not ${runningName}; restart Mirador to use it under the new name`,
   pluginToolNameReserved: (tool: string) => `its tool ${tool} has the name of one of Mirador's own canvas tools`,
   pluginToolNameTaken: (tool: string, plugin: string) => `its tool ${tool} has the name of a tool of ${plugin}`,
   pluginApiTooNew: (api: number, newest: number) =>
@@ -526,7 +529,7 @@ export const problems = {
   pluginOffForProfile: (plugin: string, profile: string) => `${plugin} is off for the profile ${profile}. Turn it on in Profiles › Plugins.`,
   pluginOffForWorkspace: (plugin: string, workspace: string) => `${plugin} is off for workspace ${workspace}. Turn it on in the workspace's Plugins menu.`,
   pluginOffForSandbox: (plugin: string) => `${plugin} isn't enabled in this workspace's sandbox. Turn it on in Sandbox › Plugins.`,
-  pluginCommandUnknown: (command: string) => `No plugin has a command /${command}. Restart Mirador if a plugin was just installed or updated.`,
+  pluginCommandUnknown: (command: string) => `No plugin has a command /${command}. If its plugin was just installed or updated, Plugins says whether it waits for a restart.`,
   agentGone: (agent: string, gone: string) => `The ${agent} agent process ${gone}.`,
   gone: {
     "not-running": "is not running",

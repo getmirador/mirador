@@ -426,6 +426,12 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
       return words.pluginHasNothingToUpdateFrom(problem.folder);
     case "plugin-name-already-used":
       return words.pluginNameAlreadyUsed(problem.name);
+    case "plugin-didnt-load":
+      return words.pluginDidntLoad(causeText(problem, words));
+    case "plugin-load-timed-out":
+      return words.pluginLoadTimedOut(problem.seconds);
+    case "plugin-name-changed":
+      return words.pluginNameChanged(problem.name, problem.runningName);
     case "plugin-tool-name-reserved":
       return words.pluginToolNameReserved(problem.tool);
     case "plugin-tool-name-taken":

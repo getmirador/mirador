@@ -647,6 +647,12 @@ export interface PluginBackgroundContext extends ProfilesSettings {
   inRoom(roomId: string): RoomTabContext;
   /** What the plugin keeps across workspaces and rooms, as a window's storage. */
   storage: CanvasPluginStorage;
+  /**
+   * Aborts when the plugin is replaced or removed while Mirador runs: clear your timers and close what you opened. Setting
+   * api to 45 or later says your background work heeds it. Start what goes on running only in background work: Mirador can't
+   * stop a timer or a watcher that a module or a tool starts, which would go on beside the new code.
+   */
+  stopped: AbortSignal;
 }
 
 /** A room where a plugin is enabled, for its room tab and background work. Plugin API 28 brought it. */
@@ -1008,9 +1014,10 @@ export interface CanvasHost<Data = unknown> {
   /** A tab of the plugin's in each room where it is enabled. Plugin API 28 brought it. */
   roomTab?: RoomTab;
   /**
-   * Once, as Mirador starts, after it has picked up the conversations it was running: work the plugin does on its own,
-   * such as starting a routine's conversation when it is due, with timers of its own. What it throws is logged. Plugin API
-   * 11 brought it.
+   * Once, as Mirador starts, after it has picked up the conversations it was running, and again when the plugin is
+   * installed, updated or reloaded while Mirador runs: work the plugin does on its own, such as starting a routine's
+   * conversation when it is due, with timers of its own, which `stopped` tells to stop. What it throws is logged. Plugin
+   * API 11 brought it.
    */
   background?(context: PluginBackgroundContext): void | Promise<void>;
 }

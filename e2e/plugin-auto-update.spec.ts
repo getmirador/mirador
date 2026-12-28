@@ -191,20 +191,25 @@ test("plugins ask before each update until the user lets them update by themselv
     await page.keyboard.press("Escape");
   });
 
-  await test.step("the restart puts the ready updates in without asking; one that didn't load is back from the next restart; the others stay as they were", async () => {
+  await test.step("the restart puts the ready updates in without asking; one that didn't load is back in the same start; the others stay as they were", async () => {
     await restartAndReload(page);
     const notice = updatedNotice(page);
     await expect(notice.getByRole("listitem").filter({ hasText: "Counter" })).toHaveText("Updated Counter 1.0.0 → 1.0.1 Undo");
-    await expect(notice.getByRole("listitem").filter({ hasText: "Gauge" })).toContainText("Gauge 1.0.1 failed to load, so the previous version comes back at the next restart:");
+    await expect(notice.getByRole("listitem").filter({ hasText: "Gauge" })).toContainText("Gauge 1.0.1 failed to load, so the previous version is back:");
     await expect(notice.getByRole("listitem").filter({ hasText: "Gauge" })).toContainText("the gauge broke");
+    await expect(notice.getByRole("button", { name: "Restart host" })).toHaveCount(0);
     await expect(notice.getByRole("listitem")).toHaveCount(2);
 
     const plugins = await openPlugins(page);
     await expect(plugins.getByRole("group", { name: "Update Counter?" })).toHaveCount(0);
-    await expect(plugins.getByText("Mirador uses the changed plugins from its next start."), "Gauge goes back at the next start").toBeVisible();
+    await expect(plugins.getByRole("button", { name: "Restart host" }), "Gauge is back already").toHaveCount(0);
     const counter = await detailsOf(plugins, "Counter");
     await expect(counter.locator(".plugin-upkeep dl")).toContainText("Version1.0.1");
     await backToAll(counter);
+    const gauge = await detailsOf(plugins, "Gauge");
+    await expect(gauge.locator(".plugin-upkeep dl")).toContainText("Version1.0.0");
+    await expect(gauge.locator(".plugin-problem"), "the version put back loads").toHaveCount(0);
+    await backToAll(gauge);
     for (const title of ["Tally", "Meter"]) {
       const plugin = await detailsOf(plugins, title);
       await expect(plugin.locator(".plugin-upkeep dl"), title).toContainText("Version1.0.0");
@@ -213,7 +218,7 @@ test("plugins ask before each update until the user lets them update by themselv
     await page.keyboard.press("Escape");
   });
 
-  await test.step("Undo puts the version it replaced back from the next restart, every open page says so, and those releases then wait for the user", async () => {
+  await test.step("Undo puts the version it replaced back at once, every open page says so, a restart keeps it, and those releases then wait for the user", async () => {
     const otherPage = await page.context().newPage();
     await otherPage.goto(host.origin);
     const otherNotice = updatedNotice(otherPage);
@@ -221,11 +226,16 @@ test("plugins ask before each update until the user lets them update by themselv
 
     const notice = updatedNotice(page);
     await notice.getByRole("button", { name: "Undo the update of Counter" }).click();
-    await expect(notice.getByRole("listitem").filter({ hasText: "Counter" })).toHaveText("Counter goes back to 1.0.0 at the next restart. Restart host");
-    await expect(otherNotice.getByRole("listitem").filter({ hasText: "Counter" })).toHaveText("Counter goes back to 1.0.0 at the next restart. Restart host");
+    await expect(notice.getByRole("listitem").filter({ hasText: "Counter" })).toHaveText("Counter is back to 1.0.0.");
+    await expect(otherNotice.getByRole("listitem").filter({ hasText: "Counter" })).toHaveText("Counter is back to 1.0.0.");
     await otherNotice.getByRole("button", { name: "Dismiss" }).click();
     await expect(otherNotice).toHaveCount(0);
     await otherPage.close();
+
+    const undone = await openPlugins(page);
+    await expect((await detailsOf(undone, "Counter")).locator(".plugin-upkeep dl")).toContainText("Version1.0.0");
+    await expect(undone.getByRole("button", { name: "Restart host" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
 
     await restartAndReload(page);
     await expect(updatedNotice(page)).toHaveCount(0);

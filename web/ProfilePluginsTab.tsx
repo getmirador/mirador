@@ -16,7 +16,7 @@ import type { ProfileDraft } from "../shared/protocol.ts";
 import { connection } from "./connection.ts";
 import { hints } from "./hints.ts";
 import { formatList, t } from "./i18n/index.ts";
-import { conversationPlugins, looksOfPlugins, titlesOfPlugins, useChoicesOf, usePluginSettings } from "./plugin-settings.ts";
+import { useChoicesOf, usePluginSettings, usePluginsRunning } from "./plugin-settings.ts";
 import {
   foldedGroupLead,
   hasOwnSettings,
@@ -411,7 +411,10 @@ function PluginGroup({ heading, children }: { heading: string; children: ReactNo
   );
 }
 
-export const usePluginRows = () => pluginRows(conversationPlugins(), usePluginSettings(), titlesOfPlugins(), looksOfPlugins());
+export function usePluginRows() {
+  const { ofConversations, titles, looks } = usePluginsRunning();
+  return pluginRows(ofConversations, usePluginSettings(), titles, looks);
+}
 
 /** Whether the profile has anything to set on the Plugins tab: a plugin to turn off, or a plugin's setting. */
 export const usePluginsTabHasRows = () => usePluginRows().length > 0;

@@ -58,12 +58,16 @@ import { quoted } from "./quoted.ts";
  * workspace the conversation is in; API 42 lets a workspace tab and background work stop a conversation they started and
  * read its tokens and cost; API 43 tells an app's `describe` which part of its document the agent asked app_state for;
  * API 44 lets a plugin's workspace tab or own window start a native OS file drag in Mirador's desktop app with
- * `mirador.startFileDrag`.
+ * `mirador.startFileDrag`. API 45 gives a plugin's background work a `stopped` signal that aborts when the plugin is
+ * replaced or removed while Mirador runs.
  */
-export const APP_PLUGIN_API = 44;
+export const APP_PLUGIN_API = 45;
 
 /** The first plugin API whose workspace tab or own window may start a native OS file drag in Mirador's desktop app. */
 export const START_FILE_DRAG_PLUGIN_API = 44;
+
+/** The first plugin API whose background work heeds its `stopped` signal, so the plugin can be replaced while Mirador runs. */
+export const STOPPED_SIGNAL_API = 45;
 
 /** The first plugin API whose workspace tab may keep a state of its own for each conversation it is open in. */
 export const TAB_PER_CONVERSATION_API = 41;
@@ -428,6 +432,12 @@ export type PluginSource =
   | { kind: "linked"; target: string }
   | { kind: "folder" };
 
+/**
+ * Why a change of a running plugin takes effect only at the next start: its background work can't be told to stop, one of
+ * its apps has a task running, or Bun would load its new dependencies only in a new process.
+ */
+export type PluginWait = "background" | "task" | "dependencies";
+
 /** A folder in the plugins folder that holds a plugin.json, as the Plugins settings list it. */
 export interface PluginInfo {
   folder: string;
@@ -436,14 +446,18 @@ export interface PluginInfo {
   title: string | null;
   version: string | null;
   source: PluginSource;
-  /** Why it didn't load when Mirador started; null when it did. */
+  /** Why the code in its folder didn't load, at Mirador's start or at its last change; null when it did. */
   problem: string | null;
   problemAbout?: HostProblem;
-  /** Added or updated since Mirador started, which loads it as it is now only at its next start. */
+  /** It has a problem, while the code that loaded before still runs from its folder. */
+  earlierCodeRuns?: boolean;
+  /** Changed since it loaded, and used as it is now only from Mirador's next start; false for one whose new code didn't load. */
   waitsForRestart: boolean;
+  /** Why it waits for the restart; null when it doesn't, or without a known reason. Missing from a host older than live changes. */
+  waitsBecause?: PluginWait | null;
   /** What its plugin.json brings; missing from a host older than it. */
   kinds?: PluginKind[];
-  /** The canvas tools it gave the agent when Mirador started; none while it waits for a restart. Missing from a host older than it. */
+  /** The canvas tools the code that runs gives the agent; none while it waits for a restart. Missing from a host older than it. */
   tools?: PluginTool[];
   /** The SVG its plugin.json names as its icon, when that is a small SVG file inside its folder. */
   icon?: string | null;
@@ -585,7 +599,7 @@ export interface RevokedRelease {
   reason: string;
 }
 
-/** A plugin Mirador runs from its start at a release the catalog revoked since, until a restart stops it. */
+/** A running plugin at a release the catalog revoked since it loaded. */
 export interface RevokedPlugin {
   folder: string;
   title: string;
@@ -654,19 +668,25 @@ export interface PluginOffer {
   hostCode: { part: "app" | "canvas"; file: string }[];
   /** For an update: the plugin's folder, and the commits it doesn't have yet, newest first. */
   replaces: { folder: string; commits: PluginCommit[] } | null;
+  /**
+   * The version running now can't be replaced while Mirador runs, so this one is used from its next start. An offer of an
+   * older host doesn't say: see startsOnceInstalled.
+   */
+  waitsForRestart?: boolean;
 }
 
 /** Where the offer's code comes from: its repo, release or branch, and commit. */
 export const offerSource = ({ remote, release, branch, commit, subject }: PluginOffer) =>
   [remote, release ? `release ${release}` : (branch ?? "default branch"), `${commit.slice(0, 12)} ${subject}`].join(" · ");
 
-/** A new plugin that is only an app is used as soon as it is installed; an update, or a plugin with canvas tools, from Mirador's next start. */
-export const startsOnceInstalled = ({ replaces, hostCode }: Pick<PluginOffer, "replaces" | "hostCode">) => replaces === null && hostCode.every(({ part }) => part === "app");
+/** A host that doesn't say whether the plugin waits for a restart used only a new plugin that is only an app right away. */
+export const startsOnceInstalled = ({ replaces, hostCode, waitsForRestart }: Pick<PluginOffer, "replaces" | "hostCode" | "waitsForRestart">) =>
+  waitsForRestart === undefined ? replaces === null && hostCode.every(({ part }) => part === "app") : !waitsForRestart;
 
 /** What of the offer's code runs, and when, a sentence each. */
-export const offerRuns = ({ build, hostCode, replaces }: PluginOffer) => [
-  build ? `Its build command, ${build}, runs as soon as you agree, with your permissions.` : "It has no build command.",
-  ...hostCode.map(({ part, file }) => `${file}, the host code of its ${part === "app" ? "app" : "canvas tools"}, runs inside Mirador with your permissions ${startsOnceInstalled({ replaces, hostCode }) ? "once it is installed" : "from its next start"}.`),
+export const offerRuns = (offer: PluginOffer) => [
+  offer.build ? `Its build command, ${offer.build}, runs as soon as you agree, with your permissions.` : "It has no build command.",
+  ...offer.hostCode.map(({ part, file }) => `${file}, the host code of its ${part === "app" ? "app" : "canvas tools"}, runs inside Mirador with your permissions ${startsOnceInstalled(offer) ? "once it is installed" : "from its next start"}.`),
 ];
 
 /** A plugin from a git repo with news, as Mirador found by itself. */
@@ -707,8 +727,10 @@ export interface AppliedPluginUpdate {
   from: string | null;
   to: string;
   restoredBecause: string | null;
-  /** The user undid it since: the plugin it replaced is back from the next start. */
+  /** The user undid it since, which put back the plugin it replaced. */
   undone?: boolean;
+  /** The version put back is used only from the next start. A host older than live changes doesn't say, and there it always waited. */
+  waitsForRestart?: boolean;
 }
 
 /** What an app's view keeps in a workspace, as its localStorage: text by key. */

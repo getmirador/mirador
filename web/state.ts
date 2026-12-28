@@ -317,7 +317,7 @@ export interface AppState {
   /** The host process run this page last heard from; another one means the host restarted, maybe with new code. */
   hostRunId: string | null;
   hostCodeChanged: boolean;
-  /** The plugins running at a release the catalog revoked since the host started, until a restart stops them. */
+  /** The running plugins at a release the catalog revoked since they loaded. */
   revokedPlugins: RevokedPlugin[];
   hostRestarting: boolean;
   desktopAppOutdated: boolean;
@@ -532,6 +532,26 @@ type PluginTabStates = Record<string, Record<string, PluginTabState>>;
 
 const withNewerTab = (tabs: PluginTabStates, shownIn: string, plugin: string, tab: PluginTabState): PluginTabStates =>
   tab.seq < (tabs[shownIn]?.[plugin]?.seq ?? -Infinity) ? tabs : { ...tabs, [shownIn]: { ...tabs[shownIn], [plugin]: tab } };
+
+const tabsOfPluginsIn = (tabs: PluginTabStates, titles: Record<string, string>): PluginTabStates =>
+  Object.fromEntries(Object.entries(tabs).map(([shownIn, ofPlugins]) => [shownIn, Object.fromEntries(Object.entries(ofPlugins).filter(([plugin]) => plugin in titles))]));
+
+/** What a plugin that went left in the page goes with it; what a message leaves out, as an older host's does, stays as it was. */
+function withPluginViews(state: AppState, { installedApps, canvasViews, pluginWindows, workspaceTabs, roomTabs }: Extract<ServerMessage, { type: "plugins.views" }>): AppState {
+  const toolStays = state.selectedToolPlugin !== null && pluginWindows !== undefined && state.selectedToolPlugin in pluginWindows;
+  return {
+    ...state,
+    installedApps,
+    canvasViews,
+    ...(pluginWindows && { pluginWindows, selectedToolPlugin: toolStays ? state.selectedToolPlugin : null }),
+    ...(workspaceTabs && {
+      workspaceTabs,
+      pluginTabs: tabsOfPluginsIn(state.pluginTabs, workspaceTabs),
+      conversationPluginTabs: tabsOfPluginsIn(state.conversationPluginTabs, workspaceTabs),
+    }),
+    ...(roomTabs && { roomTabs, roomPluginTabs: tabsOfPluginsIn(state.roomPluginTabs, roomTabs) }),
+  };
+}
 
 /** A tab's state can be large, such as a live page's screenshots, so it goes once its conversation's canvas isn't kept. */
 function openConversationsOnly(tabs: PluginTabStates, { kept, sideChats }: Pick<AppState, "kept" | "sideChats">): PluginTabStates {
@@ -831,12 +851,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "apps.open":
       return { ...state, openApps: message.openApps, appDocuments: openDocumentsOnly(state.appDocuments, message.openApps) };
     case "plugins.views":
-      return {
-        ...state,
-        installedApps: message.installedApps,
-        canvasViews: message.canvasViews,
-        ...(message.roomTabs !== undefined && { roomTabs: message.roomTabs }),
-      };
+      return withPluginViews(state, message);
     case "app.state":
       return { ...state, appDocuments: { ...state.appDocuments, [message.state.documentId]: message.state } };
     case "workspace.upserted":

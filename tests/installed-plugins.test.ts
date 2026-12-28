@@ -2,7 +2,7 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
-import { canonicalRepoFor, InstalledPlugins, previousFolderOf, runPluginCommand, sourceOf, withoutCredentials } from "../host/apps/installed-plugins.ts";
+import { canonicalRepoFor, InstalledPlugins, previousFolderOf, runPluginCommand, sourceOf, withoutCredentials, type RunningSet } from "../host/apps/installed-plugins.ts";
 import { loadPlugins, watchViews } from "../host/apps/plugins.ts";
 import { resolvedGit, resolveGitBinary } from "../host/git-environment.ts";
 import { APP_PLUGIN_API } from "../shared/apps.ts";
@@ -168,7 +168,7 @@ describe("InstalledPlugins", () => {
     const listed = await new InstalledPlugins(plugins, loaded.problems).list();
 
     expect(listed).toEqual([
-      { folder: "broken", name: "broken", title: "Broken", version: "1.0.0", source: { kind: "folder" }, problem: "host.ts doesn't exist; build the plugin first?", problemAbout: { code: "plugin-file-missing", path: "host.ts" }, waitsForRestart: false, kinds: ["app"], tools: [], icon: null, updatesByItself: false, official: false, description: null, tagline: null, screenshots: [], revokedBecause: null },
+      { folder: "broken", name: "broken", title: "Broken", version: "1.0.0", source: { kind: "folder" }, problem: "host.ts doesn't exist; build the plugin first?", problemAbout: { code: "plugin-file-missing", path: "host.ts" }, waitsForRestart: false, waitsBecause: null, kinds: ["app"], tools: [], icon: null, updatesByItself: false, official: false, description: null, tagline: null, screenshots: [], revokedBecause: null },
       {
         folder: "cloned",
         name: "counter",
@@ -177,6 +177,7 @@ describe("InstalledPlugins", () => {
         source: { kind: "git", remote: "https://example.com/me/counter.git", branch: "main", release: null, commit: git(repo, "rev-parse", "--short", "HEAD"), subject: "Count by one" },
         problem: null,
         waitsForRestart: false,
+        waitsBecause: null,
         kinds: ["app"],
         tools: [],
         icon: null,
@@ -187,7 +188,7 @@ describe("InstalledPlugins", () => {
         screenshots: [],
         revokedBecause: null,
       },
-      { folder: "linked", name: "linked-counter", title: "Linked counter", version: "1.0.0", source: { kind: "linked", target: elsewhere }, problem: null, waitsForRestart: false, kinds: ["app"], tools: [], icon: null, updatesByItself: false, official: false, description: null, tagline: null, screenshots: [], revokedBecause: null },
+      { folder: "linked", name: "linked-counter", title: "Linked counter", version: "1.0.0", source: { kind: "linked", target: elsewhere }, problem: null, waitsForRestart: false, waitsBecause: null, kinds: ["app"], tools: [], icon: null, updatesByItself: false, official: false, description: null, tagline: null, screenshots: [], revokedBecause: null },
     ]);
   });
 
@@ -311,12 +312,19 @@ describe("adding, updating and removing plugins", () => {
   };
   const leftInStaging = (plugins: string) => (existsSync(`${plugins}-staging`) ? readdirSync(`${plugins}-staging`) : []);
 
-  test("a new plugin that starts right away needs no restart, until it is updated; one that can't start waits for the next start", async () => {
+  const runningSet = (start: RunningSet["start"], stop: RunningSet["stop"] = async () => null, runsFrom: RunningSet["runsFrom"] = () => false): RunningSet => ({
+    start,
+    stop,
+    waitsToReplace: () => false,
+    runsFrom,
+  });
+
+  test("a plugin that starts right away needs no restart, updated too; one whose code doesn't load waits for none either", async () => {
     const repo = builtCounterRepo("start-now-repo");
     const plugins = pluginsIn("start-now");
     const installed = new InstalledPlugins(plugins, []);
     const started: string[] = [];
-    installed.startsNewWith(async (folder) => started.push(folder) > 0);
+    installed.runsPluginsIn(runningSet(async (folder) => (started.push(folder), null)));
     await installed.add(repo, "main");
     expect(started).toEqual([join(plugins, "counter")]);
     expect(installed.restartNeeded).toBe(false);
@@ -324,15 +332,78 @@ describe("adding, updating and removing plugins", () => {
 
     commit(repo, join("src", "view.js"), "// counts by two\n", "Count by two");
     await installed.update("counter");
-    expect(started, "an update doesn't start: the version before it is still loaded").toHaveLength(1);
-    expect(installed.waitsForRestart("counter")).toBe(true);
+    expect(started).toEqual([join(plugins, "counter"), join(plugins, "counter")]);
+    expect(installed.waitsForRestart("counter")).toBe(false);
 
     const failing = new InstalledPlugins(pluginsIn("start-fails"), []);
-    failing.startsNewWith(async () => {
-      throw new Error("no host module");
-    });
+    failing.runsPluginsIn(
+      runningSet(async () => {
+        throw new Error("no host module");
+      }),
+    );
     await failing.add(repo, "main");
-    expect(await failing.list()).toMatchObject([{ folder: "counter", waitsForRestart: true }]);
+    expect(await failing.list()).toMatchObject([{ folder: "counter", waitsForRestart: false, waitsBecause: null }]);
+    expect(failing.restartNeeded).toBe(false);
+  });
+
+  test("a change that has to wait says why, until a later one of the folder takes effect", async () => {
+    const repo = builtCounterRepo("waits-repo");
+    const installed = new InstalledPlugins(pluginsIn("waits"), []);
+    installed.runsPluginsIn(runningSet(async () => "background"));
+    await installed.add(repo, "main");
+    expect(await installed.list()).toMatchObject([{ folder: "counter", waitsForRestart: true, waitsBecause: "background", tools: [] }]);
+    expect(installed.restartNeeded).toBe(true);
+
+    installed.runsPluginsIn(runningSet(async () => null));
+    await installed.reload("counter");
+    expect(await installed.list()).toMatchObject([{ folder: "counter", waitsForRestart: false, waitsBecause: null }]);
+    expect(installed.restartNeeded).toBe(false);
+  });
+
+  test("code that didn't load is refused with why, and said to leave what ran before running", async () => {
+    const repo = builtCounterRepo("kept-running-repo");
+    const plugins = pluginsIn("kept-running");
+    const problems = [{ folder: join(plugins, "counter"), message: "host.ts is broken", messageAbout: { code: "plugin-needs-version" } as const }];
+    const installed = new InstalledPlugins(plugins, problems);
+    await installed.add(repo, "main");
+    expect((await installed.list())[0]).not.toHaveProperty("earlierCodeRuns");
+    expect(() => installed.refuseUnlessLoaded("counter")).toThrow(
+      expect.objectContaining({ problem: { code: "plugin-didnt-load", cause: "host.ts is broken", causeProblem: { code: "plugin-needs-version" } } }),
+    );
+    expect(() => installed.refuseUnlessLoaded("another")).not.toThrow();
+
+    installed.runsPluginsIn(runningSet(async () => null, async () => null, (folder) => folder === join(plugins, "counter")));
+    expect((await installed.list())[0]).toMatchObject({ problem: "host.ts is broken", earlierCodeRuns: true, waitsForRestart: true });
+
+    problems.length = 0;
+    expect((await installed.list())[0]).not.toHaveProperty("earlierCodeRuns");
+    expect(() => installed.refuseUnlessLoaded("counter")).not.toThrow();
+  });
+
+  test("reloading says why the new code doesn't load, and a removal that has to wait stays marked", async () => {
+    const repo = builtCounterRepo("reload-repo");
+    const installed = new InstalledPlugins(pluginsIn("reload"), []);
+    installed.runsPluginsIn(runningSet(async () => null));
+    await installed.add(repo, "main");
+
+    installed.runsPluginsIn(
+      runningSet(
+        async () => {
+          throw new Error("host.ts is broken");
+        },
+        async () => "task",
+      ),
+    );
+    await expect(installed.reload("counter")).rejects.toMatchObject({ problem: { code: "plugin-didnt-load", cause: "host.ts is broken" } });
+    expect(installed.waitsForRestart("counter")).toBe(false);
+
+    installed.runsPluginsIn(runningSet(async () => null));
+    await installed.reload("counter");
+    expect(installed.waitsForRestart("counter")).toBe(false);
+
+    installed.runsPluginsIn(runningSet(async () => null, async () => "task"));
+    await installed.remove("counter");
+    expect(installed.restartNeeded).toBe(true);
   });
 
   test("clones the repo, runs its build, and puts it in a folder named as the plugin, which loads at the next start", async () => {
@@ -352,6 +423,7 @@ describe("adding, updating and removing plugins", () => {
         source: { kind: "git", remote: repo, branch: "main", release: null, commit: git(repo, "rev-parse", "--short", "HEAD"), subject: "Count by one" },
         problem: null,
         waitsForRestart: true,
+        waitsBecause: null,
         kinds: ["app"],
         tools: [],
         icon: null,
@@ -453,6 +525,7 @@ describe("adding, updating and removing plugins", () => {
       build: "bun build.ts",
       hostCode: [{ part: "app", file: "host.ts" }],
       replaces: null,
+      waitsForRestart: false,
     });
     expect(existsSync(buildRan)).toBe(false);
     expect(readdirSync(plugins)).toEqual([]);

@@ -120,7 +120,7 @@ export const hints: Messages["hints"] = {
   installOfficialPlugin: "Clona el repositorio del plugin y muestra qué parte de él se ejecuta. Nada se ejecuta hasta que aceptes.",
   addPlugin: "Clona el repositorio y muestra qué parte de él se ejecuta: su comando de build y el código del host. Nada se ejecuta hasta que aceptes.",
   agreeToPlugin:
-    "Ejecuta el comando de build y luego coloca el plugin en la carpeta de plugins de Mirador. Mirador lo carga, con su código del host: un plugin nuevo que solo es una app, enseguida; cualquier otro, desde su próximo inicio.",
+    "Ejecuta el comando de build, luego coloca el plugin en la carpeta de plugins de Mirador y lo inicia, con su código del host. Una actualización espera al próximo inicio de Mirador cuando el plugin no se puede reemplazar mientras Mirador funciona.",
   checkForUpdates: "Busca ahora una versión más nueva de Mirador, en lugar de esperar a la próxima búsqueda automática, que llega cada 6 horas.",
   checkPluginUpdates:
     "Busca una versión más nueva del plugin o, si sigue una rama, los commits nuevos de la rama. Nada cambia hasta que actualices.",
@@ -131,13 +131,14 @@ export const hints: Messages["hints"] = {
   pluginUpdatesByItself:
     "Instala las versiones nuevas de este plugin sin preguntar, en el momento que indique Actualizaciones de plugins. Activado de forma predeterminada en los plugins oficiales.",
   undoPluginUpdate:
-    "Restaura la versión que esta actualización reemplazó a partir del próximo reinicio. Después, esta versión ya no se instala sola, pero puedes seguir actualizando a ella manualmente.",
+    "Restaura la versión que esta actualización reemplazó, enseguida, o desde el próximo inicio si el plugin no se puede detener mientras Mirador funciona. Después, esta versión ya no se instala sola, pero puedes seguir actualizando a ella manualmente.",
   updateAllPlugins: "Clona la versión más nueva o los commits nuevos de cada plugin y muestra qué parte de cada uno se ejecuta, y luego pregunta una sola vez por todos.",
   updatePlugin:
-    "Clona la versión indicada, o la rama tal como está ahora, y muestra qué parte se ejecuta. Cuando aceptas, hace el build y solo entonces reemplaza el plugin, así que una actualización fallida lo deja como estaba.",
+    "Clona la versión indicada, o la rama tal como está ahora, y muestra qué parte se ejecuta. Cuando aceptas, hace el build y solo entonces reemplaza el plugin, así que un build fallido lo deja como estaba.",
   rollBackPlugin:
-    "Clona la versión que la lista de plugins oficiales indica en lugar de la retirada y muestra qué parte se ejecuta. Cuando aceptas, hace el build y solo entonces reemplaza el plugin, a partir del próximo reinicio.",
-  removePluginArmed: "Haz clic de nuevo para quitar este plugin. Mirador deja de cargarlo desde su próximo inicio.",
+    "Clona la versión que la lista de plugins oficiales indica en lugar de la retirada y muestra qué parte se ejecuta. Cuando aceptas, hace el build y solo entonces reemplaza el plugin, enseguida, o desde el próximo inicio si el plugin no se puede detener mientras Mirador funciona.",
+  removePluginArmed: "Haz clic de nuevo para quitar este plugin. Mirador lo detiene enseguida, o desde su próximo inicio si no se puede detener mientras Mirador funciona.",
+  reloadPlugin: "Carga el código del plugin tal como está ahora en el disco, en lugar del que se ejecuta. Si no se carga, lo que se ejecuta sigue.",
   unlinkPluginArmed: "Haz clic de nuevo para quitar el enlace. La carpeta a la que apunta se queda como está.",
   copyOnSelect:
     "El texto que seleccionas en una terminal, arrastrando o con doble o triple clic, va al portapapeles de inmediato, como en iTerm2 y en las terminales de Linux.",

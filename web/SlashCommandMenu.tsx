@@ -26,7 +26,7 @@ import { connection } from "./connection.ts";
 import { loginSlashCommand } from "./login-request.ts";
 import { laterSlashCommand, remindSlashCommand } from "./reminders.ts";
 import { sideChatSlashCommand } from "./side-chats.ts";
-import { pluginCommands } from "./plugin-commands.tsx";
+import { pluginCommands, usePluginCommandsListed } from "./plugin-commands.tsx";
 import { SuggestionList, suggestionAttributes, suggestionKey, usePickedSuggestion } from "./SuggestionList.tsx";
 import { t } from "./i18n/index.ts";
 import { randomId } from "../shared/random-id.ts";
@@ -174,9 +174,10 @@ export function useSlashCommandMenu({
 }) {
   const query = slashQuery(text);
   const commands = useSlashCommands({ conversationId, harness, profileId }, events, query !== null);
+  const ofPlugins = usePluginCommandsListed();
   const matches = useMemo(
     () => (query === null ? [] : matchingCommands(withMiradorCommands(commands, miradorCommandsFor(harness, pluginsOff, mediaGenSettings, mediaModels)), query)),
-    [commands, harness, pluginsOff, mediaGenSettings, mediaModels, query],
+    [commands, ofPlugins, harness, pluginsOff, mediaGenSettings, mediaModels, query],
   );
   const [dismissedAt, setDismissedAt] = useState<string | null>(null);
   const { pickedIndex, move } = usePickedSuggestion(matches.length, query);

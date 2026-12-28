@@ -113,7 +113,7 @@ export const hints = {
   officialPlugin: "One of the official Mirador plugins, listed in the getmirador/mirador-plugins catalog.",
   installOfficialPlugin: "Clones the plugin's repo and shows what of it runs. Nothing of it runs until you agree.",
   addPlugin: "Clones the repo and shows what of it runs: its build command and host code. Nothing of it runs until you agree.",
-  agreeToPlugin: "Runs the build command, then puts the plugin in Mirador's plugins folder. Mirador loads it, host code included: a new plugin that is only an app right away, any other from its next start.",
+  agreeToPlugin: "Runs the build command, then puts the plugin in Mirador's plugins folder and starts it, host code included. An update waits for Mirador's next start when the plugin can't be replaced while Mirador runs.",
   checkForUpdates: "Looks for a newer Mirador now, rather than at the next look by itself, which comes every 6 hours.",
   checkPluginUpdates:
     "Looks for a newer release of the plugin, or for a plugin that follows a branch, the branch's new commits. Nothing changes until you update.",
@@ -123,13 +123,14 @@ export const hints = {
     "Ask me: every update waits for your approval. With Mirador updates: plugins that update by themselves get their new releases when Mirador itself is updated, or, for a Mirador run from a git checkout, at a new commit. At any restart: they get them whenever Mirador starts. Mirador downloads a new release as soon as it finds it and runs its build then. An update still waits for your approval when its plugin.json names another build command or other host module files, or when it comes from a repo other than the official one; what those files contain isn't compared.",
   pluginUpdatesByItself: "Installs this plugin's new releases without asking, when Plugin updates says. On by default for official plugins.",
   undoPluginUpdate:
-    "Brings back the version this update replaced, from the next restart. This release then won't install by itself again, but you can still update to it by hand.",
+    "Brings back the version this update replaced, right away, or from the next start when the plugin can't be stopped while Mirador runs. This release then won't install by itself again, but you can still update to it by hand.",
   updateAllPlugins: "Clones every plugin's newer release or new commits and shows what of each runs, then asks once for all of them.",
   updatePlugin:
-    "Clones the release shown, or the branch as it is now, and shows what of it runs. Once you agree it builds it, and only then replaces the plugin, so a failed update leaves it as it was.",
+    "Clones the release shown, or the branch as it is now, and shows what of it runs. Once you agree it builds it, and only then replaces the plugin, so a failed build leaves it as it was.",
   rollBackPlugin:
-    "Clones the release the list of official plugins names in place of the revoked one, and shows what of it runs. Once you agree it builds it, and only then replaces the plugin, from the next restart.",
-  removePluginArmed: "Click again to remove this plugin. Mirador stops loading it from its next start.",
+    "Clones the release the list of official plugins names in place of the revoked one, and shows what of it runs. Once you agree it builds it, and only then replaces the plugin, right away, or from the next start when the plugin can't be stopped while Mirador runs.",
+  removePluginArmed: "Click again to remove this plugin. Mirador stops it right away, or from the next start when it can't be stopped while Mirador runs.",
+  reloadPlugin: "Loads the plugin's code as it is on disk now, in place of what runs. If it doesn't load, what runs goes on.",
   unlinkPluginArmed: "Click again to remove the link. The folder it points to stays as it is.",
   copyOnSelect: "Text you select in a terminal, by dragging or double- or triple-clicking, goes to the clipboard at once, as in iTerm2 and Linux terminals.",
   terminalLink: (click: string) => `${click} to open the link in your browser.`,

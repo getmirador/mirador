@@ -5,7 +5,7 @@ import { approvesIn } from "../shared/rooms.ts";
 import { roomSandbox, setupOf } from "../shared/sandbox.ts";
 import { connection, type ConnectionStatus } from "./connection.ts";
 import { t } from "./i18n/index.ts";
-import { tabsOfRoom, useRoomTabsSubscribed } from "./workspace-tabs.ts";
+import { tabsOfRoom, useRoomTabsSubscribed, whichPlugins } from "./workspace-tabs.ts";
 import { inView, toggledInView, type PaneLayout } from "./layout.ts";
 import { LayoutToggles, LayoutToggleState } from "./LayoutToggles.tsx";
 import { shownInAnotherMirador } from "./machine-place.ts";
@@ -78,7 +78,7 @@ export function RoomsOnlyApp({
   const sharedId = room?.shares?.conversationId;
   const shared = sharedId === undefined ? undefined : state.threadConversations.find(({ conversationId }) => conversationId === sharedId);
   const isGuest = room !== null && room.people.some(({ personId, role }) => personId === state.you && role === "guest");
-  const enabledRoomTabs = room ? room.plugins.filter((plugin) => plugin in state.roomTabs).length : 0;
+  const enabledRoomTabs = whichPlugins(room ? room.plugins.filter((plugin) => plugin in state.roomTabs) : []);
   useRoomTabsSubscribed(status, room?.id, enabledRoomTabs, !isGuest);
   const roomTabs = room && !isGuest ? tabsOfRoom(state.roomTabs, room.plugins, state.roomPluginTabs[room.id]) : [];
   const layout = layouts.layoutOf(state.selectedRoomId);

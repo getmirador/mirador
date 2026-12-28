@@ -255,6 +255,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "plugins.discard": true,
   "plugins.find-commits": true,
   "plugins.remove": true,
+  "plugins.reload": true,
   "settings.set-plugin-update-mode": true,
   "plugins.set-updates-by-itself": true,
   "plugins.undo-update": true,

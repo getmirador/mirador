@@ -631,7 +631,7 @@ const englishBeforeCodes = [
   "the canvas host module has a window or hears activity, which plugin API 4 brought; plugin.json names API 3",
   "the canvas host module has a workspace tab with a state per conversation, which plugin API 41 brought; plugin.json names API 40",
   "a canvas tool is a slash command, which plugin API 6 brought; plugin.json names API 5",
-  "No plugin has a command /board:pin_card. Restart Mirador if a plugin was just installed or updated.",
+  "No plugin has a command /board:pin_card. If its plugin was just installed or updated, Plugins says whether it waits for a restart.",
   "Write what follows the command as key=value, in quotes where a value has spaces, not now.",
   "The command takes title, text, not colour.",
   "The command takes nothing after its name, not colour.",

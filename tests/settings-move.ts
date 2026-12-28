@@ -78,11 +78,11 @@ export function importInto(
     dataDir,
     store,
     hub,
-    profiles: new ProfileService(store, hub, conversations, {}, () => undefined),
+    profiles: new ProfileService(store, hub, conversations, () => ({}), () => undefined),
     conversations,
     workspaceSandboxes,
     plugins: new InstalledPlugins(aFolder(), []),
-    pluginSettings: new PluginSettingsStore(store, manifests, new Set()),
+    pluginSettings: new PluginSettingsStore(store, () => manifests, () => new Set()),
     pluginTransfers: () => pluginTransfers,
   });
   const writers: SettingsWriters = {

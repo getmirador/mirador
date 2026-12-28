@@ -8,14 +8,16 @@ import { CanvasMcpEndpoints } from "./canvas/mcp.ts";
 import { AppDocuments } from "./apps/documents.ts";
 import { broughtAppCatalogFor, runBroughtAppTool } from "./apps/tools.ts";
 import { defaultPluginsIn, installDefaultPlugins } from "./apps/default-plugins.ts";
-import { commitsOf, InstalledPlugins, pluginLooksOf } from "./apps/installed-plugins.ts";
+import { InstalledPlugins } from "./apps/installed-plugins.ts";
 import { applyReadyUpdatesAtStart, ReadyPluginUpdates } from "./apps/ready-plugin-updates.ts";
-import { loadNewApp, loadPlugins, pluginFolders, watchViews } from "./apps/plugins.ts";
-import { NO_CANVAS_PLUGINS } from "./canvas/guidance.ts";
+import { watchViews } from "./apps/plugins.ts";
+import { RunningPlugins } from "./apps/running-plugins.ts";
+import { pluginAnnouncer, pluginViewsMessage } from "./apps/announce-plugins.ts";
+import { NO_CANVAS_PLUGINS, PLUGIN_ENABLE_TOOL } from "./canvas/guidance.ts";
 import { CanvasPlugins } from "./canvas/plugins.ts";
 import { APP_TOOLS, PLUGIN_LOAD_TOOL, USE_TOOL_TOOL } from "./canvas/tool-names.ts";
 import { PluginSettingsStore } from "./plugin-settings.ts";
-import { officialPluginInstaller, PluginCatalog, revokedWhileRunning } from "./plugin-catalog.ts";
+import { officialPluginInstaller, PluginCatalog } from "./plugin-catalog.ts";
 import { CanvasService } from "./canvas/service.ts";
 import { restoreCanvas } from "./canvas/canvas-calls.ts";
 import { DAY_MS, workingCopyIdOf, type AskItem, type Profile } from "../shared/model.ts";
@@ -135,8 +137,8 @@ const notifierMute = new NotifierMute(config.notifierDir, join(config.dataDir, M
 notifierMute.unmuteSessionsOfEarlierRuns();
 const sourceDir = dirname(import.meta.dir);
 const pluginsFolder = join(config.dataDir, "plugins");
-const loadedPluginNames = new Set<string>();
-const catalog = new PluginCatalog(store, config.pluginCatalogUrl, (name) => loadedPluginNames.has(name) || existsSync(join(pluginsFolder, name)));
+const runningPlugins = new RunningPlugins(pluginsFolder);
+const catalog = new PluginCatalog(store, config.pluginCatalogUrl, (name) => runningPlugins.isLoaded(name) || existsSync(join(pluginsFolder, name)));
 const defaultPlugins = config.defaultPluginsFile ? await defaultPluginsIn(config.defaultPluginsFile) : [];
 if (defaultPlugins.length > 0) {
   const defaultsInstaller = new InstalledPlugins(pluginsFolder, []);
@@ -149,22 +151,18 @@ const latestOfficialPlugins = () => [...catalog.latest, ...officialDefaults()];
 const pluginsUpdatedAtStart = await applyReadyUpdatesAtStart(pluginsFolder, store, sourceDir, catalog, officialPlugins(), {
   latestOfficial: latestOfficialPlugins(),
 });
-const pluginCommitsAtStart = await commitsOf(pluginFolders(pluginsFolder));
-const loadedPlugins = await loadPlugins(pluginsFolder, (folder) => catalog.revocationOf(pluginCommitsAtStart.get(folder) ?? null));
-for (const { folder, message } of loadedPlugins.problems) console.warn(`The plugin in ${folder} didn't load: ${message}`);
-const canvasPlugins = new CanvasPlugins(store, hub, loadedPlugins.canvases);
-for (const { manifest } of [...loadedPlugins.canvases, ...loadedPlugins.apps]) loadedPluginNames.add(manifest.name);
-const revokedPluginsRunning = () => revokedWhileRunning([...loadedPlugins.canvases, ...loadedPlugins.apps], pluginCommitsAtStart, catalog);
+await runningPlugins.loadAtStart(catalog);
+for (const { folder, message } of runningPlugins.problems) console.warn(`The plugin in ${folder} didn't load: ${message}`);
+const canvasPlugins = new CanvasPlugins(store, hub, runningPlugins.canvases);
+const revokedPluginsRunning = () => runningPlugins.revoked();
 catalog.tellsRevocationsTo(() => hub.broadcast({ type: "plugins.revoked-running", plugins: revokedPluginsRunning() }));
 void catalog.refresh();
 canvasPlugins.offersFrom(catalog);
-const pluginLooks = await pluginLooksOf([...loadedPlugins.canvases, ...loadedPlugins.apps]);
-const pluginManifests = [...loadedPlugins.canvases, ...loadedPlugins.apps].map(({ manifest }) => manifest);
 const pluginSettings = new PluginSettingsStore(
   store,
-  pluginManifests,
-  canvasPlugins.checkingProfiles(),
-  canvasPlugins.describingSettings(),
+  () => runningPlugins.manifests(),
+  () => canvasPlugins.checkingProfiles(),
+  () => canvasPlugins.describingSettings(),
 );
 let broughtAgentsRef: BroughtAgents | null = null;
 const conversations = new ConversationService(store, hub, config, notifierMute, images, droppedFiles, notifications, (conversationId) => {
@@ -221,7 +219,7 @@ conversations.restoresCanvasWith((conversationId, source, readHistory) => restor
 // The checklist plugin's note about the user's ticks came before the page errors when the checklist was Mirador's own.
 conversations.hearCanvasNotesFrom((conversationId, from) => [...canvasPlugins.notesForAgent(conversationId, from), ...canvas.notesForAgent(conversationId)]);
 conversations.hearClassifierNotesFrom((conversationId, toolUseId) => canvas.takeClassifierNote(conversationId, toolUseId));
-const plugins = new InstalledPlugins(pluginsFolder, loadedPlugins.problems, loadedPlugins.canvases);
+const plugins = new InstalledPlugins(pluginsFolder, runningPlugins.problems, runningPlugins.canvases);
 const readyPluginUpdates = new ReadyPluginUpdates(pluginsFolder, plugins, store, officialPlugins, {
   changed: () => hub.announcePluginUpdates(readyPluginUpdates.marked(pluginUpdates.current ?? [])),
   latestOfficial: latestOfficialPlugins,
@@ -230,35 +228,28 @@ readyPluginUpdates.refusesRevokedFrom(catalog);
 plugins.decidesUpdatesByItselfWith(readyPluginUpdates.updatesByItself);
 plugins.followsPinsWith(readyPluginUpdates.pins);
 plugins.refusesRevokedFrom(catalog);
-await readyPluginUpdates.started(pluginsUpdatedAtStart, loadedPlugins.problems);
-canvas.installsPluginsWith(officialPluginInstaller(catalog, plugins, (listed) => hub.broadcast(listed)));
-const apps = new AppDocuments(store, loadedPlugins.apps, {
+const apps = new AppDocuments(store, runningPlugins.apps, {
   openAppsChanged: (openApps) => hub.broadcast({ type: "apps.open", openApps }),
   stateChanged: (state) => hub.publishAppState(state),
 });
+runningPlugins.runsWith(canvasPlugins, apps);
+plugins.runsPluginsIn(runningPlugins);
+await readyPluginUpdates.started(pluginsUpdatedAtStart, runningPlugins.problems);
+/** What an agent has of a plugin that came while its session runs, whose system prompt stays as it was. */
+const handoffTo = (pluginName: string, conversationId: string) =>
+  canvasPlugins.enableableFor(conversationId).some(({ name }) => name === pluginName)
+    ? `It is off in this workspace: ${PLUGIN_ENABLE_TOOL} turns it on here.`
+    : [canvasPlugins.enabledHandoffText(pluginName, conversationId), apps.enabledHandoffText(pluginName)].filter(Boolean).join("\n\n");
+canvas.installsPluginsWith(officialPluginInstaller(catalog, plugins, (listed) => hub.broadcast(listed), handoffTo));
 canvasPlugins.enableableAppsFrom(
   (conversationId) => apps.enableableFor(conversationId),
   () => apps.enableableByDefault(),
 );
 conversations.hearWorktreeRemovalsWith((folderId) => apps.forgetFolder(folderId));
 await apps.reopenAll();
-const announceViews = () => hub.broadcast({ type: "plugins.views", installedApps: apps.installed(), canvasViews: canvasPlugins.viewPaths(), pluginLooks });
-const viewWatching = watchViews(loadedPlugins, announceViews);
+const viewWatching = watchViews(runningPlugins, () => hub.broadcast(pluginViewsMessage({ apps, canvasPlugins, running: runningPlugins })));
+runningPlugins.followsViewsWith(viewWatching);
 plugins.letsGoOfFoldersWith(viewWatching.letGoOf);
-plugins.startsNewWith(async (folder) => {
-  const app = await loadNewApp(folder, loadedPluginNames);
-  if (!app) return false;
-  loadedPluginNames.add(app.manifest.name);
-  (await commitsOf([folder])).forEach((commit, installedIn) => pluginCommitsAtStart.set(installedIn, commit));
-  Object.assign(pluginLooks, await pluginLooksOf([app]));
-  pluginManifests.push(app.manifest);
-  loadedPlugins.apps.push(app);
-  viewWatching.follow(app);
-  announceViews();
-  hub.broadcast({ type: "plugins.settings", pluginSettings: pluginSettings.all() });
-  mcp.toolsChangedForAllWorkspaces();
-  return true;
-});
 const rooms = new RoomService(
   store,
   hub,
@@ -542,7 +533,7 @@ const appViewCode = (pathname: string) => apps.viewCode(pathname) ?? canvasPlugi
 const appMediaFile = (pathname: string) => apps.mediaFile(pathname);
 const assetsServer = serveCanvasAssets(config.canvasAssetsPort, { knownOrigins: canvasAssetsOrigins, appViewCode, appMediaFile });
 const networkAssetsServer = network && certificate && serveCanvasAssets(network.canvasPort, { certificate, knownOrigins: canvasAssetsOrigins, appViewCode, appMediaFile });
-const profiles = new ProfileService(store, hub, conversations, pluginSettings.shownProfileSettings(), (plugin) => {
+const profiles = new ProfileService(store, hub, conversations, () => pluginSettings.shownProfileSettings(), (plugin) => {
   const pluginSwitch = switchOf(pluginSettings.all().find((each) => each.plugin === plugin)?.profileSettings);
   const givesConversations = canvasPlugins.conversationPlugins().some((each) => each.plugin === plugin && each.scope !== "workspace");
   return pluginSwitch || givesConversations ? { pluginSwitch } : undefined;
@@ -734,7 +725,22 @@ const settingsImport = new SettingsImport({
 });
 const configFile = config.userConfigFile === null ? null : await applyConfigFile(config.userConfigFile, settingsImport, store);
 if (configFile) reportConfigFile(configFile);
-const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks, catalog, profiles, guidedStart, statusline, terminals, images, droppedFiles, voice, voiceEngine, computerSetup, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, roomImages: roomImageStore, roomEmojis: roomEmojiStore, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, mediaGen, configFile });
+runningPlugins.tells(
+  pluginAnnouncer({
+    store,
+    hub,
+    running: runningPlugins,
+    canvasPlugins,
+    apps,
+    pluginSettings,
+    shownProfileSettingsChanged: () => profiles.shownSettingsChanged(),
+    agentToolsChanged: () => {
+      mcp.toolsChangedEverywhere();
+      rooms.pluginToolsChanged();
+    },
+  }),
+);
+const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks: runningPlugins.looks, catalog, profiles, guidedStart, statusline, terminals, images, droppedFiles, voice, voiceEngine, computerSetup, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, roomImages: roomImageStore, roomEmojis: roomEmojiStore, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, mediaGen, configFile });
 const pageRebuilds = new PageRebuilds({ rebuild: server.rebuildUi, hostRunsOlderCode: () => restart.codeChanged });
 const sourceWatcher = new SourceWatcher(sourceDir, {
   uiEdited: (edited) => {

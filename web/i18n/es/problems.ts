@@ -413,6 +413,9 @@ export const problems: Messages["problems"] = {
   pluginNotFromGit: (folder) => `${folder} no se instaló desde un repositorio git, así que no hay de dónde actualizarlo.`,
   pluginHasNothingToUpdateFrom: (folder) => `${folder} no tiene una rama remota ni una versión desde la que actualizarse.`,
   pluginNameAlreadyUsed: (name) => `ya hay otro plugin llamado ${name}`,
+  pluginDidntLoad: (cause) => `El plugin no se cargó: ${cause}`,
+  pluginLoadTimedOut: (seconds) => `tardó más de ${seconds} segundos en cargarse`,
+  pluginNameChanged: (name, runningName) => `su plugin.json ahora lo llama ${name}, no ${runningName}; reinicia Mirador para usarlo con el nombre nuevo`,
   pluginToolNameReserved: (tool) => `su herramienta ${tool} tiene el nombre de una de las herramientas de lienzo propias de Mirador`,
   pluginToolNameTaken: (tool, plugin) => `su herramienta ${tool} tiene el nombre de una herramienta de ${plugin}`,
   pluginApiTooNew: (api, newest) =>
@@ -519,7 +522,7 @@ export const problems: Messages["problems"] = {
   pluginOffForProfile: (plugin, profile) => `${plugin} está desactivado en el perfil ${profile}. Actívalo en Perfiles › Plugins.`,
   pluginOffForWorkspace: (plugin, workspace) => `${plugin} está desactivado en el espacio de trabajo ${workspace}. Actívalo en el menú Plugins del espacio de trabajo.`,
   pluginOffForSandbox: (plugin) => `${plugin} no está activado en el sandbox de este espacio de trabajo. Actívalo en Sandbox › Plugins.`,
-  pluginCommandUnknown: (command) => `Ningún plugin tiene el comando /${command}. Reinicia Mirador si acabas de instalar o actualizar un plugin.`,
+  pluginCommandUnknown: (command) => `Ningún plugin tiene el comando /${command}. Si acabas de instalar o actualizar su plugin, Plugins indica si espera un reinicio.`,
   agentGone: (agent, gone) => `El proceso del agente ${agent} ${gone}.`,
   gone: {
     "not-running": "no está en marcha",

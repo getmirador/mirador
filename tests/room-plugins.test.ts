@@ -313,7 +313,7 @@ describe("room plugins (slice 1)", () => {
     } as unknown as SocketData;
 
     const shownViews = filter({ type: "plugins.views", installedApps: [], canvasViews: views }, socket);
-    expect(shownViews).toEqual([{ type: "plugins.views", installedApps: [], canvasViews: { board: "/apps/board/abc/canvas.js" } }]);
+    expect(shownViews).toEqual([{ type: "plugins.views", installedApps: [], canvasViews: { board: "/apps/board/abc/canvas.js" }, roomTabs: {} }]);
 
     const acted = filter({ type: "canvas.item-acted", requestId: "req1", reply: { presses: 1 }, problem: null }, socket);
     expect(acted).toEqual([{ type: "canvas.item-acted", requestId: "req1", reply: { presses: 1 }, problem: null }]);
@@ -819,6 +819,11 @@ describe("brought agent plugin proxying (slice 4)", () => {
       expect(listed).toContain("app_state");
       expect(listed).not.toContain("plugin_install");
 
+      // A plugin changed while the room's Mirador runs: the agent's own Mirador hears what its tools are now.
+      toBringer.length = 0;
+      rooms.pluginToolsChanged();
+      expect(toBringer).toMatchObject([{ type: "room.plugin-tools", personId: "mia", roomId: room.id, catalog: { tools: expect.arrayContaining([expect.objectContaining({ name: "show_card" })]) } }]);
+
       // 2. Outside an active task, proxied calls are refused.
       expect(await callTool("show_card", { title: "Early", text: "Nope" })).toEqual({
         isError: true,
@@ -1130,12 +1135,12 @@ describe("room tabs and room posting (API 28)", () => {
     expect(filter(stateMsg, sock("gus"))).toEqual([]);
     expect(filter(otherMsg, sock("ava"))).toEqual([]);
 
-    // plugins.views exposes roomTabs to non-guests, omits for guests
+    // plugins.views exposes roomTabs to non-guests, and none to guests
     expect(filter({ type: "plugins.views", installedApps: [], canvasViews: { routines: "/apps/routines/v.js" } }, sock("mia"))).toEqual([
       { type: "plugins.views", installedApps: [], canvasViews: { routines: "/apps/routines/v.js" }, roomTabs: { routines: "Routines" } },
     ]);
     expect(filter({ type: "plugins.views", installedApps: [], canvasViews: { routines: "/apps/routines/v.js" } }, sock("gus"))).toEqual([
-      { type: "plugins.views", installedApps: [], canvasViews: { routines: "/apps/routines/v.js" } },
+      { type: "plugins.views", installedApps: [], canvasViews: { routines: "/apps/routines/v.js" }, roomTabs: {} },
     ]);
   });
 

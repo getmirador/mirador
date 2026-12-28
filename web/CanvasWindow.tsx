@@ -31,7 +31,7 @@ import { onConversationToOpen, onConversationToStart, onRemoteImageIdsForCompose
 import { runTextSizeCommand } from "./text-size.ts";
 import { applyTheme, storedTheme } from "./theme.ts";
 import { useShortcuts } from "./useShortcuts.ts";
-import { tabsOfRoom, useRoomTabsSubscribed, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
+import { tabsOfRoom, useRoomTabsSubscribed, useWorkspaceTabsSubscribed, whichPlugins } from "./workspace-tabs.ts";
 
 const EMPTY_TARGET: ActiveCanvasTarget = { conversationId: null, sideChatId: null, roomId: null };
 const COMPOSER_HANDOFF_TIMEOUT_MS = 5_000;
@@ -286,14 +286,14 @@ export function CanvasWindow() {
   const conversation = state.conversations.find(({ id }) => id === state.selectedConversationId) ?? null;
   const shownRoom = conversation ? null : (state.rooms.find((room) => room.id === state.selectedRoomId && !isShareRoom(room)) ?? null);
   const workspaceId = conversation?.workspaceId;
-  const enabledRoomTabs = shownRoom ? shownRoom.plugins.filter((plugin) => plugin in state.roomTabs).length : 0;
+  const enabledRoomTabs = whichPlugins(shownRoom ? shownRoom.plugins.filter((plugin) => plugin in state.roomTabs) : []);
   useRoomTabsSubscribed(status, shownRoom?.id, enabledRoomTabs);
 
   const open = selectedOpen(state);
   const openSideChat = state.sideChats.find(({ conversationId }) => conversationId === target.sideChatId) ?? null;
   const sideChatCanvas = useSideChatCanvas(open, openSideChat, state.openApps, openSideChat !== null && state.shownFiles[openSideChat.conversationId] !== undefined);
   const canvasInFrontId = sideChatCanvas?.inFront ? target.sideChatId : state.selectedConversationId;
-  useWorkspaceTabsSubscribed(status, workspaceId, canvasInFrontId, Object.keys(state.workspaceTabs).length);
+  useWorkspaceTabsSubscribed(status, workspaceId, canvasInFrontId, whichPlugins(Object.keys(state.workspaceTabs)));
 
   useEffect(() => {
     if (!state.fileJustShown) return;

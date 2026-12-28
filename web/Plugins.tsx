@@ -536,6 +536,41 @@ function InstallConsent({ installing }: { installing: Installing }) {
   );
 }
 
+/** A host older than live changes can't reload, and a revoked release isn't loaded. */
+const canReload = (plugin: PluginInfo) => plugin.waitsBecause !== undefined && !plugin.revokedBecause;
+
+type Reload = { step: "idle" | "reloading" } | { step: "done"; listedBefore: PluginInfo } | { step: "failed"; problem: string; listedBefore: PluginInfo };
+
+function ReloadPlugin({ plugin, title }: { plugin: PluginInfo; title: string }) {
+  const [reload, setReload] = useState<Reload>({ step: "idle" });
+  const lastListed = useRef(plugin);
+  lastListed.current = plugin;
+  const start = async () => {
+    setReload({ step: "reloading" });
+    const problem = await changePlugins((requestId) => ({ type: "plugins.reload", requestId, folder: plugin.folder }));
+    const listedBefore = lastListed.current;
+    setReload(problem === null ? { step: "done", listedBefore } : { step: "failed", problem, listedBefore });
+  };
+  // The answer comes before the list that says whether the plugin waits for a restart, or still has a problem.
+  const reloaded = reload.step === "done" && reload.listedBefore !== plugin && !plugin.waitsForRestart && !plugin.problem;
+  const problem = reload.step === "failed" && (reload.listedBefore === plugin || plugin.problem) ? reload.problem : null;
+  return (
+    <>
+      <span className="plugin-actions">
+        <button type="button" aria-label={words.reloadLabel(title)} data-hint={hints.reloadPlugin} disabled={reload.step === "reloading"} onClick={start}>
+          {reload.step === "reloading" ? words.reloading : words.reload}
+        </button>
+        {reloaded && (
+          <span className="plugin-status" role="status">
+            {words.reloaded}
+          </span>
+        )}
+      </span>
+      {problem && <pre className="plugin-output">{problem}</pre>}
+    </>
+  );
+}
+
 function InstalledDetail({
   plugin,
   title,
@@ -574,7 +609,10 @@ function InstalledDetail({
   return (
     <>
       {plugin.problem && <p className="plugin-problem">{words.didntLoad(describedText(plugin.problem, plugin.problemAbout))}</p>}
+      {plugin.problem && plugin.earlierCodeRuns && <p className="hint">{words.earlierCodeRuns}</p>}
       {plugin.revokedBecause && !plugin.problem && <p className="plugin-problem">{words.revokedNote(plugin.revokedBecause)}</p>}
+      {plugin.waitsForRestart && plugin.waitsBecause && <p className="hint">{words.waitsBecause[plugin.waitsBecause]}</p>}
+      {canReload(plugin) && <ReloadPlugin plugin={plugin} title={title} />}
       {hasGlobalTool && (
         <label className="plugin-updates-by-itself">
           <input

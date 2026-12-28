@@ -13,7 +13,7 @@ import { launchLabel } from "./launch-label.ts";
 import { LineIcon } from "./LineIcon.tsx";
 import { Modal } from "./Palette.tsx";
 import { PluginIcon } from "./PluginIcon.tsx";
-import { conversationPlugins, looksOfPlugins } from "./plugin-settings.ts";
+import { usePluginsRunning } from "./plugin-settings.ts";
 import { sandboxBlockerText } from "./problem-text.ts";
 import { RoomSection, WhatItMeans } from "./RoomSection.tsx";
 import { HeldChangeCard, NetworkChoice, SandboxImageField, SandboxSwitchHeader, useSandboxSwitch, WorkFreelyField, type SandboxSwitchWords } from "./Sandbox.tsx";
@@ -163,15 +163,15 @@ function WorkspaceSandboxPlugins({
   onToggle: (plugin: string, on: boolean) => void;
   confirmation: React.ReactNode;
 }) {
+  const { ofConversations, looks } = usePluginsRunning();
   const byName = new Map<string, { plugin: string; title: string; tools: string[] }>();
-  for (const entry of conversationPlugins()) byName.set(entry.plugin, entry);
+  for (const entry of ofConversations) byName.set(entry.plugin, entry);
   for (const app of installedApps) {
     const existing = byName.get(app.name);
     if (existing) byName.set(app.name, { ...existing, tools: [...existing.tools, ...APP_TOOL_NAMES] });
     else byName.set(app.name, { plugin: app.name, title: app.title, tools: APP_TOOL_NAMES });
   }
   const installed = [...byName.values()].toSorted((a, b) => a.title.localeCompare(b.title));
-  const looks = looksOfPlugins();
   return (
     <RoomSection title={words.plugins} meaning={words.pluginsHint}>
       {installed.length === 0 ? (

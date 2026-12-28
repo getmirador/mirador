@@ -17,7 +17,7 @@ test("a profile's environment and prelaunch command go only to pages that edit p
   const phone = socketThatReadsProfileLaunch(false);
 
   const launch = { environment: "ANTHROPIC_API_KEY=sk-secret", prelaunch: "source ~/.work-keys" };
-  new ProfileService(new Store(":memory:"), hub, {} as ConversationService, {}, () => undefined).save({ name: "Work", harness: "claude", ...launch, model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: "rose", pluginsOff: [] });
+  new ProfileService(new Store(":memory:"), hub, {} as ConversationService, () => ({}), () => undefined).save({ name: "Work", harness: "claude", ...launch, model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: "rose", pluginsOff: [] });
 
   expect(page).toMatchObject([{ type: "profile.upserted", profile: { name: "Work", ...launch, color: "rose" } }]);
   expect(phone).toMatchObject([{ type: "profile.upserted", profile: { name: "Work", environment: "", prelaunch: "", color: "rose" } }]);
@@ -33,7 +33,7 @@ test("a page that doesn't edit profiles gets only the settings loaded plugins sh
   const page = socketThatReadsProfileLaunch(true);
   const phone = socketThatReadsProfileLaunch(false);
   const pluginSettings = { meter: { url: "https://meter.test", key: "sk-meter" }, delegate: { "delegate-to": "p2" }, gone: { token: "sk-gone" } };
-  new ProfileService(new Store(":memory:"), hub, {} as ConversationService, { meter: ["url"], delegate: ["delegate-to"] }, () => undefined).save({
+  new ProfileService(new Store(":memory:"), hub, {} as ConversationService, () => ({ meter: ["url"], delegate: ["delegate-to"] }), () => undefined).save({
     name: "Work",
     harness: "claude",
     environment: "",
@@ -55,7 +55,7 @@ test("a page that doesn't edit profiles gets only the settings loaded plugins sh
 
 test("a profile takes one of the workspace colours, and changing it alone leaves its agent running", () => {
   const restarted: string[] = [];
-  const profiles = new ProfileService(new Store(":memory:"), new Hub(), { restartProfile: (profileId: string) => restarted.push(profileId) } as unknown as ConversationService, {}, () => undefined);
+  const profiles = new ProfileService(new Store(":memory:"), new Hub(), { restartProfile: (profileId: string) => restarted.push(profileId) } as unknown as ConversationService, () => ({}), () => undefined);
   const draft = { name: "Work", harness: "claude", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [] as string[] } as const;
   const saved = profiles.save(draft);
 
@@ -70,7 +70,7 @@ test("a value edited under the same name restarts the profile's agents, as an ed
     new Store(":memory:"),
     new Hub(),
     { restartProfile: (profileId: string, options?: { sandboxOnly?: boolean }) => restarted.push({ profileId, sandboxOnly: Boolean(options?.sandboxOnly) }) } as unknown as ConversationService,
-    {},
+    () => ({}),
     () => undefined,
   );
   const draft = { name: "Work", harness: "claude", environment: "ANTHROPIC_API_KEY=first", prelaunch: "", model: null as string | null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: [] as string[] } as const;
@@ -87,7 +87,7 @@ test("a value edited under the same name restarts the profile's agents, as an ed
 
 test("a save over a profile tells what it was and what it is now, keeping each plugin turned off once and sorted; a new profile tells none", () => {
   const store = new Store(":memory:");
-  const profiles = new ProfileService(store, new Hub(), { restartProfile: () => {} } as unknown as ConversationService, {}, () => undefined);
+  const profiles = new ProfileService(store, new Hub(), { restartProfile: () => {} } as unknown as ConversationService, () => ({}), () => undefined);
   const told: string[] = [];
   profiles.whenSavedOver((previous, saved) => told.push(`${previous.pluginsOff.join(",")} -> ${saved.pluginsOff.join(",")}`));
   const draft: ProfileDraft = { name: "Work", harness: "claude", environment: "", prelaunch: "", model: null, mode: null, effort: null, bypassPermissions: false, askMode: "wait", color: null, pluginsOff: ["race"] };
@@ -104,7 +104,7 @@ test("a plugin turned from outside the Profiles dialog changes only it, by its s
   const store = new Store(":memory:");
   const uses = { pluginSwitch: { id: "metered", kind: "toggle", label: "Uses the meter", default: "off", switchesPlugin: true } as const };
   const turning = (plugin: string) => ({ meter: uses, board: { pluginSwitch: undefined } })[plugin];
-  const profiles = new ProfileService(store, new Hub(), { restartProfile: () => {} } as unknown as ConversationService, {}, turning);
+  const profiles = new ProfileService(store, new Hub(), { restartProfile: () => {} } as unknown as ConversationService, () => ({}), turning);
   const told: string[] = [];
   profiles.whenSavedOver((previous, saved) => told.push(`${previous.pluginsOff.join(",")} -> ${saved.pluginsOff.join(",")}`));
   const launch = { environment: "METER_URL=https://meter.test", prelaunch: "source ~/.keys" };
@@ -134,7 +134,7 @@ test("a workspace's new default profile is logged with the one it had and where 
   const log = console.log;
   console.log = (line: string) => void logged.push(line);
   try {
-    new ProfileService(store, new Hub(), {} as ConversationService, {}, () => undefined).setWorkspaceDefault("w1", { harness: "pi", profileId: "radiance" }, "device Pixel");
+    new ProfileService(store, new Hub(), {} as ConversationService, () => ({}), () => undefined).setWorkspaceDefault("w1", { harness: "pi", profileId: "radiance" }, "device Pixel");
   } finally {
     console.log = log;
   }

@@ -730,6 +730,13 @@ export class CanvasMcpEndpoints {
     for (const handler of this.opencodeProfiles.values()) handler.notify.toolsChanged();
   }
 
+  /** Every agent lists its tools again, rooms' and sandboxes' too, once the plugins running offer other ones. */
+  toolsChangedEverywhere() {
+    for (const handlers of [...Object.values(this.handlers), this.opencodeProfiles]) {
+      for (const handler of handlers.values()) handler.notify.toolsChanged();
+    }
+  }
+
   /** One conversation (e.g. a brought agent whose remote room's plugins changed) lists its tools again. */
   toolsChangedForConversation(conversationId: string) {
     this.handlers["this-computer"].get(conversationId)?.notify.toolsChanged();

@@ -5,6 +5,7 @@ import { APP_PLUGIN_API, CANVAS_PLUGIN_API, CONTEXT_HINT_API, CONVERSATION_SPEND
 import { itemRooms, PLUGIN_TOOL_NAME, pluginItemPlacements, type CanvasHost } from "../../shared/canvas-plugins.ts";
 import { BUILT_IN_CANVAS_TOOLS } from "../canvas/tool-names.ts";
 import { HostProblemError, type HostProblem } from "../../shared/host-problems.ts";
+import { importAnew } from "./fresh-import.ts";
 
 /** Held in memory, so the code served under a hash is always the code that hash was made from. */
 export interface ViewCode {
@@ -52,6 +53,8 @@ export interface PluginLoadProblem {
 export class AppProblem extends Error {}
 
 export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export const loadProblemOf = (folder: string, error: unknown): PluginLoadProblem => ({ folder, message: messageOf(error), ...(error instanceof HostProblemError && { messageAbout: error.problem }) });
 
 const HOST_FUNCTIONS = ["parse", "serialize", "apply", "describe"] as const;
 
@@ -101,7 +104,7 @@ export async function loadPlugins(pluginsFolder: string, revokedBecause: (folder
       if (app) loaded.apps.push(app);
       if (canvas) loaded.canvases.push(canvas);
     } catch (error) {
-      loaded.problems.push({ folder, message: messageOf(error), ...(error instanceof HostProblemError && { messageAbout: error.problem }) });
+      loaded.problems.push(loadProblemOf(folder, error));
     }
   }
   return loaded;
@@ -204,18 +207,40 @@ export async function loadCanvasHost(folder: string, manifest: PluginManifest): 
   return canvasHostFrom(await import(files.canvas.hostFile), manifest);
 }
 
-/**
- * An app plugin installed while Mirador runs, loaded for use right away; null for one that has to wait for a restart: one
- * that brings canvas tools or profile settings, which conversations and profiles read as they start, or one whose name was
- * loaded before, since a module once imported stays as it was.
- */
-export async function loadNewApp(folder: string, loadedNames: ReadonlySet<string>): Promise<AppPlugin | null> {
-  const { name, app, canvas, profileSettings = [] } = await readManifest(folder);
-  if (!app || canvas || profileSettings.length > 0 || loadedNames.has(name)) return null;
-  return (await loadPlugin(folder)).app;
+/** A plugin's parts, as one folder holds them. */
+export interface PluginParts {
+  app: AppPlugin | null;
+  canvas: CanvasPlugin | null;
 }
 
-async function loadPlugin(folder: string): Promise<{ app: AppPlugin | null; canvas: CanvasPlugin | null }> {
+export interface LiveLoad {
+  /** What runs from other folders, which keeps its names. */
+  others: Pick<LoadedPlugins, "apps" | "canvases">;
+  revokedBecause: string | null;
+  /** The name of the plugin running from the folder, which its code on disk has to keep. */
+  runningName: string | null;
+}
+
+/** The folder's plugin as its code is on disk now, for use while Mirador runs; throws why it can't be used. */
+export async function loadPluginLive(folder: string, { others, revokedBecause, runningName }: LiveLoad): Promise<PluginParts> {
+  if (revokedBecause !== null) throw new HostProblemError({ code: "plugin-release-revoked", reason: revokedBecause });
+  const manifest = await readManifest(folder);
+  refuseUnversioned(manifest);
+  const { name } = manifest;
+  if (runningName !== null && name !== runningName) throw new HostProblemError({ code: "plugin-name-changed", name, runningName });
+  if ([...others.apps, ...others.canvases].some((other) => other.manifest.name === name)) throw new HostProblemError({ code: "plugin-name-already-used", name });
+  const { app, canvas } = pluginFiles(folder, manifest);
+  if (manifest.guide !== undefined) insideFolder(folder, manifest.guide);
+  await importAnew(
+    folder,
+    [app, canvas].flatMap((part) => part?.hostFile ?? []),
+  );
+  const parts = await loadPlugin(folder);
+  if (parts.canvas) refuseTakenToolNames(parts.canvas, others.canvases);
+  return parts;
+}
+
+async function loadPlugin(folder: string): Promise<PluginParts> {
   const manifest = await readManifest(folder);
   refuseUnversioned(manifest);
   const files = pluginFiles(folder, manifest);
@@ -236,8 +261,8 @@ export interface ViewWatching {
    * the function it returns follows them again, for when the folder stayed where it was.
    */
   letGoOf(folder: string): () => void;
-  /** Follows the view of an app loaded since. */
-  follow(app: AppPlugin): void;
+  /** Follows the views of the folder's parts as they are now, and no longer what was followed there before. */
+  follow(folder: string, parts: PluginParts): void;
 }
 
 /**
@@ -246,17 +271,29 @@ export interface ViewWatching {
  */
 export function watchViews({ apps, canvases }: Pick<LoadedPlugins, "apps" | "canvases">, onChange: () => void): ViewWatching {
   const followed = (plugin: AppPlugin | CanvasPlugin, viewFile: string) => ({ folder: resolve(plugin.folder), ...followedView(plugin, viewFile, onChange) });
-  const followedApp = (plugin: AppPlugin) => followed(plugin, pluginFiles(plugin.folder, plugin.manifest).app!.viewFile);
-  const views = [...apps.map(followedApp), ...canvases.map((plugin) => followed(plugin, pluginFiles(plugin.folder, plugin.manifest).canvas!.viewFile))];
+  const followedApp = (plugin: AppPlugin) => followed(plugin, followableFile(plugin.folder, plugin.manifest.app!.view));
+  const followedCanvas = (plugin: CanvasPlugin) => followed(plugin, followableFile(plugin.folder, plugin.manifest.canvas!.view));
+  let views = [...apps.map(followedApp), ...canvases.map(followedCanvas)];
+  const viewsIn = (folder: string) => views.filter((view) => view.folder === resolve(folder));
   return {
     stop: () => views.forEach((view) => view.stop()),
     letGoOf: (folder) => {
-      const letGo = views.filter((view) => view.folder === resolve(folder));
+      const letGo = viewsIn(folder);
       letGo.forEach((view) => view.stop());
       return () => letGo.forEach((view) => view.start());
     },
-    follow: (app) => void views.push(followedApp(app)),
+    follow: (folder, { app, canvas }) => {
+      const before = viewsIn(folder);
+      before.forEach((view) => view.stop());
+      views = [...views.filter((view) => !before.includes(view)), ...(app ? [followedApp(app)] : []), ...(canvas ? [followedCanvas(canvas)] : [])];
+    },
   };
+}
+
+/** A loaded plugin's view may be gone for a moment, as while a build replaces it, and is followed where it comes back. */
+function followableFile(folder: string, view: string) {
+  const file = resolve(folder, view);
+  return existsSync(file) ? realpathSync(file) : file;
 }
 
 /** One view, followed from the start; a read under way when it stops is dropped, so a stale build never replaces a newer one. */

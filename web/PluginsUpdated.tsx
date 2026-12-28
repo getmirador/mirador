@@ -37,14 +37,22 @@ function AppliedUpdate({ update }: { update: AppliedPluginUpdate }) {
     setUndoing(false);
     setProblem(failed);
   };
-  if (update.restoredBecause) return <li>{words.restoredAtStart(update.title, update.to, update.restoredBecause)}</li>;
+  const waits = update.waitsForRestart ?? true;
+  if (update.restoredBecause) {
+    const restored = waits ? words.restoredFromNextRestart : words.restoredAtStart;
+    return <li>{restored(update.title, update.to, update.restoredBecause)}</li>;
+  }
   if (update.undone) {
+    const undone = waits ? words.undoneFromNextRestart : words.undoneAtStart;
     return (
       <li>
-        {words.undoneAtStart(update.title, update.from)}{" "}
-        <button type="button" data-hint={hints.restartHost} onClick={() => connection.send({ type: "host.restart" })}>
-          {t.shell.app.restartHost}
-        </button>
+        {undone(update.title, update.from)}{" "}
+        {waits && (
+          <button type="button" data-hint={hints.restartHost} onClick={() => connection.send({ type: "host.restart" })}>
+            {t.shell.app.restartHost}
+          </button>
+        )}
+        {problem && <span className="plugin-undo-problem">{problem}</span>}
       </li>
     );
   }

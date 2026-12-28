@@ -509,7 +509,7 @@ export class CanvasService {
   }
 
   private async installThenTell(item: AskItem, offerId: string, given: GivenAnswer, authorId?: string) {
-    const outcome = await this.pluginInstaller.settle(offerId, given.label === INSTALL_ANSWER);
+    const outcome = await this.pluginInstaller.settle(offerId, given.label === INSTALL_ANSWER, item.conversationId);
     await this.conversations.send(item.conversationId, `${outcome}\n\n${answerAsMessage(item, given)}`, [], { authorId, answersQuestion: item.id }).catch(() => {});
   }
 
@@ -921,7 +921,7 @@ export interface WorkspacePluginEnabler {
 /** Offers an official plugin by its name, then installs or discards the offer once the user answers; `settle` resolves to what came of it, in words for the agent. */
 export interface PluginInstaller {
   offer(name: string): Promise<PluginOffer>;
-  settle(offerId: string, accepted: boolean): Promise<string>;
+  settle(offerId: string, accepted: boolean, conversationId: string): Promise<string>;
 }
 
 /** A question as a session's history has it: the pages shown with it, what the tool returned, and what the user wrote next. */

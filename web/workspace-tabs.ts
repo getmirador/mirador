@@ -33,17 +33,20 @@ export interface WorkspaceOpenState {
   currentWorkspaceId: string | null;
 }
 
+/** The plugins by name, so that one going as another comes is a change too, which their count isn't. */
+export const whichPlugins = (plugins: readonly string[]) => plugins.toSorted().join(" ");
+
 /** The shown workspace's plugin tabs follow their host code, in the conversation whose canvas is in front: now, after each reconnect, and on every change. */
-export function useWorkspaceTabsSubscribed(status: ConnectionStatus, workspaceId: string | undefined, conversationId: string | null, pluginsWithTabs: number) {
+export function useWorkspaceTabsSubscribed(status: ConnectionStatus, workspaceId: string | undefined, conversationId: string | null, pluginsWithTabs: string) {
   useEffect(() => {
-    if (status === "open" && workspaceId && conversationId !== null && pluginsWithTabs > 0) connection.send({ type: "plugin-tab.subscribe", workspaceId, conversationId });
+    if (status === "open" && workspaceId && conversationId !== null && pluginsWithTabs !== "") connection.send({ type: "plugin-tab.subscribe", workspaceId, conversationId });
   }, [status, workspaceId, conversationId, pluginsWithTabs]);
 }
 
-/** The shown room's enabled plugin tabs follow their host code: now, after each reconnect, and whenever plugins are enabled. */
-export function useRoomTabsSubscribed(status: ConnectionStatus, roomId: string | undefined, enabledRoomTabs: number, mayView = true) {
+/** The shown room's enabled plugin tabs follow their host code: now, after each reconnect, and whenever which are enabled or running changes. */
+export function useRoomTabsSubscribed(status: ConnectionStatus, roomId: string | undefined, enabledRoomTabs: string, mayView = true) {
   useEffect(() => {
-    if (status === "open" && roomId && enabledRoomTabs > 0 && mayView) connection.send({ type: "room-tab.subscribe", roomId });
+    if (status === "open" && roomId && enabledRoomTabs !== "" && mayView) connection.send({ type: "room-tab.subscribe", roomId });
   }, [status, roomId, enabledRoomTabs, mayView]);
 }
 

@@ -194,7 +194,7 @@ export interface HostServices {
   plugins: InstalledPlugins;
   canvasPlugins: CanvasPlugins;
   pluginSettings: PluginSettingsStore;
-  /** Each loaded plugin's icon and tagline by its name, read once at start as the plugins are. */
+  /** Each running plugin's icon and tagline by its name, changed in place as plugins start and stop. */
   pluginLooks: Record<string, PluginLook>;
   catalog: PluginCatalog;
   profiles: ProfileService;
@@ -212,7 +212,7 @@ export interface HostServices {
   pullNewerVersion: () => Promise<string | null>;
   pluginUpdates: Lookout<PluginUpdate[]>;
   readyPluginUpdates: ReadyPluginUpdates;
-  /** The plugins running since the host started at a release the catalog revoked since. */
+  /** The running plugins at a release the catalog revoked since they loaded. */
   revokedPluginsRunning: () => RevokedPlugin[];
   devices: DeviceService;
   /** Who this machine's owner is to the machines they join, and whom no room invite here admits. */
@@ -1059,11 +1059,11 @@ export function startServer(services: HostServices) {
     pluginUpdates.recount();
   }
 
-  /** Answers whoever asked for the change, then shows the plugins as they are now on every page. */
+  /** Answers whoever asked for the change, then shows the plugins as they are now on every page: a change can be made and still have a problem. */
   async function changePlugins(socket: BrowserSocket, requestId: string, change: () => Promise<unknown>) {
     const problem = await change().then(() => null, shownProblemOf);
     hub.send(socket, { type: "plugins.changed", requestId, ...(problem ?? { problem: null }) });
-    if (problem === null) await showChangedPlugins();
+    await showChangedPlugins();
   }
 
   /** Makes the change, or says what is wrong with it. */
@@ -3403,9 +3403,14 @@ export function startServer(services: HostServices) {
           (error) => reply({ type: "plugins.offered", requestId: message.requestId, offer: null, ...shownProblemOf(error) }),
         );
       case "plugins.install":
-        return void changePlugins(socket, message.requestId, () => plugins.install(message.offerId));
+        return void changePlugins(socket, message.requestId, async () => {
+          const { name, replaces } = await plugins.install(message.offerId);
+          plugins.refuseUnlessLoaded(replaces?.folder ?? name);
+        });
       case "plugins.discard":
         return plugins.discard(message.offerId);
+      case "plugins.reload":
+        return void changePlugins(socket, message.requestId, () => plugins.reload(message.folder));
       case "plugins.remove":
         return void changePlugins(socket, message.requestId, async () => {
           const name = await plugins.remove(message.folder);
@@ -3424,6 +3429,7 @@ export function startServer(services: HostServices) {
         return void changePlugins(socket, message.requestId, async () => {
           await readyPluginUpdates.undo(message.folder);
           hub.broadcast({ type: "plugins.updated-at-start", updates: readyPluginUpdates.appliedAtStart });
+          plugins.refuseUnlessLoaded(message.folder);
         });
       case "plugins.find-commits":
         return void plugins.news(message.folder).then(
@@ -4063,9 +4069,11 @@ export function startServer(services: HostServices) {
 
   const installPluginForCommandLine = (request: Bun.BunRequest<"/settings-import/plugins/:offerId">) =>
     answerCommandLine(request, async () => {
-      const { name } = await plugins.install(request.params.offerId);
+      const { name, replaces } = await plugins.install(request.params.offerId);
+      const folder = replaces?.folder ?? name;
       await showChangedPlugins();
-      return { waitsForRestart: plugins.waitsForRestart(name) };
+      plugins.refuseUnlessLoaded(folder);
+      return { waitsForRestart: plugins.waitsForRestart(folder) };
     });
 
   const discardPluginForCommandLine = (request: Bun.BunRequest<"/settings-import/plugins/:offerId">) => answerCommandLine(request, async () => plugins.discard(request.params.offerId));

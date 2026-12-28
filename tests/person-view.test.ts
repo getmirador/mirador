@@ -564,3 +564,61 @@ describe("eventSeen allow-list for room collaborators and approvers", () => {
     expect(rawMsg).toEqual({ type: "tool-raw-output.got", requestId: "r-raw", rawOutput: { stdout: "Authorization: Bearer •••" } });
   });
 });
+
+describe("what of the plugins a person in a room hears when they change", () => {
+  function roomWithPlugins(plugins: string[]) {
+    const store = new Store(":memory:");
+    store.insertWorkspace({ id: "w1", name: "project", path: "/tmp/project", defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
+    store.insertPerson({ id: "member", name: "Mia", color: null });
+    store.insertPerson({ id: "outsider", name: "Olu", color: null });
+    store.insertRoom({
+      id: "r1",
+      name: "Workshop",
+      workspaceId: "w1",
+      agents: [],
+      permissions: DEFAULT_PERMISSION_PRESET,
+      people: [{ personId: "member", role: "member" }],
+      peoplesTasksWait: false,
+      claudeSetup: ALL_OF_CLAUDE_SETUP,
+      agentsReadGuests: true,
+      membersBringAgents: false,
+      broughtAgentsFollowPermissions: false,
+      sandbox: NO_SANDBOX,
+      plugins,
+      createdAt: 1,
+    });
+    return personView(store);
+  }
+
+  const viewsOf = (personId: string) => socketData("page", { deviceId: "d1", personId, isOwner: false });
+  const changed = {
+    type: "plugins.views" as const,
+    installedApps: [],
+    canvasViews: { board: "/apps/board/abc/canvas.js", secret: "/apps/secret/def/canvas.js" },
+    roomTabs: { board: "Board", secret: "Secret" },
+    pluginToolTitles: { show_secret: "Show a secret" },
+    pluginTitles: { secret: "Secret" },
+    pluginLooks: { secret: { icon: null, tagline: "Secret" } },
+    pluginCommands: [],
+    conversationPlugins: [],
+    pluginWindows: { secret: "Secret" },
+    workspaceTabs: { secret: "Secret" },
+  };
+
+  test("is the apps, views and room tabs of their rooms' plugins alone, none of what Mirador tells its owner", () => {
+    const seen = roomWithPlugins(["board"])(changed, viewsOf("member"));
+
+    expect(seen).toEqual([{ type: "plugins.views", installedApps: [], canvasViews: { board: "/apps/board/abc/canvas.js" }, roomTabs: { board: "Board" } }]);
+  });
+
+  test("still comes when the only plugin of their room went, so the room's page drops it", () => {
+    const seen = roomWithPlugins(["board"])({ ...changed, canvasViews: {}, roomTabs: {} }, viewsOf("member"));
+
+    expect(seen).toEqual([{ type: "plugins.views", installedApps: [], canvasViews: {}, roomTabs: {} }]);
+  });
+
+  test("tells a person in no room, or only in rooms without plugins, nothing", () => {
+    expect(roomWithPlugins(["board"])(changed, viewsOf("outsider"))).toEqual([]);
+    expect(roomWithPlugins([])(changed, viewsOf("member"))).toEqual([]);
+  });
+});

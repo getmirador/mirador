@@ -439,8 +439,8 @@ export class ReadyPluginUpdates {
   }
 
   /**
-   * Takes what this start put in; one that didn't load goes back to the plugin it replaced, from the next start, and its
-   * release is remembered so it doesn't go in by itself again.
+   * Takes what this start put in; one that didn't load goes back to the plugin it replaced, and its release is remembered
+   * so it doesn't go in by itself again.
    */
   async started(applied: AppliedPluginUpdate[], problems: PluginLoadProblem[]) {
     this.applied = await Promise.all(
@@ -450,8 +450,8 @@ export class ReadyPluginUpdates {
         try {
           await this.plugins.putBack(update.folder, join(this.previousFolder, update.folder), update.to, "didnt-load");
           this.store.rememberPluginUpdateUndone(update.folder, update.to, "didnt-load");
-          console.warn(`the ${update.folder} plugin at ${update.to} didn't load, so the one it replaced is back from the next start: ${problem.message}`);
-          return { ...update, restoredBecause: problem.message };
+          console.warn(`the ${update.folder} plugin at ${update.to} didn't load, so the one it replaced is back: ${problem.message}`);
+          return { ...update, restoredBecause: problem.message, waitsForRestart: !this.plugins.isInUse(update.folder) };
         } catch (error) {
           this.store.rememberPluginUpdateUndone(update.folder, update.to, "didnt-load");
           console.warn(`the ${update.folder} plugin at ${update.to} didn't load, and putting back the one it replaced failed: ${messageOf(error)}`);
@@ -740,8 +740,8 @@ export class ReadyPluginUpdates {
   }
 
   /**
-   * Puts back the plugin an update replaced at this start, from the next start, and remembers the release so it doesn't
-   * go in by itself again; the user can still update to it by hand.
+   * Puts back the plugin an update replaced at this start, and remembers the release so it doesn't go in by itself again;
+   * the user can still update to it by hand.
    */
   async undo(folder: string) {
     await this.refuseUnlessInstalled(folder);
@@ -754,6 +754,7 @@ export class ReadyPluginUpdates {
     await this.plugins.putBack(folder, previous, update.to);
     this.store.rememberPluginUpdateUndone(folder, update.to);
     this.retireCatchingUp(folder);
-    this.applied = this.applied.map((applied) => (applied === update ? { ...applied, undone: true } : applied));
+    const waitsForRestart = !this.plugins.isInUse(folder);
+    this.applied = this.applied.map((applied) => (applied === update ? { ...applied, undone: true, waitsForRestart } : applied));
   }
 }

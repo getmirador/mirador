@@ -980,12 +980,12 @@ export function personView(
     "plugins.list-failed": HIDDEN,
     "plugins.views": ({ installedApps, canvasViews, roomTabs }, socket) => {
       const rooms = roomsOfPerson(socket.personId);
-      const filteredViews = canvasViewsFor(rooms, canvasViews);
-      const filteredApps = installedAppsFor(rooms, installedApps);
-      const filteredRoomTabs = roomTabsFor(rooms, socket, roomTabs ?? roomTabsOf());
-      return filteredApps.length > 0 || Object.keys(filteredViews).length > 0 || Object.keys(filteredRoomTabs).length > 0
-        ? [{ type: "plugins.views", installedApps: filteredApps, canvasViews: filteredViews, ...(Object.keys(filteredRoomTabs).length > 0 && { roomTabs: filteredRoomTabs }) }]
-        : [];
+      return shownIf(rooms.some(({ plugins }) => plugins.length > 0), {
+        type: "plugins.views",
+        installedApps: installedAppsFor(rooms, installedApps),
+        canvasViews: canvasViewsFor(rooms, canvasViews),
+        roomTabs: roomTabsFor(rooms, socket, roomTabs ?? roomTabsOf()),
+      });
     },
     "plugins.settings": HIDDEN,
     "plugins.workspace-defaults": HIDDEN,

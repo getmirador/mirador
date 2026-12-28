@@ -25,7 +25,7 @@ import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
 import { conversationPluginOverrideCount, conversationPluginSummary, foldedGroupLead, hidesEffortMenu, ownChoicesOf, segmentedOptionsOf, settingBlocks, settingParts, visibleSettings } from "./plugin-rows.ts";
 import { useMayAskForComputer } from "./computer-control.ts";
-import { looksOfPlugins, titlesOfPlugins, useChoicesOf, usePluginSettings, usePluginsOff } from "./plugin-settings.ts";
+import { useChoicesOf, usePluginSettings, usePluginsOff, usePluginsRunning } from "./plugin-settings.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
 import { ProfileDot } from "./ProfileDot.tsx";
 import { kindOf, outsideSelinux, reasonsOf } from "./Sandbox.tsx";
@@ -280,10 +280,9 @@ function useConversationPluginEntries(
 ): ConversationPluginEntry[] {
   const turnedOff = usePluginsOff(profiles, conversation.profileId, sandboxAllowed, workspacePlugins);
   const allPluginSettings = usePluginSettings();
+  const { titles, looks } = usePluginsRunning();
   if (worksForARoom(conversation) || conversation.startedBy) return [];
   const profile = profiles.find(({ id }) => id === conversation.profileId);
-  const titles = titlesOfPlugins();
-  const looks = looksOfPlugins();
   return allPluginSettings
     .filter(({ plugin }) => !turnedOff.includes(plugin))
     .flatMap(({ plugin, profileSettings = [], profileSettingGroups = [], describesSettings }) => {

@@ -115,7 +115,7 @@ export const hints: Messages["hints"] = {
   officialPlugin: "Az egyik hivatalos Mirador-bővítmény, amely a getmirador/mirador-plugins katalógusban szerepel.",
   installOfficialPlugin: "Klónozza a bővítmény repóját, és megmutatja, mi fut belőle. Semmi sem fut belőle, amíg bele nem egyezel.",
   addPlugin: "Klónozza a repót, és megmutatja, mi fut belőle: a build parancsát és a host-kódját. Semmi sem fut belőle, amíg bele nem egyezel.",
-  agreeToPlugin: "Lefuttatja a build parancsot, majd a bővítményt a Mirador bővítménymappájába teszi. A Mirador a host-kódjával együtt tölti be: az új, csak alkalmazást tartalmazó bővítményt azonnal, minden mást a következő indulásától.",
+  agreeToPlugin: "Lefuttatja a build parancsot, majd a bővítményt a Mirador bővítménymappájába teszi, és a host-kódjával együtt elindítja. A frissítés a Mirador következő indulására vár, ha a bővítmény nem cserélhető le, amíg a Mirador fut.",
   checkForUpdates: "Most keres újabb Miradort, nem csak a következő automatikus ellenőrzéskor, amely 6 óránként történik.",
   checkPluginUpdates:
     "A bővítmény újabb kiadását keresi, illetve egy ágat követő bővítménynél az ág új commitjait. Semmi sem változik, amíg nem frissítesz.",
@@ -126,13 +126,14 @@ export const hints: Messages["hints"] = {
   pluginUpdatesByItself:
     "A bővítmény új kiadásai kérdés nélkül települnek, a Bővítményfrissítések beállításnak megfelelően. A hivatalos bővítményeknél alapból be van kapcsolva.",
   undoPluginUpdate:
-    "A következő újraindításkor visszaállítja a frissítés előtti verziót. Ez a kiadás ezután nem települ magától, de kézzel továbbra is frissíthetsz rá.",
+    "Visszaállítja a frissítés előtti verziót, azonnal, vagy a következő indulástól, ha a bővítmény nem állítható le, amíg a Mirador fut. Ez a kiadás ezután nem települ magától, de kézzel továbbra is frissíthetsz rá.",
   updateAllPlugins: "Klónozza minden bővítmény újabb kiadását vagy új commitjait, megmutatja, mi fut mindegyikből, majd egyszer kér beleegyezést mindegyikhez.",
   updatePlugin:
-    "Klónozza a megjelenített kiadást, vagy az ágat a mostani állapotában, és megmutatja, mi fut belőle. Ha beleegyezel, buildeli, és csak ezután cseréli le a bővítményt, így egy sikertelen frissítés a régi állapotban hagyja.",
+    "Klónozza a megjelenített kiadást, vagy az ágat a mostani állapotában, és megmutatja, mi fut belőle. Ha beleegyezel, buildeli, és csak ezután cseréli le a bővítményt, így egy sikertelen build a régi állapotban hagyja.",
   rollBackPlugin:
-    "Klónozza azt a kiadást, amelyet a hivatalos bővítmények listája a visszavont helyett megnevez, és megmutatja, mi fut belőle. Ha beleegyezel, buildeli, és csak ezután cseréli le a bővítményt, a következő újraindítástól.",
-  removePluginArmed: "Kattints újra a bővítmény eltávolításához. A Mirador a következő indulásától nem tölti be.",
+    "Klónozza azt a kiadást, amelyet a hivatalos bővítmények listája a visszavont helyett megnevez, és megmutatja, mi fut belőle. Ha beleegyezel, buildeli, és csak ezután cseréli le a bővítményt, azonnal, vagy a következő indulástól, ha a bővítmény nem állítható le, amíg a Mirador fut.",
+  removePluginArmed: "Kattints újra a bővítmény eltávolításához. A Mirador azonnal leállítja, vagy a következő indulásától, ha nem állítható le, amíg a Mirador fut.",
+  reloadPlugin: "Betölti a bővítmény kódját úgy, ahogy most a lemezen van, a futó helyére. Ha nem töltődik be, ami eddig futott, tovább fut.",
   unlinkPluginArmed: "Kattints újra a link eltávolításához. A mappa, amelyre mutat, változatlan marad.",
   copyOnSelect: "A terminálban kijelölt szöveg – húzással, dupla vagy tripla kattintással – azonnal a vágólapra kerül, mint az iTerm2-ben és a Linux-terminálokban.",
   terminalLink: (click) => `${click} a link megnyitásához a böngésződben.`,

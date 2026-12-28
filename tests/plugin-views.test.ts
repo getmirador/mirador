@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { appViewPath, canvasViewPath, loadNewApp, loadPlugins, watchViews } from "../host/apps/plugins.ts";
+import { appViewPath, canvasViewPath, loadPluginLive, loadPlugins, watchViews } from "../host/apps/plugins.ts";
 
 const COUNTER = join(import.meta.dir, "fixtures", "apps", "counter");
 const BOARD = join(import.meta.dir, "fixtures", "canvas-plugins", "board");
@@ -50,22 +50,49 @@ test("a view built again is served under its new hash and the pages hear of it; 
   }
 });
 
-test("an app installed while Mirador runs loads at once and its view is followed; one with canvas tools, or loaded before, waits for a restart", async () => {
+test("a plugin loaded while Mirador runs has its views followed, in place of those its folder had before", async () => {
   const plugins = join(root, "installed-later");
   for (const [plugin, folder] of [[COUNTER, "counter"], [BOARD, "board"]] as const) cpSync(plugin, join(plugins, folder), { recursive: true });
-  expect(await loadNewApp(join(plugins, "board"), new Set())).toBeNull();
-  expect(await loadNewApp(join(plugins, "counter"), new Set(["counter"]))).toBeNull();
-  const counter = await loadNewApp(join(plugins, "counter"), new Set(["board"]));
-  expect(counter?.manifest.name).toBe("counter");
+  const none = { apps: [], canvases: [] };
+  const loadedLater = (folder: string) => loadPluginLive(join(plugins, folder), { others: none, revokedBecause: null, runningName: null });
+  const [counter, board] = [await loadedLater("counter"), await loadedLater("board")];
+  expect([counter.app?.manifest.name, board.canvas?.manifest.name]).toEqual(["counter", "board"]);
 
+  const { heard, onChange } = changes();
+  const watching = watchViews(none, onChange);
+  try {
+    watching.follow(join(plugins, "counter"), counter);
+    watching.follow(join(plugins, "board"), board);
+    await heardAfterEditing(heard, () => appendFileSync(join(plugins, "counter", "view.js"), "\n// built again\n"));
+    expect(heard()).toBe(1);
+    await heardAfterEditing(
+      () => heard() - 1,
+      () => appendFileSync(join(plugins, "board", "canvas.js"), "\n// built again\n"),
+    );
+    expect(heard()).toBe(2);
+
+    watching.follow(join(plugins, "counter"), { app: null, canvas: null });
+    appendFileSync(join(plugins, "counter", "view.js"), "\n// built after it went\n");
+    await Bun.sleep(400);
+    expect(heard()).toBe(2);
+    renameSync(join(plugins, "counter"), join(plugins, "moved"));
+  } finally {
+    watching.stop();
+  }
+});
+
+test("a view gone while a build replaces it is followed all the same, and shows once it is back", async () => {
+  const plugins = join(root, "being-built");
+  const viewFile = join(plugins, "counter", "view.js");
+  cpSync(COUNTER, join(plugins, "counter"), { recursive: true });
+  const { app } = await loadPluginLive(join(plugins, "counter"), { others: { apps: [], canvases: [] }, revokedBecause: null, runningName: null });
   const { heard, onChange } = changes();
   const watching = watchViews({ apps: [], canvases: [] }, onChange);
   try {
-    watching.follow(counter!);
-    await heardAfterEditing(heard, () => appendFileSync(join(plugins, "counter", "view.js"), "\n// built again\n"));
+    rmSync(viewFile);
+    watching.follow(join(plugins, "counter"), { app, canvas: null });
+    await heardAfterEditing(heard, () => writeFileSync(viewFile, "// built again\n"));
     expect(heard()).toBe(1);
-    watching.letGoOf(join(plugins, "counter"));
-    renameSync(join(plugins, "counter"), join(plugins, "moved"));
   } finally {
     watching.stop();
   }

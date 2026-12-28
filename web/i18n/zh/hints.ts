@@ -111,7 +111,7 @@ export const hints: Messages["hints"] = {
   officialPlugin: "官方 Mirador 插件之一，列在 getmirador/mirador-plugins 目录中。",
   installOfficialPlugin: "克隆插件的仓库，并显示其中会运行的内容。在你同意之前，它的任何内容都不会运行。",
   addPlugin: "克隆仓库，并显示其中会运行的内容：构建命令和 host 代码。在你同意之前，它的任何内容都不会运行。",
-  agreeToPlugin: "运行构建命令，然后把插件放进 Mirador 的插件文件夹。Mirador 会加载它，包括 host 代码：只含应用的新插件立即加载，其他插件从下次启动起加载。",
+  agreeToPlugin: "运行构建命令，然后把插件放进 Mirador 的插件文件夹并启动它，包括 host 代码。如果插件无法在 Mirador 运行时替换，更新要等到 Mirador 下次启动才生效。",
   checkForUpdates: "现在就检查是否有更新的 Mirador，而不是等下一次自动检查（每 6 小时一次）。",
   checkPluginUpdates:
     "检查插件是否有更新的发布版本；对于跟随某个分支的插件，则检查该分支的新提交。在你更新之前不会有任何改变。",
@@ -119,13 +119,14 @@ export const hints: Messages["hints"] = {
   pluginUpdateMode:
     "问我：每次更新都需要你确认。随 Mirador 更新：设为自动更新的插件会在 Mirador 本身更新时安装新发布版本；从 git checkout 运行的 Mirador 则在有新提交时安装。每次重启：每次 Mirador 启动时安装。Mirador 一发现新发布版本就会下载，并当即运行它的构建。如果更新的 plugin.json 指定了不同的构建命令或不同的 host 模块文件，或不是来自官方仓库，仍会等你确认；这些文件的内容不做比较。",
   pluginUpdatesByItself: "按“插件更新”设定的时机，无需询问即可安装此插件的新发布版本。官方插件默认开启。",
-  undoPluginUpdate: "下次重启时恢复这次更新替换掉的版本。之后这个发布版本不会再自动安装，但你仍可手动更新到它。",
+  undoPluginUpdate: "恢复这次更新替换掉的版本，立即生效；如果插件无法在 Mirador 运行时停止，则从下次启动起生效。之后这个发布版本不会再自动安装，但你仍可手动更新到它。",
   updateAllPlugins: "克隆每个插件的更新发布版本或新提交，显示每个插件会运行的内容，然后一次性征求你对全部插件的同意。",
   updatePlugin:
-    "克隆所显示的发布版本，或者分支的当前状态，并显示其中会运行的内容。你同意后会先构建，成功后才替换插件，所以更新失败时插件保持原样。",
+    "克隆所显示的发布版本，或者分支的当前状态，并显示其中会运行的内容。你同意后会先构建，成功后才替换插件，所以构建失败时插件保持原样。",
   rollBackPlugin:
-    "克隆官方插件列表指定用来替代被撤销版本的发布版本，并显示其中会运行的内容。你同意后会先构建，成功后才替换插件，从下次重启起生效。",
-  removePluginArmed: "再次点击，将移除这个插件。Mirador 从下次启动起不再加载它。",
+    "克隆官方插件列表指定用来替代被撤销版本的发布版本，并显示其中会运行的内容。你同意后会先构建，成功后才替换插件，立即生效；如果插件无法在 Mirador 运行时停止，则从下次启动起生效。",
+  removePluginArmed: "再次点击，将移除这个插件。Mirador 会立即停止它；如果它无法在 Mirador 运行时停止，则从下次启动起停止。",
+  reloadPlugin: "按现在磁盘上的样子加载插件代码，替换正在运行的代码。如果加载失败，正在运行的代码继续运行。",
   unlinkPluginArmed: "再次点击，将移除这个链接。它指向的文件夹保持不变。",
   copyOnSelect: "在终端中通过拖动、双击或三击选中的文本会立即进入剪贴板，就像在 iTerm2 和 Linux 终端中一样。",
   terminalLink: (click: string) => `${click}，在浏览器中打开该链接。`,

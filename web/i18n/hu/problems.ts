@@ -413,6 +413,9 @@ export const problems: Messages["problems"] = {
   pluginNotFromGit: (folder) => `Ez nem git-tárolóból lett telepítve, így nincs miből frissíteni: ${folder}.`,
   pluginHasNothingToUpdateFrom: (folder) => `Ennek nincs távoli ága vagy kiadása, amelyből frissülhetne: ${folder}.`,
   pluginNameAlreadyUsed: (name) => `már van másik ${name} nevű bővítmény`,
+  pluginDidntLoad: (cause) => `A bővítmény nem töltődött be: ${cause}`,
+  pluginLoadTimedOut: (seconds) => `a betöltése ${seconds} másodpercnél tovább tartott`,
+  pluginNameChanged: (name, runningName) => `a plugin.json szerint a neve most ${name}, nem ${runningName}; indítsd újra a Miradort, hogy az új néven használd`,
   pluginToolNameReserved: (tool) => `egyik eszközének (${tool}) a neve megegyezik a Mirador egyik saját vászoneszközéével`,
   pluginToolNameTaken: (tool, plugin) => `egyik eszközének (${tool}) a neve megegyezik egy másik bővítmény (${plugin}) egyik eszközéével`,
   pluginApiTooNew: (api, newest) =>
@@ -519,7 +522,7 @@ export const problems: Messages["problems"] = {
   pluginOffForProfile: (plugin, profile) => `A(z) ${plugin} ki van kapcsolva a(z) ${profile} profilban. A Profilok › Bővítmények alatt kapcsolhatod be.`,
   pluginOffForWorkspace: (plugin, workspace) => `Ki van kapcsolva ezen a munkaterületen (${workspace}): ${plugin}. A munkaterület Bővítmények menüjében kapcsolhatod be.`,
   pluginOffForSandbox: (plugin) => `Nincs bekapcsolva ennek a munkaterületnek a sandboxában: ${plugin}. A Sandbox › Bővítmények alatt kapcsolhatod be.`,
-  pluginCommandUnknown: (command) => `Egyik bővítménynek sincs /${command} parancsa. Ha most telepítettél vagy frissítettél bővítményt, indítsd újra a Miradort.`,
+  pluginCommandUnknown: (command) => `Egyik bővítménynek sincs /${command} parancsa. Ha a bővítményét most telepítetted vagy frissítetted, a Bővítmények ablak megmondja, vár-e újraindításra.`,
   agentGone: (agent, gone) => `Az ágens folyamata (${agent}) ${gone}.`,
   gone: {
     "not-running": "nem fut",

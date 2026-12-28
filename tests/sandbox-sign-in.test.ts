@@ -234,7 +234,7 @@ describe("a profile's sandbox sign-in, as the store keeps it", () => {
     const conversations = {
       restartProfile: (profileId: string, options?: { sandboxOnly?: boolean }) => restarted.push({ profileId, options }),
     };
-    const profiles = new ProfileService(store, hub as never, conversations as never, {}, () => undefined);
+    const profiles = new ProfileService(store, hub as never, conversations as never, () => ({}), () => undefined);
     profiles.whenProfilesChange(() => changed++);
 
     profiles.keepSandboxSignIn("p1", TOKEN);

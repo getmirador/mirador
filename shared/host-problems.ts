@@ -171,6 +171,9 @@ export type HostProblem =
   | { code: "plugin-not-from-git"; folder: string }
   | { code: "plugin-has-nothing-to-update-from"; folder: string }
   | { code: "plugin-name-already-used"; name: string }
+  | { code: "plugin-didnt-load"; cause: string; causeProblem?: HostProblem }
+  | { code: "plugin-load-timed-out"; seconds: number }
+  | { code: "plugin-name-changed"; name: string; runningName: string }
   | { code: "plugin-tool-name-reserved"; tool: string }
   | { code: "plugin-tool-name-taken"; tool: string; plugin: string }
   | { code: "plugin-api-too-new"; api: number; newest: number }

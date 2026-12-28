@@ -2,27 +2,31 @@ import { isChoiceSetting, type PluginManifest, type PluginProfileSetting, type P
 import type { Store } from "./store.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 
-/** The settings the loaded plugins declare, with the values the user chose, which Mirador keeps for every browser. */
+/**
+ * The settings the loaded plugins declare, with the values the user chose, which Mirador keeps for every browser. It asks
+ * for the plugins each time, as they change while Mirador runs.
+ */
 export class PluginSettingsStore {
   constructor(
     private readonly store: Store,
-    private readonly manifests: PluginManifest[],
+    private readonly manifests: () => PluginManifest[],
     /** The plugins whose host code checks a profile's settings, by name. */
-    private readonly checkingProfiles: Set<string>,
+    private readonly checkingProfiles: () => Set<string>,
     /** The plugins whose host code says what their settings will do, by name. */
-    private readonly describingSettings: Set<string> = new Set(),
+    private readonly describingSettings: () => Set<string> = () => new Set(),
   ) {}
 
   all(): PluginSettings[] {
     const chosen = this.store.listPluginSettings();
+    const [checking, describing] = [this.checkingProfiles(), this.describingSettings()];
     return this.withSettings().map(({ name, settings, profileSettings, profileSettingGroups }) => ({
       plugin: name,
       settings: settings ?? [],
       chosen: chosen[name] ?? {},
       ...(profileSettings && profileSettings.length > 0 && { profileSettings }),
       ...(profileSettingGroups && profileSettingGroups.length > 0 && { profileSettingGroups }),
-      ...(this.checkingProfiles.has(name) && { checksProfile: true as const }),
-      ...(this.describingSettings.has(name) && { describesSettings: true as const }),
+      ...(checking.has(name) && { checksProfile: true as const }),
+      ...(describing.has(name) && { describesSettings: true as const }),
     }));
   }
 
@@ -63,6 +67,6 @@ export class PluginSettingsStore {
   private withSettings() {
     const seen = new Set<string>();
     const hasAny = ({ settings, profileSettings }: PluginManifest) => (settings?.length ?? 0) + (profileSettings?.length ?? 0) > 0;
-    return this.manifests.filter((manifest) => hasAny(manifest) && !seen.has(manifest.name) && seen.add(manifest.name));
+    return this.manifests().filter((manifest) => hasAny(manifest) && !seen.has(manifest.name) && seen.add(manifest.name));
   }
 }

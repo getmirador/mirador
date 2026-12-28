@@ -168,6 +168,22 @@ interface OpenedIn {
   historyMovesRead: number;
 }
 
+/** What was open in an app, closed while its plugin changes. */
+export interface ClosedApp {
+  /** Opens again what each conversation had open, for the plugin's code as it is now to read. */
+  reopen(): Promise<void>;
+  /** The app is gone, and what each conversation had open in it with it. */
+  forget(): void;
+}
+
+/** One conversation's open app as it was before its plugin changed, to open again as it was. */
+interface Reopened extends Pick<OpenedIn, "conversationId" | "shownAt" | "openedInView" | "selection"> {
+  folderId: string;
+  file: string;
+  /** The user's undos and redos the conversation's agent hadn't read yet. */
+  unreadMoves: number;
+}
+
 /** The document a conversation took up from another conversation of its workspace, in words for its agent's tools to say. */
 export type TakenUp = string | null;
 
@@ -468,6 +484,8 @@ export class AppDocuments {
   private readonly opensUnderWay = new Map<string, number>();
   private taskRuns = 0;
   private writes = 0;
+  /** While an app's documents are closed to open again, the pages keep hearing of what was open before. */
+  private openAppsHeld = 0;
   /** Set only by tests: runs after an operation's text is in its temporary file, to save the file outside Mirador just then. */
   afterTemporaryWrite: ((path: string) => void) | null = null;
   /** Set only by tests: stands in for renameSync, to make a first rename fail as held and save the file before the retry. */
@@ -1085,6 +1103,100 @@ export class AppDocuments {
     for (const opened of this.documents.values()) if (opened.workspaceId === workspaceId) this.publisher.stateChanged(this.stateOf(opened));
   }
 
+  hasRunningTask(app: string) {
+    return this.documentsOfApp(app).some(({ running }) => running !== null);
+  }
+
+  /**
+   * Closes the app's documents, once what is under way on them has ended, for its plugin to be replaced or removed; null,
+   * with everything left open, while one of them has a task running. The caller reopens or forgets them.
+   */
+  async closeApp(app: string): Promise<ClosedApp | null> {
+    if (this.hasRunningTask(app)) return null;
+    await this.settledFor(app);
+    if (this.hasRunningTask(app)) return null;
+    const pointers = [...this.openedIn.values()]
+      .filter((pointer) => pointer.app === app)
+      .map((pointer): Reopened => {
+        const { file, workspaceId, historyMoves } = this.documentOf(pointer.documentId);
+        const { conversationId, shownAt, openedInView, selection, historyMovesRead } = pointer;
+        return { conversationId, shownAt, openedInView, selection, folderId: workspaceId, file, unreadMoves: historyMoves - historyMovesRead };
+      });
+    const closed = this.documentsOfApp(app);
+    const gitWatched = [...this.gitWatches.keys()];
+    this.openAppsHeld++;
+    for (const { id } of closed) this.close(id, { keepingMedia: true });
+    let done = false;
+    const settle = () => {
+      if (done) return;
+      done = true;
+      this.openAppsHeld--;
+      this.publishOpenApps();
+      for (const { id } of closed) if (!this.documents.has(id)) this.media.revoke(id);
+    };
+    return {
+      reopen: async () => {
+        try {
+          await Promise.all([...pointers, ...this.keptButNotOpen(app, pointers)].map((kept) => this.reopenFor(app, kept)));
+        } finally {
+          settle();
+        }
+        this.watchGitAgain(app, gitWatched);
+      },
+      forget: () => {
+        for (const { conversationId } of this.store.listOpenApps().filter((row) => row.app === app)) this.store.forgetOpenApp(conversationId, app);
+        settle();
+      },
+    };
+  }
+
+  private documentsOfApp(app: string) {
+    return [...this.documents.values()].filter(({ plugin }) => plugin.manifest.name === app);
+  }
+
+  /** Until no open of the app is under way and nothing is queued on its documents, what arrives meanwhile included. */
+  private async settledFor(app: string) {
+    let waited = new Set<Promise<unknown>>();
+    for (;;) {
+      const openings = [...this.openings].filter(([key]) => key.endsWith(`/${app}`)).map(([, opening]) => opening);
+      const underWay = [...openings, ...this.documentsOfApp(app).map(({ queue }) => queue)];
+      if (underWay.every((each) => waited.has(each))) return;
+      await Promise.allSettled(underWay);
+      waited = new Set(underWay);
+    }
+  }
+
+  /** What the store kept open in the app and isn't open, as after its plugin didn't load. */
+  private keptButNotOpen(app: string, open: Reopened[]): Reopened[] {
+    const isOpen = (conversationId: string) => open.some((each) => each.conversationId === conversationId);
+    return this.store
+      .listOpenApps()
+      .filter((row) => row.app === app && !isOpen(row.conversationId))
+      .map(({ conversationId, workspaceId: folderId, file }) => ({ conversationId, folderId, file, shownAt: null, openedInView: false, selection: null, unreadMoves: 0 }));
+  }
+
+  private reopenFor(app: string, { conversationId, folderId, file, shownAt, openedInView, selection, unreadMoves }: Reopened) {
+    return this.afterOpeningsOf(conversationId, app, async () => {
+      try {
+        if (!this.broughtAgentRoom(conversationId) && !this.worksIn(conversationId, folderId)) throw new GoneWhileAway(`The conversation no longer works where ${file} is.`);
+        await this.openNow(conversationId, app, file, { kind: "quiet" });
+        const pointer = this.openedIn.get(pointerKeyOf(conversationId, app))!;
+        Object.assign(pointer, { shownAt, openedInView, selection, historyMovesRead: this.documentOf(pointer.documentId).historyMoves - unreadMoves });
+      } catch (error) {
+        console.warn(`Couldn't open ${app} on ${file} again for ${conversationId}: ${messageOf(error)}`);
+        if (error instanceof GoneWhileAway) this.store.forgetOpenApp(conversationId, app);
+      }
+    });
+  }
+
+  /** A view that asked for its git refs before hears of HEAD and the tags moving still, without asking again. */
+  private watchGitAgain(app: string, folders: string[]) {
+    for (const folder of folders) {
+      const opened = this.documentsOfApp(app).find(({ workspaceId }) => workspaceId === folder);
+      if (opened && !this.gitWatches.has(folder)) void this.watchGitOf(opened);
+    }
+  }
+
   forgetWorkspace(workspaceId: string) {
     this.closeMatching((opened) => opened.ownerId === workspaceId);
   }
@@ -1640,7 +1752,7 @@ export class AppDocuments {
   }
 
   /** Takes the document away from every conversation holding it, stops what it was doing, and lets its streamed files go. */
-  private close(documentId: string) {
+  private close(documentId: string, { keepingMedia = false } = {}) {
     const opened = this.documents.get(documentId);
     if (!opened) return;
     for (const [key, pointer] of [...this.openedIn]) if (pointer.documentId === documentId) this.openedIn.delete(key);
@@ -1649,7 +1761,7 @@ export class AppDocuments {
     clearTimeout(opened.settling);
     this.clearArmChecks(opened);
     opened.running?.aborts.abort();
-    this.media.revoke(documentId);
+    if (!keepingMedia) this.media.revoke(documentId);
     this.documents.delete(documentId);
     if (![...this.documents.values()].some((each) => each.workspaceId === opened.workspaceId)) {
       this.gitWatches.get(opened.workspaceId)?.stop();
@@ -1659,7 +1771,7 @@ export class AppDocuments {
   }
 
   private publishOpenApps() {
-    this.publisher.openAppsChanged(this.openApps());
+    if (this.openAppsHeld === 0) this.publisher.openAppsChanged(this.openApps());
   }
 
   /** The conversation an agent works for, whose folder its apps open in. */

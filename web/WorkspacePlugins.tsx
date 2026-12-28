@@ -5,7 +5,7 @@ import { connection } from "./connection.ts";
 import { t } from "./i18n/index.ts";
 import { Modal } from "./Palette.tsx";
 import { PluginIcon } from "./PluginIcon.tsx";
-import { conversationPlugins, looksOfPlugins, usePluginSettings, usePluginsChosenOnly } from "./plugin-settings.ts";
+import { conversationPlugins, looksOfPlugins, usePluginSettings, usePluginsChosenOnly, usePluginsRunning } from "./plugin-settings.ts";
 import type { AppAction } from "./state.ts";
 
 const words = t.plugins;
@@ -78,7 +78,7 @@ export function WorkspacePluginsDialog({
   const [turned, setTurned] = useState<Record<string, boolean>>({});
   const chosenOnly = usePluginsChosenOnly();
   const pluginSettings = usePluginSettings();
-  const looks = looksOfPlugins();
+  const { looks } = usePluginsRunning();
   const entries = workspacePluginEntries(installedApps, workspaceTabs);
   const defaultProfile = profiles.find(({ id }) => id === workspace.defaultLaunch.profileId);
   const profileOff = new Set(pluginsOffFor(defaultProfile, pluginSettings));

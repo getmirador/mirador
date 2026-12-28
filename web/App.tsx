@@ -113,7 +113,7 @@ import { joinedRoomShown, joinedRoomsOf, KnockView, knocksOf, useOpenedWhenLetIn
 import { RoomSettingsDialog } from "./RoomSettings.tsx";
 import { imageFileOfSandbox } from "./SandboxImageFile.tsx";
 import { startingAfreshOnDefaultBaseImage } from "./sandbox-starts-afresh.ts";
-import { openWorkspaceInApp, tabsOfRoom, useConversationsStartedFromTabs, useRoomTabsSubscribed, useWorkspacesOpenedFromPlugins, useWorkspaceTabsSubscribed } from "./workspace-tabs.ts";
+import { openWorkspaceInApp, tabsOfRoom, useConversationsStartedFromTabs, useRoomTabsSubscribed, useWorkspacesOpenedFromPlugins, useWorkspaceTabsSubscribed, whichPlugins } from "./workspace-tabs.ts";
 import { landingBefore, landingBelowGroup, type SidebarLanding } from "../shared/workspace-drop.ts";
 import { holdsTooMany, ofSandbox, roomSandbox, setupOf, workspaceSandbox } from "../shared/sandbox.ts";
 import { relativeTimeOf } from "../shared/relative-time.ts";
@@ -605,7 +605,7 @@ export function App() {
     layoutElement.current?.style.setProperty("--sidebar-width", `${sidebarWidthWithinLimits(share * layoutArea().size)}px`);
   const workspace = currentWorkspace(state);
   const selectedRoom = state.rooms.find(({ id }) => id === state.selectedRoomId);
-  const enabledRoomTabs = selectedRoom ? selectedRoom.plugins.filter((plugin) => plugin in state.roomTabs).length : 0;
+  const enabledRoomTabs = whichPlugins(selectedRoom ? selectedRoom.plugins.filter((plugin) => plugin in state.roomTabs) : []);
   useRoomTabsSubscribed(status, seesOnlyTheirRooms(state) ? undefined : selectedRoom?.id, enabledRoomTabs);
   const readWorkspaceOpenState = () => {
     const cur = latestState.current;
@@ -658,7 +658,7 @@ export function App() {
   const sideChatCanvas = useSideChatCanvas(open, openSideChat, state.openApps, openSideChat !== null && state.shownFiles[openSideChat.conversationId] !== undefined);
   const canvasInFrontId = sideChatCanvas?.inFront ? sideChatIdBesideSelected : state.selectedConversationId;
   const selectedWorkspaceId = state.conversations.find(({ id }) => id === state.selectedConversationId)?.workspaceId;
-  useWorkspaceTabsSubscribed(status, selectedWorkspaceId, canvasInFrontId, Object.keys(state.workspaceTabs).length);
+  useWorkspaceTabsSubscribed(status, selectedWorkspaceId, canvasInFrontId, whichPlugins(Object.keys(state.workspaceTabs)));
   const newsOn = ({ canvas, conversationId }: OpenConversation) => latestCanvasNews(canvas, state.openApps, conversationId);
   const roomForTimeline = state.roomTimeline ? state.rooms.find(({ id }) => id === state.roomTimeline!.roomId) : undefined;
   const roomAppsForNews = roomForTimeline ? roomOpenApps(roomForTimeline, state.openApps).map((each) => ({ ...each, conversationId: roomForTimeline.id })) : [];

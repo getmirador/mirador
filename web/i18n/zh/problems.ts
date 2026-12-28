@@ -396,6 +396,9 @@ export const problems: Messages["problems"] = {
   pluginNotFromGit: (folder) => `${folder} 不是从 git 仓库安装的，因此无从更新。`,
   pluginHasNothingToUpdateFrom: (folder) => `${folder} 没有可用于更新的远程分支或发布版本。`,
   pluginNameAlreadyUsed: (name) => `已有另一个名为 ${name} 的插件`,
+  pluginDidntLoad: (cause) => `插件没有加载：${cause}`,
+  pluginLoadTimedOut: (seconds) => `它的加载时间超过了 ${seconds} 秒`,
+  pluginNameChanged: (name, runningName) => `它的 plugin.json 现在把它命名为 ${name}，而不是 ${runningName}；请重启 Mirador，以新名称使用它`,
   pluginToolNameReserved: (tool) => `它的工具 ${tool} 与 Mirador 自己的某个画布工具同名`,
   pluginToolNameTaken: (tool, plugin) => `它的工具 ${tool} 与 ${plugin} 的某个工具同名`,
   pluginApiTooNew: (api, newest) => `plugin.json 面向插件 API ${api}；这个 Mirador 支持插件 API 1 到 ${newest}，因此该插件需要更新版本的 Mirador`,
@@ -485,7 +488,7 @@ export const problems: Messages["problems"] = {
   pluginOffForProfile: (plugin, profile) => `${plugin} 在配置 ${profile} 中已关闭。请在 配置 › 插件 中打开它。`,
   pluginOffForWorkspace: (plugin, workspace) => `${plugin} 在工作区 ${workspace} 中已关闭。请在工作区的“插件”菜单中打开它。`,
   pluginOffForSandbox: (plugin) => `${plugin} 未在此工作区的沙箱中启用。请在 沙箱 › 插件 中打开它。`,
-  pluginCommandUnknown: (command) => `没有插件提供 /${command} 命令。如果刚安装或更新了插件，请重启 Mirador。`,
+  pluginCommandUnknown: (command) => `没有插件提供 /${command} 命令。如果刚安装或更新了它的插件，“插件”窗口会说明它是否在等待重启。`,
   agentGone: (agent, gone) => `${agent} Agent 进程${gone}。`,
   gone: {
     "not-running": "未在运行",

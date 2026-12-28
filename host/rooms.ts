@@ -1949,6 +1949,11 @@ export class RoomService implements RoomRules, TurnListener {
     this.hub.sendToAgentsOf(personId, { type: "room.plugin-tools", personId, roomId: room.id, catalog });
   }
 
+  /** A plugin changed while Mirador runs: the agents brought into rooms with plugins hear what those give them now. */
+  pluginToolsChanged() {
+    for (const room of this.store.listRooms()) if (room.plugins.length > 0) this.broadcastPluginTools(room);
+  }
+
   private broadcastPluginTools(room: Room) {
     const bringers = new Set(room.agents.flatMap(({ brought }) => (brought ? [brought.personId] : [])));
     bringers.forEach((personId) => this.sendPluginToolsTo(personId, room));

@@ -113,7 +113,7 @@ export class ProfileService {
     private readonly store: Store,
     private readonly hub: Hub,
     private readonly conversations: ConversationService,
-    private readonly shownPluginSettings: ShownProfileSettings,
+    private readonly shownPluginSettings: () => ShownProfileSettings,
     private readonly turningOf: PluginTurning,
   ) {}
 
@@ -177,7 +177,12 @@ export class ProfileService {
   }
 
   private tellPagesOfSaved(profile: Profile) {
-    this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.shownPluginSettings) }));
+    this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.shownPluginSettings()) }));
+  }
+
+  /** A plugin changed which of its settings are secret: the pages get every profile again, showing what they may now see. */
+  shownSettingsChanged() {
+    for (const profile of this.store.listProfiles()) this.tellPagesOfSaved(profile);
   }
 
   /** Keeps the token of the profile's Claude subscription that its agents use in sandboxes, and tells the pages it has one. */

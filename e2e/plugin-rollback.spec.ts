@@ -96,21 +96,21 @@ test("a plugin at a revoked release is offered the release the catalog pins inst
     await expect(plugins, "the banner opens Plugins").toBeVisible();
   });
 
-  await test.step("the tile's Roll back asks first, then puts the pinned release in for the next start, and the banner only asks for the restart", async () => {
+  await test.step("the tile's Roll back asks first, then puts the pinned release in at once, and the banner is gone", async () => {
     await tile.getByRole("button", { name: "Roll back Counter" }).click();
     const asked = plugins.getByRole("group", { name: "Roll Counter back?" });
     await expect(asked.locator(".plugin-version")).toHaveText("1.0.0");
     await expect(asked.locator(".plugin-source")).toContainText("release 1.0.0");
     await asked.getByRole("button", { name: "Roll back", exact: true }).click();
-    await expect(tile).toContainText("used from the next start");
     await expect(tile.getByRole("button", { name: "Roll back Counter" }), "nothing is left to roll back").toHaveCount(0);
+    await expect(tile).not.toContainText("Revoked");
+    await expect(tile).not.toContainText("used from the next start");
+    await expect(plugins.getByRole("button", { name: "Restart host" })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    const banner = revokedBanner(page);
-    await expect(banner.locator("li")).toHaveText(`The list of official plugins revoked the Counter release you run: ${KEYSTROKES} Restart Mirador to stop it.`);
-    await expect(banner.getByRole("button", { name: "Open Plugins" })).toHaveCount(0);
+    await expect(revokedBanner(page)).toHaveCount(0);
   });
 
-  await test.step("after the restart the pinned release runs: no banner, and Plugins shows it as fine", async () => {
+  await test.step("a restart keeps the pinned release: no banner, and Plugins shows it as fine", async () => {
     await host.restart();
     await reloadFromRestartedHost(page);
     await expect(revokedBanner(page)).toHaveCount(0);

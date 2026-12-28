@@ -303,11 +303,11 @@ describe("typed profile settings", () => {
 
   test("the settings store names the settings that aren't secret, and refuses a typed or toggled setting as one conversation's choice", async () => {
     const { canvases } = await loadPlugins(FIXTURES);
-    const settings = new PluginSettingsStore(storeWithConversation(), [canvases[0]!.manifest], new Set(["meter"]));
+    const settings = new PluginSettingsStore(storeWithConversation(), () => [canvases[0]!.manifest], () => new Set(["meter"]));
     expect(settings.shownProfileSettings()).toEqual({ meter: ["metered", "url", "show-total", "tier"] });
     expect(settings.all()[0]).toMatchObject({ plugin: "meter", checksProfile: true });
     expect(settings.all()[0]?.describesSettings).toBeUndefined();
-    expect(new PluginSettingsStore(storeWithConversation(), [canvases[0]!.manifest], new Set(), new Set(["meter"])).all()[0]).toMatchObject({ describesSettings: true });
+    expect(new PluginSettingsStore(storeWithConversation(), () => [canvases[0]!.manifest], () => new Set(), () => new Set(["meter"])).all()[0]).toMatchObject({ describesSettings: true });
     expect(() => settings.assertChosenPerConversation("meter", "tier")).not.toThrow();
     expect(() => settings.assertChosenPerConversation("meter", "metered")).toThrow("Uses the meter is set in the profile, not for one conversation.");
     expect(() => settings.assertChosenPerConversation("meter", "key")).toThrow("Meter key is set in the profile, not for one conversation.");

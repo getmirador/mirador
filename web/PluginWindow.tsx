@@ -17,7 +17,7 @@ import { HintLayer, showFramedHint } from "./Hint.tsx";
 import { t } from "./i18n/index.ts";
 import { followTitleInDesktopApp, showPluginWindowTitle } from "./item-window.ts";
 import { LayoutToggles } from "./LayoutToggles.tsx";
-import { looksOfPlugins } from "./plugin-settings.ts";
+import { usePluginsRunning } from "./plugin-settings.ts";
 import { PluginIcon } from "./PluginIcon.tsx";
 import { onPage, themeVariables } from "./PluginItemView.tsx";
 import { onWorkspaceToOpen, openWorkspaceFromPlugin } from "./tab-handoffs.ts";
@@ -128,7 +128,7 @@ function PluginToolPane({
   onPopOut?: () => void;
 }) {
   const windowState = useWindowState(status, plugin);
-  const icon = looksOfPlugins()[plugin]?.icon;
+  const icon = usePluginsRunning().looks[plugin]?.icon;
   return (
     <div className="plugin-tool-pane" data-tool-plugin={plugin}>
       <header className="tool-pane-bar" data-pane-bar>

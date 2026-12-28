@@ -120,7 +120,7 @@ export const hints: Messages["hints"] = {
   installOfficialPlugin: "Klont das Repo des Plugins und zeigt, was davon ausgeführt wird. Nichts davon läuft, bevor du zustimmst.",
   addPlugin: "Klont das Repo und zeigt, was davon ausgeführt wird: seinen Build-Befehl und Host-Code. Nichts davon läuft, bevor du zustimmst.",
   agreeToPlugin:
-    "Führt den Build-Befehl aus und legt das Plugin dann in den Plugin-Ordner von Mirador. Mirador lädt es samt Host-Code: ein neues Plugin, das nur eine App ist, sofort, jedes andere ab seinem nächsten Start.",
+    "Führt den Build-Befehl aus, legt das Plugin dann in den Plugin-Ordner von Mirador und startet es samt Host-Code. Ein Update wartet auf den nächsten Start von Mirador, wenn sich das Plugin nicht ersetzen lässt, während Mirador läuft.",
   checkForUpdates: "Sucht jetzt nach einem neueren Mirador, statt bis zur nächsten automatischen Suche zu warten, die alle 6 Stunden kommt.",
   checkPluginUpdates:
     "Sucht nach einem neueren Release des Plugins oder, bei einem Plugin, das einem Branch folgt, nach neuen Commits des Branches. Nichts ändert sich, bis du aktualisierst.",
@@ -131,13 +131,14 @@ export const hints: Messages["hints"] = {
   pluginUpdatesByItself:
     "Installiert neue Releases dieses Plugins ohne Nachfrage, zu dem Zeitpunkt, den Plugin-Updates festlegt. Bei offiziellen Plugins standardmäßig an.",
   undoPluginUpdate:
-    "Holt ab dem nächsten Neustart die Version zurück, die dieses Update ersetzt hat. Dieses Release wird danach nicht mehr von selbst installiert, du kannst es aber weiterhin von Hand installieren.",
+    "Holt die Version zurück, die dieses Update ersetzt hat, sofort oder, wenn sich das Plugin nicht stoppen lässt, während Mirador läuft, ab dem nächsten Start. Dieses Release wird danach nicht mehr von selbst installiert, du kannst es aber weiterhin von Hand installieren.",
   updateAllPlugins: "Klont das neuere Release oder die neuen Commits jedes Plugins, zeigt, was von jedem ausgeführt wird, und fragt dann einmal für alle.",
   updatePlugin:
-    "Klont das angezeigte Release oder den Branch, wie er jetzt ist, und zeigt, was davon ausgeführt wird. Sobald du zustimmst, baut es ihn und ersetzt erst dann das Plugin, sodass ein fehlgeschlagenes Update es lässt, wie es war.",
+    "Klont das angezeigte Release oder den Branch, wie er jetzt ist, und zeigt, was davon ausgeführt wird. Sobald du zustimmst, baut es ihn und ersetzt erst dann das Plugin, sodass ein fehlgeschlagener Build es lässt, wie es war.",
   rollBackPlugin:
-    "Klont das Release, das die Liste der offiziellen Plugins anstelle des zurückgezogenen nennt, und zeigt, was davon ausgeführt wird. Sobald du zustimmst, baut es das Release und ersetzt erst dann das Plugin, ab dem nächsten Neustart.",
-  removePluginArmed: "Klicke erneut, um dieses Plugin zu entfernen. Mirador lädt es ab seinem nächsten Start nicht mehr.",
+    "Klont das Release, das die Liste der offiziellen Plugins anstelle des zurückgezogenen nennt, und zeigt, was davon ausgeführt wird. Sobald du zustimmst, baut es das Release und ersetzt erst dann das Plugin, sofort oder, wenn sich das Plugin nicht stoppen lässt, während Mirador läuft, ab dem nächsten Start.",
+  removePluginArmed: "Klicke erneut, um dieses Plugin zu entfernen. Mirador stoppt es sofort oder, wenn es sich nicht stoppen lässt, während Mirador läuft, ab dem nächsten Start.",
+  reloadPlugin: "Lädt den Code des Plugins, wie er jetzt auf der Platte liegt, anstelle dessen, was läuft. Lässt er sich nicht laden, läuft weiter, was läuft.",
   unlinkPluginArmed: "Klicke erneut, um die Verknüpfung zu entfernen. Der Ordner, auf den sie zeigt, bleibt, wie er ist.",
   copyOnSelect:
     "Text, den du in einem Terminal auswählst, durch Ziehen oder Doppel- bzw. Dreifachklick, kommt sofort in die Zwischenablage, wie in iTerm2 und Linux-Terminals.",

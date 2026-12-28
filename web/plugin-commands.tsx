@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import type { InstalledApp } from "../shared/apps.ts";
 import { appOpenCommandName, fileToOpen, pluginSlashCommands } from "../shared/plugin-commands.ts";
 import { commandNamedIn, type PluginCommand } from "../shared/slash-commands.ts";
@@ -6,30 +6,37 @@ import { connection } from "./connection.ts";
 import { replyProblemText } from "./host-error.ts";
 import { t } from "./i18n/index.ts";
 
-let toolCommands: PluginCommand[] = [];
-let installedApps: InstalledApp[] = [];
+let listed: { toolCommands: PluginCommand[]; installedApps: InstalledApp[] } = { toolCommands: [], installedApps: [] };
+const listeners = new Set<() => void>();
+
+function receive(toolCommands: PluginCommand[], installedApps: InstalledApp[]) {
+  listed = { toolCommands, installedApps };
+  listeners.forEach((listener) => listener());
+}
 
 connection.onMessage((message) => {
-  if (message.type === "snapshot") {
-    toolCommands = message.pluginCommands ?? [];
-    installedApps = message.installedApps;
-  }
-  if (message.type === "plugins.views") installedApps = message.installedApps;
+  if (message.type === "snapshot") receive(message.pluginCommands ?? [], message.installedApps);
+  if (message.type === "plugins.views") receive(message.pluginCommands ?? listed.toolCommands, message.installedApps);
 });
 
-/**
- * What the user runs from the slash menu without the agent, as the host last said, but those of plugins `pluginsOff`
- * names; plugins change only with a restart, which sends a new snapshot.
- */
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** Changes whenever the commands do, which come and go with their plugins while Mirador runs. */
+export const usePluginCommandsListed = () => useSyncExternalStore(subscribe, () => listed);
+
+/** What the user runs from the slash menu without the agent, as the host last said, but those of plugins `pluginsOff` names. */
 export const pluginCommands = (pluginsOff: string[] = []) =>
   pluginSlashCommands(
-    installedApps,
-    toolCommands.filter(({ plugin }) => !pluginsOff.includes(plugin)),
+    listed.installedApps,
+    listed.toolCommands.filter(({ plugin }) => !pluginsOff.includes(plugin)),
     t.chat.pluginCommand,
   );
 
 /** The commands followed by a path, for the path menu to suggest one without an @. */
-export const pathCommands = () => installedApps.map(appOpenCommandName);
+export const pathCommands = () => listed.installedApps.map(appOpenCommandName);
 
 async function runPluginCommand(conversationId: string, command: string, writtenArguments: string): Promise<string> {
   const ran = await connection.sendAndAwait(
@@ -53,7 +60,7 @@ async function openApp(conversationId: string, app: string, file: string): Promi
 
 /** What the command does on the host, resolving to what it says; an app's open takes the rest of the line as the file, an @ before it too. */
 function commandRun(conversationId: string, command: string, writtenArguments: string): Promise<string> {
-  const app = installedApps.find((installed) => appOpenCommandName(installed) === command);
+  const app = listed.installedApps.find((installed) => appOpenCommandName(installed) === command);
   if (!app) return runPluginCommand(conversationId, command, writtenArguments);
   const file = fileToOpen(writtenArguments);
   return file ? openApp(conversationId, app.name, file) : Promise.reject(new Error(t.chat.pluginCommand.needsFile(command)));

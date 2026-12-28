@@ -389,6 +389,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "plugins.discard": OWNER_ONLY,
   "plugins.find-commits": OWNER_ONLY,
   "plugins.remove": OWNER_ONLY,
+  "plugins.reload": OWNER_ONLY,
   "settings.set-plugin-update-mode": OWNER_ONLY,
   "plugins.set-updates-by-itself": OWNER_ONLY,
   "plugins.undo-update": OWNER_ONLY,

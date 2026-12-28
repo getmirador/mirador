@@ -120,10 +120,11 @@ test("each tile's Update runs on its own, beside another tile's or Update all, a
     await expectBusy(plugins, "Tally", true, "Tally's update runs");
 
     await counterAsked.getByRole("button", { name: "Update", exact: true }).click();
-    await expect(pluginTile(plugins, "Installed", "Counter")).toContainText("used from the next start");
+    await expect(pluginTile(plugins, "Installed", "Counter"), "the update is in use at once").toHaveText("CCounterApp");
     await expectBusy(plugins, "Tally", true, "Tally's update waits for its own answer");
     await tallyAsked.getByRole("button", { name: "Update", exact: true }).click();
-    await expect(pluginTile(plugins, "Installed", "Tally")).toContainText("used from the next start");
+    await expect(pluginTile(plugins, "Installed", "Tally")).toHaveText("TTallyApp");
+    await expect(plugins.getByRole("button", { name: "Restart host" })).toHaveCount(0);
 
     for (const title of ["Counter", "Tally"]) {
       const plugin = await openPluginDetail(plugins, title);

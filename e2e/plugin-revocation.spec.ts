@@ -78,6 +78,7 @@ test("a release the catalog revokes runs only until the next restart, the main w
     await expect(pluginTile(plugins, "Installed", "Counter"), "opening Plugins fetches the catalog").toContainText("Revoked");
     const counter = await openPluginDetail(plugins, "Counter");
     await expect(counter.locator(".plugin-problem")).toHaveText(`The list of official plugins revoked this release: ${KEYSTROKES} Mirador doesn't load it from its next start.`);
+    await expect(counter.getByRole("button", { name: "Reload Counter" }), "there is nothing to reload it into").toHaveCount(0);
     await page.keyboard.press("Escape");
 
     const banner = revokedBanner(page);

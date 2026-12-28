@@ -3,7 +3,7 @@ import { BarMenu, type BarMenuEntry } from "./BarMenu.tsx";
 import { useDragToReorder } from "./drag-to-reorder.ts";
 import { t } from "./i18n/index.ts";
 import { openMediaWindow, openPluginWindow, useCanOpenItemWindows } from "./item-window.ts";
-import { looksOfPlugins } from "./plugin-settings.ts";
+import { usePluginsRunning } from "./plugin-settings.ts";
 import { MediaStudioIcon } from "./MediaStudioIcon.tsx";
 import { PluginIcon } from "./PluginIcon.tsx";
 import type { AppAction } from "./state.ts";
@@ -37,6 +37,7 @@ export function ToolsSection({
   const canPopOut = useCanOpenItemWindows();
   const { folded, order, hidden } = useToolsPrefs();
   const listRef = useRef<HTMLUListElement>(null);
+  const { looks } = usePluginsRunning();
   const allTools = orderedTools(pluginWindows, order);
   const visibleTools = allTools.filter(({ plugin }) => !hidden.has(plugin));
   const hiddenCount = allTools.length - visibleTools.length;
@@ -53,7 +54,6 @@ export function ToolsSection({
 
   const words = t.shell.sidebar;
   const mediaTitle = t.media.studio.title;
-  const looks = looksOfPlugins();
 
   const removeFromTools = (plugin: string) => {
     setToolHidden(plugin, true);

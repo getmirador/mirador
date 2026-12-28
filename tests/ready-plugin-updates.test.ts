@@ -5,9 +5,13 @@ import { join } from "node:path";
 import { APP_PLUGIN_API, catalogPluginsOf, latestCatalogPluginsOf, type PluginManifest } from "../shared/apps.ts";
 
 setDefaultTimeout(60_000);
+import { AppDocuments } from "../host/apps/documents.ts";
 import { InstalledPlugins, type Revocations } from "../host/apps/installed-plugins.ts";
 import { isPlainFolderName, settleCutShortSwaps, swapPlugin } from "../host/apps/plugin-swaps.ts";
 import { loadPlugins } from "../host/apps/plugins.ts";
+import { RunningPlugins } from "../host/apps/running-plugins.ts";
+import { CanvasPlugins } from "../host/canvas/plugins.ts";
+import type { Hub } from "../host/hub.ts";
 import {
   appliesAtThisStart,
   applyReadyUpdatesAtStart,
@@ -720,6 +724,62 @@ describe("ready plugin updates", () => {
     expect(readdirSync(readyFolderOf(pluginsFolder))).toEqual([]);
   });
 
+  test("a restored plugin runs in that same start, once Mirador's running plugins take the change", async () => {
+    const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("restores-live");
+    release(repo, "1.0.1", {}, { "host.ts": 'throw new Error("the counter broke");\n' });
+    await ready.prepare(await plugins.updatesFound(null));
+
+    const applied = await applyReadyUpdatesAtStart(pluginsFolder, store, releaseSource, NONE_REVOKED, []);
+    const running = new RunningPlugins(pluginsFolder);
+    await running.loadAtStart(NONE_REVOKED);
+    const documents = new AppDocuments(store, running.apps, { openAppsChanged: () => {}, stateChanged: () => {} });
+    running.runsWith(new CanvasPlugins(store, {} as Hub, running.canvases), documents);
+    const installed = new InstalledPlugins(pluginsFolder, running.problems, running.canvases);
+    installed.runsPluginsIn(running);
+    const readyNow = new ReadyPluginUpdates(pluginsFolder, installed, store, () => []);
+    try {
+      await readyNow.started(applied, running.problems);
+
+      expect(readyNow.appliedAtStart).toMatchObject([{ folder: "counter", restoredBecause: expect.stringContaining("the counter broke"), waitsForRestart: false }]);
+      expect(running.apps.map(({ manifest }) => manifest.version)).toEqual(["1.0.0"]);
+      expect(running.problems).toEqual([]);
+      expect(installed.restartNeeded).toBe(false);
+    } finally {
+      documents.stop();
+    }
+  });
+
+  test("an undone update is in use at once where the running plugins take it, and says so", async () => {
+    const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("undo-live");
+    release(repo, "1.0.1");
+    await ready.prepare(await plugins.updatesFound(null));
+    const { ready: readyAfterRestart, plugins: afterRestart } = await restarted(pluginsFolder, store);
+    afterRestart.runsPluginsIn({ start: async () => null, stop: async () => null, waitsToReplace: () => false, runsFrom: () => true });
+
+    await readyAfterRestart.undo("counter");
+
+    expect(readyAfterRestart.appliedAtStart).toMatchObject([{ folder: "counter", undone: true, waitsForRestart: false }]);
+  });
+
+  test("a version put back that doesn't load isn't said to be in use: the next start tries it again", async () => {
+    const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("undo-breaks");
+    release(repo, "1.0.1");
+    await ready.prepare(await plugins.updatesFound(null));
+    const { ready: readyAfterRestart, plugins: afterRestart, loaded } = await restarted(pluginsFolder, store);
+    const folder = join(pluginsFolder, "counter");
+    const broken = { folder, name: "counter", title: "Counter", message: "the old one broke" };
+    const start = async () => {
+      loaded.problems.push(broken as (typeof loaded.problems)[number]);
+      throw new Error(broken.message);
+    };
+    afterRestart.runsPluginsIn({ start, stop: async () => null, waitsToReplace: () => false, runsFrom: () => true });
+
+    await readyAfterRestart.undo("counter");
+
+    expect(readyAfterRestart.appliedAtStart).toMatchObject([{ folder: "counter", undone: true, waitsForRestart: true }]);
+    expect(() => afterRestart.refuseUnlessLoaded("counter")).toThrow("the old one broke");
+  });
+
   test("an update that doesn't load puts the plugin it replaced back from the next start, and doesn't go in by itself again", async () => {
     const { repo, pluginsFolder, store, plugins, ready } = await installedCounter("restores");
     release(repo, "1.0.1", {}, { "host.ts": 'throw new Error("the counter broke");\n' });
@@ -728,7 +788,7 @@ describe("ready plugin updates", () => {
     const { applied, loaded, plugins: afterRestart, ready: readyAfterRestart } = await restarted(pluginsFolder, store);
     expect(applied).toMatchObject([{ folder: "counter", to: "1.0.1" }]);
     expect(loaded.problems.map(({ message }) => message)).toEqual([expect.stringContaining("the counter broke")]);
-    expect(readyAfterRestart.appliedAtStart).toEqual([{ folder: "counter", title: "Counter", from: "1.0.0", to: "1.0.1", restoredBecause: expect.stringContaining("the counter broke") }]);
+    expect(readyAfterRestart.appliedAtStart).toEqual([{ folder: "counter", title: "Counter", from: "1.0.0", to: "1.0.1", restoredBecause: expect.stringContaining("the counter broke"), waitsForRestart: true }]);
     expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.0");
     expect(afterRestart.restartNeeded).toBe(true);
     expect(store.pluginUpdatesUndone()).toEqual({ counter: "1.0.1" });
@@ -752,7 +812,7 @@ describe("ready plugin updates", () => {
     expect(versionIn(join(pluginsFolder, "counter"))).toBe("1.0.0");
     expect(afterRestart.restartNeeded).toBe(true);
     expect(store.pluginUpdatesUndone()).toEqual({ counter: "1.0.1" });
-    expect(readyAfterRestart.appliedAtStart).toMatchObject([{ folder: "counter", undone: true }]);
+    expect(readyAfterRestart.appliedAtStart).toMatchObject([{ folder: "counter", undone: true, waitsForRestart: true }]);
     await expect(readyAfterRestart.undo("counter")).rejects.toThrow("can't be undone");
     await expect(readyAfterRestart.undo("other")).rejects.toThrow("other");
   });

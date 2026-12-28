@@ -564,6 +564,8 @@ export type ClientMessage =
   | { type: "plugins.discard"; offerId: string }
   | { type: "plugins.find-commits"; requestId: string; folder: string }
   | { type: "plugins.remove"; requestId: string; folder: string }
+  /** Loads the plugin's code as it is on disk now, in place of what runs; answered with "plugins.changed". */
+  | { type: "plugins.reload"; requestId: string; folder: string }
   /** When the updates the host finds go in without asking; "ask" leaves every one to the user. */
   | { type: "settings.set-plugin-update-mode"; mode: PluginUpdateMode }
   /** Whether a new conversation of the agent tells of its newer releases; Don't care on a notice turns it off. */
@@ -907,7 +909,7 @@ export type ServerMessage =
       pluginsChosenOnly?: string[];
       /** The updates the host put in as it started, and those it took back out; the same for each page until the next start. */
       pluginsUpdatedAtStart?: AppliedPluginUpdate[];
-      /** The plugins running since the host started at a release the catalog revoked since, until a restart stops them. Missing from a host older than revocations. */
+      /** The running plugins at a release the catalog revoked since they loaded. Missing from a host older than revocations. */
       revokedPlugins?: RevokedPlugin[];
       /** Missing from a host older than keeping deleted canvases. */
       keepDeletedCanvas?: KeepDeletedCanvas;
@@ -1233,18 +1235,34 @@ export type ServerMessage =
       roomInvitesConnect: RoomInviteConnect;
       browserLinksConnect: RoomInviteConnect | null;
     }
-  /** `folder` is where plugins are installed; `restartNeeded` once a plugin was added, updated or removed since Mirador started. */
+  /** `folder` is where plugins are installed; `restartNeeded` while a change of a plugin waits for Mirador's next start. */
   /** `official` is the catalog of official plugins; missing from a host older than it. */
   | { type: "plugins.listed"; folder: string; plugins: PluginInfo[]; official?: CatalogPlugin[]; restartNeeded: boolean }
   /** The answer to plugins.list when the plugins couldn't be listed. */
   | { type: "plugins.list-failed"; problem: string; problemAbout?: HostProblem }
-  /** Where the views are served now, after an installed plugin's view was built again or a new app plugin started; `pluginLooks` goes to the owner's pages alone. */
-  | { type: "plugins.views"; installedApps: InstalledApp[]; canvasViews: Record<string, string>; roomTabs?: Record<string, string>; pluginLooks?: Record<string, PluginLook> }
+  /**
+   * Where the views are served now, after an installed plugin's view was built again or a plugin started, changed or went,
+   * with what else the snapshot holds of the plugins running; all but `installedApps`, `canvasViews` and `roomTabs` goes to
+   * the owner's pages alone.
+   */
+  | {
+      type: "plugins.views";
+      installedApps: InstalledApp[];
+      canvasViews: Record<string, string>;
+      roomTabs?: Record<string, string>;
+      pluginLooks?: Record<string, PluginLook>;
+      pluginToolTitles?: Record<string, string>;
+      pluginTitles?: Record<string, string>;
+      pluginCommands?: PluginCommand[];
+      conversationPlugins?: ConversationPlugin[];
+      pluginWindows?: Record<string, string>;
+      workspaceTabs?: Record<string, string>;
+    }
   /** Every plugin's settings, whenever the user chooses one. */
   | { type: "plugins.settings"; pluginSettings: PluginSettings[] }
   /** Plugins whose workspace default is chosen-workspaces-only, whenever a plugin's default changes. */
   | { type: "plugins.workspace-defaults"; pluginsChosenOnly: string[] }
-  /** The answer to plugins.install, plugins.remove and plugins.undo-update. */
+  /** The answer to plugins.install, plugins.remove, plugins.reload and plugins.undo-update. */
   | { type: "plugins.changed"; requestId: string; problem: string | null; problemAbout?: HostProblem }
   | { type: "plugins.offered"; requestId: string; offer: PluginOffer | null; problem: string | null; problemAbout?: HostProblem }
   /** The plugin's reply to an item's action, or why there is none. */

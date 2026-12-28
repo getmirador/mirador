@@ -52,7 +52,7 @@ import { argumentsHint, commandInput } from "../../shared/command-arguments.ts";
 import { worksForARoom, type Conversation, type MadeInRoom, type PluginCanvasItem, type PluginContextHint, type PluginFold, type PluginStatuslineChips, type Profile, type StartedBy } from "../../shared/model.ts";
 import { roomMessageAnswered } from "../../shared/rooms.ts";
 import type { ProfileDraft, ServerMessage, SettingsDescribed } from "../../shared/protocol.ts";
-import { conversationSettingValue, type ConversationPlugin, dependentSettingsOf, effectivePluginsChosenOnly, isProfileSetting, isTextSetting, pluginEnabledInWorkspace, type PluginScope, pluginsOffFor, PLUGIN_FOLD_API, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, resolvedPluginScope, ROOM_TAB_API, settingLabelWithGroup, storedSettingValue, type PluginProfileSetting, type WorkspacePluginDefault } from "../../shared/apps.ts";
+import { conversationSettingValue, type ConversationPlugin, dependentSettingsOf, effectivePluginsChosenOnly, isProfileSetting, isTextSetting, pluginEnabledInWorkspace, type PluginScope, pluginsOffFor, PLUGIN_FOLD_API, PROFILE_ID_PLUGIN_API, profileSettingValue, readTextSetting, resolvedPluginScope, ROOM_TAB_API, settingLabelWithGroup, STOPPED_SIGNAL_API, storedSettingValue, type PluginProfileSetting, type WorkspacePluginDefault } from "../../shared/apps.ts";
 import { profileEnvironment } from "../acp/harnesses.ts";
 import { validContextHint, validConversationSpend, validStatuslineChips } from "./statusline-chips.ts";
 import { conversationUsageDetailOf, profileRequestsOf, usageHistoryOf, usageOverviewOf, type ModelRequestsOf, type UsageHistoryExtras } from "../turn-samples.ts";
@@ -129,6 +129,40 @@ const shownOf = (type: PluginItemType | undefined, data: unknown) => ({ ...count
 
 /** A plugin may change its window's state on every tool call; its windows get the state as it settles. */
 const WINDOW_STATE_SETTLES_MS = 100;
+
+const stoppingFailed = (pluginName: string) => (error: unknown) => console.error(`stopping the background work of the ${pluginName} plugin failed:`, error);
+
+/** Bun reports what an abort listener throws as uncaught, before abort() returns, which would end Mirador. */
+function abortLoggingListeners(pluginName: string, stopping: AbortController) {
+  const failed = stoppingFailed(pluginName);
+  process.on("uncaughtException", failed);
+  try {
+    stopping.abort();
+  } finally {
+    process.off("uncaughtException", failed);
+  }
+}
+
+/** The signal, whose async listeners may reject: nothing awaits them, so a rejection would end Mirador. */
+function loggingRejectedListeners(signal: AbortSignal, failed: (error: unknown) => void): AbortSignal {
+  const loggingOnes = new WeakMap<object, EventListener>();
+  const logging = (listener: EventListenerOrEventListenerObject) => {
+    const known = loggingOnes.get(listener);
+    if (known) return known;
+    const heard = (event: Event) => void Promise.resolve(typeof listener === "function" ? listener.call(signal, event) : listener.handleEvent(event)).catch(failed);
+    loggingOnes.set(listener, heard);
+    return heard;
+  };
+  const { addEventListener, removeEventListener } = signal;
+  return Object.assign(signal, {
+    addEventListener: (type: string, listener: EventListenerOrEventListenerObject | null, options?: AddEventListenerOptions | boolean) => {
+      if (listener) addEventListener.call(signal, type, logging(listener), options);
+    },
+    removeEventListener: (type: string, listener: EventListenerOrEventListenerObject | null, options?: EventListenerOptions | boolean) => {
+      if (listener) removeEventListener.call(signal, type, logging(listener), options);
+    },
+  });
+}
 
 /** `fromPlugin`: the title of the plugin that sends it on its own, rather than for the user from its view. */
 export type SendPrompt = (conversationId: string, text: string, options: { afterTurn: boolean; fromPlugin?: string }) => Promise<void>;
@@ -391,20 +425,77 @@ export class CanvasPlugins {
     this.lastKnownProfileChoices = lastKnown;
   }
 
+  private backgroundWorkStarted = false;
+  /** By plugin whose background work runs, what aborts its `stopped` signal. */
+  private readonly backgroundStops = new Map<CanvasPlugin, AbortController>();
+
   /** Once, as Mirador starts: each plugin's background work, whose failure is the plugin's alone. */
   startBackgroundWork() {
-    for (const plugin of this.plugins.filter(({ host }) => host.background)) {
-      const failed = (error: unknown) => console.error(`the background work of the ${plugin.manifest.name} plugin failed:`, error);
-      try {
-        Promise.resolve(plugin.host.background!(this.backgroundContext(plugin))).catch(failed);
-      } catch (error) {
-        failed(error);
-      }
+    this.backgroundWorkStarted = true;
+    for (const plugin of this.plugins) this.startBackgroundOf(plugin);
+  }
+
+  /** Whether the plugin's background work goes on until Mirador restarts, having no way to be told to stop. */
+  stopsOnlyAtRestart(plugin: CanvasPlugin): boolean {
+    return this.backgroundStops.has(plugin) && plugin.manifest.api < STOPPED_SIGNAL_API;
+  }
+
+  /** Before the plugin's code is replaced or the plugin removed. */
+  stopBackgroundOf(plugin: CanvasPlugin) {
+    const stopping = this.backgroundStops.get(plugin);
+    this.backgroundStops.delete(plugin);
+    if (stopping) abortLoggingListeners(plugin.manifest.name, stopping);
+  }
+
+  /** A plugin that came, or whose code was replaced, while Mirador runs. */
+  cameToRun(plugin: CanvasPlugin) {
+    this.forgetWhatItsTabsList(plugin);
+    this.forgetChangedSettings((changed) => changed.plugin === plugin && !plugin.manifest.profileSettings?.some(({ id }) => id === changed.id));
+    if (this.backgroundWorkStarted) this.startBackgroundOf(plugin);
+  }
+
+  /** A plugin removed while Mirador runs, once it is out of the plugins. */
+  forget(plugin: CanvasPlugin) {
+    this.forgetWhatItsTabsList(plugin);
+    this.forgetChangedSettings((changed) => changed.plugin === plugin);
+  }
+
+  private forgetWhatItsTabsList(plugin: CanvasPlugin) {
+    this.tabsListingProfiles.delete(plugin);
+    this.roomTabsListingAgents.delete(plugin);
+  }
+
+  private forgetChangedSettings(forgotten: (changed: { plugin: CanvasPlugin; id: string }) => boolean) {
+    for (const ofConversation of this.changedSettings.values()) {
+      for (const [key, changed] of ofConversation) if (forgotten(changed)) ofConversation.delete(key);
     }
   }
 
-  private backgroundContext(plugin: CanvasPlugin): PluginBackgroundContext {
+  /** Pushes the plugin's tabs and window anew to the pages showing them; nothing for one that has none, or went. */
+  republish(name: string) {
+    const plugin = this.plugins.find(({ manifest }) => manifest.name === name);
+    if (!plugin) return;
+    this.allWorkspacePluginsChanged([name]);
+    for (const room of this.store.listRooms()) if (room.plugins.includes(name)) this.roomTabChanged(plugin, room.id);
+    this.windowChanged(plugin);
+  }
+
+  private startBackgroundOf(plugin: CanvasPlugin) {
+    if (!plugin.host.background) return;
+    const stopping = new AbortController();
+    this.backgroundStops.set(plugin, stopping);
+    const failed = (error: unknown) => console.error(`the background work of the ${plugin.manifest.name} plugin failed:`, error);
+    try {
+      const stopped = loggingRejectedListeners(stopping.signal, stoppingFailed(plugin.manifest.name));
+      Promise.resolve(plugin.host.background(this.backgroundContext(plugin, stopped))).catch(failed);
+    } catch (error) {
+      failed(error);
+    }
+  }
+
+  private backgroundContext(plugin: CanvasPlugin, stopped: AbortSignal): PluginBackgroundContext {
     return {
+      stopped,
       workspaces: () => this.store.listWorkspaces().filter(({ forBroughtAgents }) => !forBroughtAgents).map(({ id, name, path }) => ({ id, name, folder: path })),
       inWorkspace: (workspaceId) => this.workspaceTabContext(plugin, workspaceId),
       rooms: () => this.roomsWithPlugin(plugin),
@@ -1095,18 +1186,19 @@ export class CanvasPlugins {
   private windowContext(plugin: CanvasPlugin): PluginWindowContext {
     return {
       storage: this.storageOf(plugin),
-      windowChanged: () => this.windowChanged(plugin.manifest.name),
+      windowChanged: () => this.windowChanged(plugin),
       usage: this.pluginUsageAccess(plugin),
       ...this.profilesSettings(plugin),
     };
   }
 
-  private windowChanged(name: string) {
+  private windowChanged(plugin: CanvasPlugin) {
+    const { name } = plugin.manifest;
     if (this.windowsSettling.has(name)) return;
     this.windowsSettling.add(name);
     setTimeout(() => {
       this.windowsSettling.delete(name);
-      this.hub.publishToPluginWindows(name, this.windowStateMessage(name));
+      if (this.plugins.includes(plugin) && plugin.host.window) this.hub.publishToPluginWindows(name, this.windowStateMessage(name));
     }, WINDOW_STATE_SETTLES_MS);
   }
 
@@ -1276,7 +1368,7 @@ export class CanvasPlugins {
     this.tabsSettling.add(key);
     setTimeout(() => {
       this.tabsSettling.delete(key);
-      this.publishWorkspaceTab(plugin, workspaceId);
+      if (this.plugins.includes(plugin) && plugin.host.workspaceTab) this.publishWorkspaceTab(plugin, workspaceId);
     }, WINDOW_STATE_SETTLES_MS);
   }
 
@@ -1390,7 +1482,7 @@ export class CanvasPlugins {
     setTimeout(() => {
       this.roomTabsSettling.delete(key);
       const room = this.store.findRoom(roomId);
-      if (!room || !room.plugins.includes(plugin.manifest.name)) return;
+      if (!room || !room.plugins.includes(plugin.manifest.name) || !this.plugins.includes(plugin) || !plugin.host.roomTab) return;
       void this.roomTabStateMessage(plugin, roomId).then((message) => this.hub.publishToRoomTabs(roomId, message));
     }, WINDOW_STATE_SETTLES_MS);
   }

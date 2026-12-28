@@ -26,7 +26,7 @@ function aProfileService() {
   const hub = new Hub();
   const told: ServerMessage[] = [];
   hub.add({ data: socketData("page", { deviceId: null, personId: "owner", isOwner: true }), send: (payload: string) => told.push(JSON.parse(payload)) } as unknown as BrowserSocket);
-  const profiles = new ProfileService(store, hub, { restartProfile: () => {} } as unknown as ConversationService, {}, () => undefined);
+  const profiles = new ProfileService(store, hub, { restartProfile: () => {} } as unknown as ConversationService, () => ({}), () => undefined);
   return { store, profiles, told };
 }
 

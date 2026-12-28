@@ -58,12 +58,6 @@ const staged = () => {
 const view = (page: Page) => page.frameLocator(".canvas-panel:visible .canvas-frame.app iframe");
 const appToggle = (page: Page) => page.locator(".canvas-header:visible .app-toggle");
 
-async function restartFromPlugins(page: Page) {
-  const plugins = page.getByRole("dialog", { name: "Plugins" });
-  await plugins.getByRole("button", { name: "Restart host" }).click();
-  await expect(plugins, "the page reloads once the restarted host answers").toBeHidden({ timeout: 60_000 });
-}
-
 /** The counter's own view, with its Details open. */
 async function counterDetails(plugins: Locator) {
   const counter = await openPluginDetail(plugins, "Counter");
@@ -96,7 +90,7 @@ async function startConversationWithoutModel(page: Page) {
   return page.url().match(/#\/c\/(.+)$/)![1]!;
 }
 
-test("a plugin added from a git repo is built only once the user agrees, works after a restart, updates to new commits, goes when removed, and follows releases", async ({ page }) => {
+test("a plugin added from a git repo is built only once the user agrees, works, updates to new commits and goes when removed without a restart, and follows releases", async ({ page }) => {
   await signIn(page, host);
   await addWorkspace(page, host.projectDir);
   const profiles = await createProfile(page, profileName, "", "", "opencode");
@@ -143,7 +137,7 @@ test("a plugin added from a git repo is built only once the user agrees, works a
     await plugins.getByRole("button", { name: "Add" }).click();
     await consent(plugins, "Install Counter?").getByRole("button", { name: "Install", exact: true }).click();
     await expect(counterTile(plugins)).toHaveText("CCounterApp", { timeout: 30_000 });
-    await expect(plugins.getByText("Mirador uses the changed plugins from its next start.")).toHaveCount(0);
+    await expect(plugins.getByText("Some plugin changes wait for Mirador's next start.")).toHaveCount(0);
     await expect(plugins.getByLabel("Git URL or path")).toHaveValue("");
     const counter = await counterDetails(plugins);
     await expect(counter.locator(".plugin-source")).toHaveText(`${repo()} · main · ${git(repo(), "rev-parse", "--short", "HEAD")} Count by one`);
@@ -153,11 +147,13 @@ test("a plugin added from a git repo is built only once the user agrees, works a
     await expect(view(page).getByRole("button", { name: "Add one" })).toBeVisible();
   });
 
-  await test.step("Mirador finds a plugin's new commits by itself when it starts, and Update all asks again, then installs them for the next start", async () => {
+  await test.step("Mirador finds a plugin's new commits by itself when it starts, and Update all asks again, then the open app shows them at once", async () => {
     writeFileSync(join(repo(), "src", "view.js"), "document.body.innerHTML = '<p id=\"count\">Counting by two</p>';\n");
     git(repo(), "commit", "--quiet", "-am", "Count by two");
     await host.restart();
     await reloadFromRestartedHost(page);
+    await appToggle(page).click();
+    await expect(view(page).getByRole("button", { name: "Add one" })).toBeVisible();
     await expect(pluginsButton(page).locator(".updates-waiting")).toHaveText("1");
     await expect(page.getByRole("button", { name: "Settings…" }).locator(".updates-waiting")).toHaveCount(0);
     const plugins = await openPlugins(page);
@@ -166,16 +162,16 @@ test("a plugin added from a git repo is built only once the user agrees, works a
     const asked = consent(plugins, "Update Counter?");
     await expect(asked.getByRole("list", { name: "Commits the update of Counter brings" })).toHaveText(`${git(repo(), "rev-parse", "--short", "HEAD")} Count by two`);
     await asked.getByRole("button", { name: "Update all", exact: true }).click();
-    await expect(counterTile(plugins)).toHaveText("CCounterAppused from the next start");
+    await expect(counterTile(plugins)).toHaveText("CCounterApp");
     await expect(pluginsButton(page).locator(".updates-waiting")).toHaveCount(0);
+    await expect(plugins.getByRole("button", { name: "Restart host" })).toHaveCount(0);
     const counter = await counterDetails(plugins);
     await expect(counter.locator(".plugin-source")).toContainText("Count by two");
-    await restartFromPlugins(page);
-    await appToggle(page).click();
+    await page.keyboard.press("Escape");
     await expect(view(page).locator("#count")).toHaveText("Counting by two");
   });
 
-  await test.step("checking by hand lists the commits the plugin doesn't have, and the tile's Update asks before it installs them for the next start", async () => {
+  await test.step("checking by hand lists the commits the plugin doesn't have, and the tile's Update asks before it installs them at once", async () => {
     const plugins = await openPlugins(page);
     let counter = await openPluginDetail(plugins, "Counter");
     await counter.getByRole("button", { name: "Check for updates" }).click();
@@ -195,24 +191,25 @@ test("a plugin added from a git repo is built only once the user agrees, works a
     await counterTile(plugins).getByRole("button", { name: "Update Counter" }).click();
     await expect(counterTile(plugins).getByRole("button", { name: "Update Counter" }), "the tile's Update shows it is busy until the update is done").toHaveAttribute("aria-busy", "true");
     await consent(plugins, "Update Counter?").getByRole("button", { name: "Update", exact: true }).click();
-    await expect(counterTile(plugins), "a tile's Update updates in the gallery, without opening the plugin").toContainText("used from the next start");
+    await expect(counterTile(plugins), "a tile's Update updates in the gallery, without opening the plugin").toHaveText("CCounterApp");
     await expect(plugins.getByRole("region", { name: "Counter" })).toHaveCount(0);
     await expect(counterTile(plugins).getByRole("button", { name: "Update Counter" })).toHaveCount(0);
     counter = await counterDetails(plugins);
     await expect(counter.locator(".plugin-source")).toContainText("Count by three");
-    await restartFromPlugins(page);
-    await appToggle(page).click();
+    await page.keyboard.press("Escape");
     await expect(view(page).locator("#count")).toHaveText("Counting by three");
   });
 
-  await test.step("removing the plugin with its app open: after the restart the app is gone and the host is fine", async () => {
+  await test.step("removing the plugin with its app open: the app is gone at once and the host is fine", async () => {
     const plugins = await openPlugins(page);
     const counter = await counterDetails(plugins);
     await counter.getByRole("button", { name: "Remove Counter" }).click();
     await counter.getByRole("button", { name: "Confirm: Remove Counter" }).click();
     await expect(noneInstalled(plugins)).toHaveText("No plugin is installed.");
-    await restartFromPlugins(page);
+    await expect(plugins.getByRole("button", { name: "Restart host" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expect(appToggle(page)).toHaveCount(0);
+    await expect(view(page).locator("#count")).toHaveCount(0);
     expect(await canvasToolNames(conversation)).not.toContain("app_open");
   });
 

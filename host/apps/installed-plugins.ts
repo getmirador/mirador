@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
-import { APP_PLUGIN_API, MAX_PLUGIN_ICON_BYTES, isPluginIcon, isPluginVersion, isTagline, type PluginKind, type PluginLook, type PluginManifest, type PluginManifestPicture, type PluginNews, type PluginInfo, type PluginOffer, type PluginSource, type PluginTool, type PluginUpdate, type TakenBackBecause } from "../../shared/apps.ts";
+import { APP_PLUGIN_API, MAX_PLUGIN_ICON_BYTES, isPluginIcon, isPluginVersion, isTagline, type PluginKind, type PluginLook, type PluginManifest, type PluginManifestPicture, type PluginNews, type PluginInfo, type PluginOffer, type PluginSource, type PluginTool, type PluginUpdate, type PluginWait, type TakenBackBecause } from "../../shared/apps.ts";
 import { isNewerVersion, newestFirst } from "../../shared/newer-version.ts";
 import { environmentWithoutPrompts, GIT_WITHOUT_REPOSITORY_PROGRAMS, gitIsInstalled, resolvedGit, WITHOUT_GIT } from "../git-environment.ts";
 import { localImage } from "../local-images.ts";
@@ -420,6 +420,8 @@ const problemWithoutCredentials = (problem: HostProblem): HostProblem =>
 const shownWithoutCredentials = (error: unknown) =>
   error instanceof HostProblemError ? new HostProblemError(problemWithoutCredentials(error.problem)) : new AppProblem(withoutCredentials(messageOf(error)));
 
+const didntLoad = (cause: ReturnType<typeof causeOf>) => shownWithoutCredentials(new HostProblemError({ code: "plugin-didnt-load", ...cause }));
+
 /** What a failed change to the plugins says, without credentials, for the page to show. */
 export const shownProblemOf = (error: unknown) => {
   const shown = shownWithoutCredentials(error);
@@ -462,8 +464,17 @@ const NO_REVOCATIONS: Revocations = { revocationOf: () => null };
 /** Lets go of what the running host holds open in a plugin's folder; the function it returns takes it back up. */
 export type LetsGoOfFolder = (folder: string) => () => void;
 
-/** Puts a plugin installed while Mirador runs to use, or resolves to false for one that has to wait for the next start. */
-export type StartsNewPlugin = (folder: string) => Promise<boolean>;
+/** The plugins running now, which change while Mirador runs as their folders do. */
+export interface RunningSet {
+  /** Starts the folder's plugin, or replaces what runs from the folder; throws when its code doesn't load. */
+  start(folder: string): Promise<PluginWait | null>;
+  /** Stops what runs from a folder that is gone. */
+  stop(folder: string): Promise<PluginWait | null>;
+  /** Whether what runs from the folder, as far as is known before loading anything, can only be replaced by a restart. */
+  waitsToReplace(folder: string): boolean;
+  /** Whether code of a plugin in the folder is running. */
+  runsFrom(folder: string): boolean;
+}
 
 const headOf = (folder: string) => gitOutput(folder, ["rev-parse", "HEAD"]);
 
@@ -487,7 +498,8 @@ export interface ClonedRelease {
 export const previousFolderOf = (pluginsFolder: string) => `${pluginsFolder}-previous`;
 
 /**
- * The plugins folder: what the Plugins settings list, and the plugins they add from a git repo, update and remove. A change takes effect at Mirador's next start, which is when plugins load, but for a new plugin `startsNewWith` puts to use right away.
+ * The plugins folder: what the Plugins settings list, and the plugins they add from a git repo, update and remove. A change
+ * takes effect right away in what `runsPluginsIn` names, or at Mirador's next start where that says it has to wait.
  */
 export class InstalledPlugins {
   /**
@@ -495,7 +507,8 @@ export class InstalledPlugins {
    * waits, since the running host still holds its code; the next start empties it.
    */
   private readonly staging: string;
-  private readonly changed = new Set<string>();
+  /** By folder name, the changes that take effect only at the next start, and why, where there is something to say. */
+  private readonly waiting = new Map<string, PluginWait | null>();
   /** The clones offered to the user, by offer id, until they agree or decline; the next start empties the staging folder of them. */
   private readonly offers = new Map<string, { staged: string; manifest: PluginManifest; offer: PluginOffer }>();
   private lastChange: Promise<unknown> = Promise.resolve();
@@ -506,7 +519,7 @@ export class InstalledPlugins {
   private pins: PluginPins = NO_PINS;
   private revocations: Revocations = NO_REVOCATIONS;
   private letGoOf: LetsGoOfFolder = () => () => {};
-  private startNew: StartsNewPlugin = async () => false;
+  private running: RunningSet | null = null;
 
   constructor(
     readonly folder: string,
@@ -519,7 +532,7 @@ export class InstalledPlugins {
   }
 
   get restartNeeded() {
-    return this.changed.size > 0;
+    return this.waiting.size > 0;
   }
 
   decidesUpdatesByItselfWith(updatesByItself: UpdatesByItself) {
@@ -538,13 +551,13 @@ export class InstalledPlugins {
     this.letGoOf = letGoOf;
   }
 
-  startsNewWith(startNew: StartsNewPlugin) {
-    this.startNew = startNew;
+  runsPluginsIn(running: RunningSet) {
+    this.running = running;
   }
 
   /** Whether the plugin in the folder is used, as it is now, only from Mirador's next start. */
   waitsForRestart(folderName: string) {
-    return this.changed.has(folderName);
+    return this.waiting.has(folderName);
   }
 
   /** Moves a plugin's folder once the running host has let go of it; a move that fails takes the folder back up. */
@@ -578,7 +591,8 @@ export class InstalledPlugins {
   }
 
   private async info(folder: string, source: PluginSource, rawRemote: string | null, head: string | null): Promise<PluginInfo> {
-    const waitsForRestart = this.changed.has(basename(folder));
+    const waitsForRestart = this.waitsForRestart(basename(folder));
+    const loadProblem = this.loadProblemOf(folder);
     const loadedCanvas = this.loadedCanvases.find((canvas) => canvas.folder === folder);
     const { pictures, ...fields } = await manifestFields(folder);
     return {
@@ -586,8 +600,10 @@ export class InstalledPlugins {
       ...fields,
       screenshots: pictures.map(({ path, caption }) => ({ url: pictureUrl(folder, path), caption })),
       source,
-      ...this.loadProblemOf(folder),
+      ...loadProblem,
+      ...(loadProblem.problem !== null && this.running?.runsFrom(folder) && { earlierCodeRuns: true }),
       waitsForRestart,
+      waitsBecause: this.waiting.get(basename(folder)) ?? null,
       tools: loadedCanvas && !waitsForRestart ? toolsOf(loadedCanvas) : [],
       updatesByItself:
         source.kind === "git" &&
@@ -695,13 +711,13 @@ export class InstalledPlugins {
               throw error;
             }
           });
-          this.changed.add(offer.replaces.folder);
+          await this.startChanged(folder);
         } else {
           await this.refuseTakenName(manifest.name);
           mkdirSync(this.folder, { recursive: true });
           const folder = join(this.folder, manifest.name);
           await renameWhenFree(staged, folder);
-          if (!(await this.startedNew(folder))) this.changed.add(manifest.name);
+          await this.startChanged(folder);
         }
         return offer;
       } finally {
@@ -710,14 +726,48 @@ export class InstalledPlugins {
     });
   }
 
-  /** One that fails to start is installed all the same: the next start tries again, and says what is wrong with it. */
-  private async startedNew(folder: string) {
-    try {
-      return await this.startNew(folder);
-    } catch (error) {
-      console.warn(`The new plugin in ${folder} didn't start: ${messageOf(error)}`);
-      return false;
-    }
+  /**
+   * Loads the plugin's code as it is on disk now, in place of what runs from the folder, which goes on when it can't be
+   * loaded; throws a HostProblemError for a plugin whose new code doesn't load.
+   */
+  reload(folderName: string): Promise<void> {
+    return this.oneAtATime(async () => {
+      const folder = this.installedFolder(folderName);
+      try {
+        await this.putToUse(folder, (running) => running.start(folder));
+      } catch (error) {
+        throw didntLoad(causeOf(error, messageOf(error)));
+      }
+    });
+  }
+
+  /** Whether the folder's code, as it is now, is what runs; the next start tries again what didn't load. */
+  isInUse(folderName: string) {
+    return !this.waitsForRestart(folderName) && this.problemLoading(folderName) === undefined;
+  }
+
+  private problemLoading(folderName: string) {
+    return this.loadProblems.find(({ folder }) => basename(folder) === folderName);
+  }
+
+  /** Throws why the folder's code didn't load at its last change, which is made all the same. */
+  refuseUnlessLoaded(folderName: string) {
+    const problem = this.problemLoading(folderName);
+    if (problem) throw didntLoad({ cause: problem.message, ...(problem.messageAbout && { causeProblem: problem.messageAbout }) });
+  }
+
+  /** A change whose code doesn't load is made all the same: the next start tries it again, and Plugins says what is wrong with it. */
+  private async startChanged(folder: string) {
+    await this.putToUse(folder, (running) => running.start(folder)).catch((error) => console.warn(`The plugin in ${folder} didn't load: ${messageOf(error)}`));
+  }
+
+  /** Nothing waits for a restart when the change throws: the code didn't load, and the plugin's problem says so. */
+  private async putToUse(folder: string, change: (running: RunningSet) => Promise<PluginWait | null>) {
+    const folderName = basename(folder);
+    if (!this.running) return void this.waiting.set(folderName, null);
+    this.waiting.delete(folderName);
+    const wait = await change(this.running);
+    if (wait !== null) this.waiting.set(folderName, wait);
   }
 
   /** The user didn't agree: the clone goes, and nothing of it ran. */
@@ -757,6 +807,7 @@ export class InstalledPlugins {
       build: manifest.build ?? null,
       hostCode,
       replaces,
+      waitsForRestart: this.running?.waitsToReplace(join(this.folder, replaces?.folder ?? manifest.name)) ?? false,
     };
     this.offers.set(offer.id, { staged, manifest, offer });
     return offer;
@@ -936,7 +987,7 @@ export class InstalledPlugins {
   }
 
   /**
-   * Puts `replacement` in the plugin's place for the next start, remembering `undoneRelease` should the swap be cut
+   * Puts `replacement` in the plugin's place, remembering `undoneRelease` should the swap be cut
    * short; the plugin as it is now waits in the parked folder, since the running host may hold its code.
    */
   putBack(folderName: string, replacement: string, undoneRelease: string, undoneBecause: TakenBackBecause = "undone"): Promise<void> {
@@ -944,7 +995,7 @@ export class InstalledPlugins {
       const folder = this.installedFolder(folderName);
       const movedOutTo = join(parkedFolderOf(this.folder), `${folderName}-${crypto.randomUUID()}`);
       await this.movingFolder(folder, () => swapPlugin(this.folder, { folder: folderName, movedOutTo, movingIn: replacement, whenCutShort: "finish", undoneRelease, undoneBecause }));
-      this.changed.add(folderName);
+      await this.startChanged(folder);
     });
   }
 
@@ -959,7 +1010,7 @@ export class InstalledPlugins {
         mkdirSync(this.staging, { recursive: true });
         await this.movingFolder(folder, () => renameWhenFree(folder, join(this.staging, `${folderName}-removed-${crypto.randomUUID()}`)));
       }
-      this.changed.add(folderName);
+      await this.putToUse(folder, (running) => running.stop(folder));
       return name;
     });
   }

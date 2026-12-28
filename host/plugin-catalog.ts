@@ -143,11 +143,11 @@ async function fetchImage(url: string): Promise<PluginScreenshotImage | null> {
   }
 }
 
-/** The plugins running since the host started at a release the catalog revoked since, each once. */
-export function revokedWhileRunning(running: { folder: string; manifest: { title: string } }[], commitsAtStart: Map<string, string>, revocations: Revocations): RevokedPlugin[] {
+/** The running plugins at a release the catalog revoked since they loaded, each once. */
+export function revokedWhileRunning(running: { folder: string; manifest: { title: string } }[], commits: Map<string, string>, revocations: Revocations): RevokedPlugin[] {
   const titles = new Map(running.map(({ folder, manifest }) => [folder, manifest.title]));
   return [...titles].flatMap(([folder, title]) => {
-    const reason = revocations.revocationOf(commitsAtStart.get(folder) ?? null);
+    const reason = revocations.revocationOf(commits.get(folder) ?? null);
     return reason === null ? [] : [{ folder: basename(folder), title, reason }];
   });
 }
@@ -175,21 +175,35 @@ export async function answerPluginsList(send: (message: ServerMessage) => void, 
   send(await listed());
 }
 
-/** Offers an official plugin for the user to agree to, then installs the offer they said yes to, or discards it. */
-export const officialPluginInstaller = (catalog: PluginCatalog, plugins: InstalledPlugins, listed: (message: ServerMessage) => void): PluginInstaller => ({
+/**
+ * Offers an official plugin for the user to agree to, then installs the offer they said yes to, or discards it.
+ * `handoff` says what the agent that asked has of a plugin running now, which its session's system prompt doesn't.
+ */
+export const officialPluginInstaller = (
+  catalog: PluginCatalog,
+  plugins: InstalledPlugins,
+  listed: (message: ServerMessage) => void,
+  handoff: (pluginName: string, conversationId: string) => string,
+): PluginInstaller => ({
   offer: async (name) => {
     const plugin = catalog.installable(name);
     return plugins.offer(plugin.repo, `v${plugin.release}`, plugin.commit);
   },
-  settle: async (offerId, accepted) => {
+  settle: async (offerId, accepted, conversationId) => {
     if (!accepted) {
       plugins.discard(offerId);
       return "Nothing was installed.";
     }
     try {
       const { name, title } = await plugins.install(offerId);
-      listed(await pluginsListed(plugins, catalog));
-      if (!plugins.waitsForRestart(name)) return `Mirador installed the ${title} plugin, which works now, without a restart. Open it on a file with app_open and app: ${name}; search your tools for app_open if it isn't among them.`;
+      const list = await pluginsListed(plugins, catalog);
+      listed(list);
+      const problem = list.type === "plugins.listed" ? list.plugins.find(({ folder }) => folder === name)?.problem : null;
+      if (problem) return `Mirador installed the ${title} plugin, but it didn't load: ${problem}. Tell the user.`;
+      if (!plugins.waitsForRestart(name)) {
+        const reply = [`Mirador installed the ${title} plugin, which works now, without a restart. Search your tools for what follows if it isn't among them.`, handoff(name, conversationId)];
+        return reply.filter(Boolean).join("\n\n");
+      }
       return `Mirador installed the ${title} plugin and uses it from its next restart. Tell the user to restart Mirador to use it: ⌘⇧R, or Restart host in Plugins.`;
     } catch (error) {
       return `Installing the plugin failed: ${withoutCredentials(messageOf(error))}`;
