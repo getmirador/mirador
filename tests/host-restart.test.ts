@@ -595,6 +595,78 @@ describe("HostRestart", () => {
   });
 });
 
+describe("a restart once no agent works", () => {
+  const LOOK_EVERY_MS = 10;
+
+  function hostWith(atWork: string[], relaunch: (() => void) | null = () => {}) {
+    const told: unknown[] = [];
+    const work = { ids: atWork, looks: 0, atLook: (_look: number) => work.ids };
+    let turnsStopped = 0;
+    const conversations = { prepareForRestart: async () => (turnsStopped++, []) } as unknown as ConversationService;
+    const hub = { broadcast: (message: { type: string; waitsFor?: string[] | null }) => told.push(message.type === "host.restart-waits" ? message.waitsFor : message.type) } as unknown as Hub;
+    const restarted = Promise.withResolvers<void>();
+    const relaunchHost = relaunch && (() => (relaunch(), restarted.resolve()));
+    const restart = new HostRestart(hub, conversations, mkdtempSync(join(tmpdir(), "mirador-restart-")), async () => {}, relaunchHost, () => work.atLook(work.looks++), LOOK_EVERY_MS);
+    const looksMore = async (count: number) => {
+      const until = work.looks + count;
+      while (work.looks < until) await Bun.sleep(LOOK_EVERY_MS);
+    };
+    return { restart, work, told, restarted: restarted.promise, looksMore, timesTurnsStopped: () => turnsStopped };
+  }
+
+  test("waits while conversations are at work, tells the pages which, and comes once they all stopped", async () => {
+    const { restart, work, told, restarted, looksMore } = hostWith(["c1", "c2"]);
+    restart.restartOnceIdle();
+    await looksMore(5);
+    expect(restart.waitsFor).toEqual(["c1", "c2"]);
+    work.ids = ["c2"];
+    await looksMore(2);
+    work.ids = [];
+    await restarted;
+    expect(told).toEqual([["c1", "c2"], ["c2"], [], "host.restarting"]);
+  });
+
+  test("a lull shorter than it takes for one turn's end to bring the next is no idle moment", async () => {
+    const { restart, work, looksMore, timesTurnsStopped } = hostWith(["c1"]);
+    work.atLook = (look) => (look % 3 === 0 ? ["c1"] : []);
+    restart.restartOnceIdle();
+    await looksMore(9);
+    expect(timesTurnsStopped()).toBe(0);
+    restart.callOffRestartOnceIdle();
+  });
+
+  test("called off, it never comes, and it can be asked for again", async () => {
+    const { restart, work, told, restarted, looksMore, timesTurnsStopped } = hostWith(["c1"]);
+    restart.restartOnceIdle();
+    restart.callOffRestartOnceIdle();
+    work.ids = [];
+    await Bun.sleep(LOOK_EVERY_MS * 10);
+    expect(timesTurnsStopped()).toBe(0);
+    expect(restart.waitsFor).toBeNull();
+    restart.restartOnceIdle();
+    restart.restartOnceIdle();
+    await looksMore(1);
+    await restarted;
+    expect(told).toEqual([["c1"], null, [], "host.restarting"]);
+  });
+
+  test("a restart asked for at once meanwhile is the only one", async () => {
+    const { restart, work, restarted, timesTurnsStopped } = hostWith(["c1"]);
+    restart.restartOnceIdle();
+    await restart.restart();
+    await restarted;
+    work.ids = [];
+    await Bun.sleep(LOOK_EVERY_MS * 10);
+    expect(timesTurnsStopped()).toBe(1);
+  });
+
+  test("is refused when nothing would start the host again", () => {
+    const { restart } = hostWith([], null);
+    expect(() => restart.restartOnceIdle()).toThrow("restart it from the tray or the terminal");
+    expect(restart.waitsFor).toBeNull();
+  });
+});
+
 describe("relaunchOf", () => {
   test("re-executes the host in place where the system can", () => {
     expect(relaunchOf({}, "darwin", true)).toEqual({ by: "re-executing", exitCodeIfItFails: 1 });

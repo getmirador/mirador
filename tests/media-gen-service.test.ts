@@ -511,7 +511,9 @@ describe("MediaGenService generation & lifecycle", () => {
       completedAt: null,
     });
 
+    expect(service.atWorkForARestart(), "a restart loses the image, not the video the server goes on making").toEqual([conversation.id]);
     service.resumePendingJobs();
+    expect(service.atWorkForARestart()).toEqual([]);
     expect(store.findMediaGeneration(orphanImageId)?.state).toBe("failed");
     const resumed = await service.awaitGeneration(orphanVideoId, 5000);
     expect(resumed.generation.state).toBe("ready");

@@ -9,6 +9,9 @@ import { HostProblemError } from "../shared/host-problems.ts";
 const STOPPED_TURNS_FILE = "turns-stopped-for-restart.json";
 const RESTART_BACKGROUND_TASKS_FILE = "restart-background-tasks.json";
 const SERVICES_STOP_TIMEOUT_MS = 5_000;
+const LOOKS_FOR_IDLE_EVERY_MS = 1_000;
+/** The end of a turn can bring the next one, as a delegated task's reply does for its caller, so a lull has to last. */
+const IDLE_LOOKS_BEFORE_RESTART = 3;
 
 /** Settles once the services have stopped, or after `timeoutMs` if one of them hangs; a hanging stop is left running, not cancelled. */
 export function stoppedWithinTimeout(stopServices: () => Promise<void>, timeoutMs = SERVICES_STOP_TIMEOUT_MS): Promise<void> {
@@ -117,10 +120,14 @@ export function takeRestartBackgroundTasks(dataDir: string): Record<string, Rest
   }
 }
 
-/** Tracks whether the host runs its current source, and restarts it in place when asked. */
+/** Tracks whether the host runs its current source, and restarts it in place when asked: at once, or once no agent works. */
 export class HostRestart {
   codeChanged = false;
+  /** The conversations, and other work by its own id, a restart asked for once idle still waits for; null when none was asked for. */
+  waitsFor: string[] | null = null;
   private restarting = false;
+  private lookingForIdle?: ReturnType<typeof setInterval>;
+  private idleLooks = 0;
 
   constructor(
     private readonly hub: Hub,
@@ -128,6 +135,8 @@ export class HostRestart {
     private readonly dataDir: string,
     private readonly stopServices: () => Promise<void>,
     private readonly relaunchHost: (() => void) | null,
+    private readonly conversationsAtWork: () => string[] = () => [],
+    private readonly looksForIdleEveryMs = LOOKS_FOR_IDLE_EVERY_MS,
   ) {}
 
   hostCodeEdited(edited?: string) {
@@ -147,11 +156,41 @@ export class HostRestart {
     if (!relaunchHost) throw new HostProblemError({ code: "host-cannot-restart" });
     if (this.restarting) return;
     this.restarting = true;
+    clearInterval(this.lookingForIdle);
     console.log(`restarting the host in place`);
     this.hub.broadcast({ type: "host.restarting" });
     await this.stopTurnsForTheNextHostToContinue();
     await stoppedWithinTimeout(this.stopServices).catch((error) => console.error(`stopping the services failed:`, error));
     relaunchHost();
+  }
+
+  /** Agents go on working, and new turns can start meanwhile; the restart comes in the first lull. */
+  restartOnceIdle() {
+    if (!this.relaunchHost) throw new HostProblemError({ code: "host-cannot-restart" });
+    if (this.restarting || this.waitsFor) return;
+    console.log(`the host restarts once no agent works`);
+    this.idleLooks = 0;
+    this.nowWaitsFor(this.conversationsAtWork());
+    this.lookingForIdle = setInterval(() => this.restartInALull(), this.looksForIdleEveryMs);
+  }
+
+  callOffRestartOnceIdle() {
+    if (this.restarting || !this.waitsFor) return;
+    console.log(`the restart once no agent works was called off`);
+    clearInterval(this.lookingForIdle);
+    this.nowWaitsFor(null);
+  }
+
+  private restartInALull() {
+    const atWork = this.conversationsAtWork();
+    if (!Bun.deepEquals(atWork, this.waitsFor)) this.nowWaitsFor(atWork);
+    this.idleLooks = atWork.length === 0 ? this.idleLooks + 1 : 0;
+    if (this.idleLooks >= IDLE_LOOKS_BEFORE_RESTART) void this.restart();
+  }
+
+  private nowWaitsFor(waitsFor: string[] | null) {
+    this.waitsFor = waitsFor;
+    this.hub.broadcast({ type: "host.restart-waits", waitsFor });
   }
 
   private async stopTurnsForTheNextHostToContinue() {

@@ -11,6 +11,8 @@ const api = new FakeClaudeApi();
 const host = new TestHost({ copiesSource: true, environment: () => fakeClaudeEnvironment(api) });
 // Claude Code refuses a foreground `sleep` in the command itself, so the long tool call runs a script that waits.
 const SLOW_SCRIPT = "wait-then-print.sh";
+// Runs until the test creates the file it is given, so the test says when the agent is done.
+const WAIT_FOR_FILE = "wait-for-file.sh";
 
 test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
@@ -18,6 +20,7 @@ test.beforeAll(async () => {
   await api.start();
   await host.start();
   writeFileSync(join(host.projectDir, SLOW_SCRIPT), "echo waiting\nsleep 60\n");
+  writeFileSync(join(host.projectDir, WAIT_FOR_FILE), 'while [ ! -e "$1" ]; do sleep 0.1; done\necho finished\n');
 });
 test.afterAll(async () => {
   await host.stop();
@@ -181,4 +184,89 @@ test("a pull that changes the host's code leaves the page the running host goes 
       await expect(workspacesHeading("Workspaces, pulled")).toBeVisible({ timeout: 5_000 });
     }).toPass({ timeout: 60_000 });
   });
+});
+
+test("a restart when idle waits for the agent at work, not for one that waits for an answer, and interrupts neither", async ({ page }) => {
+  await signIn(page, host);
+  await startConversation(page);
+  await sendMessage(page, `CALL mcp__canvas__ask ${JSON.stringify({ question: "Which one?", options: [{ label: "This" }, { label: "That" }] })}`);
+  await expect(page.locator(".canvas-outcome:visible")).toHaveText("needs your answer", { timeout: 60_000 });
+
+  await startConversation(page);
+  await turnOnYolo(page);
+  await sendMessage(page, `RUN sh ${WAIT_FOR_FILE} agent-may-finish`);
+  await expect(page.locator(".timeline:visible .tool-in_progress").first()).toBeVisible({ timeout: 30_000 });
+
+  appendFileSync(join(host.sourceDir, "host/main.ts"), "\n// edited before a restart when idle\n");
+  const codeChanged = page.locator(".banner.host-code-changed");
+  const waits = page.locator(".banner.restart-waits");
+  const hostStarts = () => host.log.match(/Mirador is running/g)?.length ?? 0;
+  const startsBefore = hostStarts();
+
+  await test.step("it can be called off", async () => {
+    await codeChanged.getByRole("button", { name: "Restart when idle" }).click();
+    await expect(waits).toContainText("The host restarts when idle. At work:");
+    await waits.getByRole("button", { name: "Cancel" }).click();
+    await expect(waits).toHaveCount(0);
+    await expect(codeChanged).toBeVisible();
+  });
+
+  await test.step("the banner names only the conversation at work, also after a reload, and the host keeps running", async () => {
+    await codeChanged.getByRole("button", { name: "Restart when idle" }).click();
+    await expect(waits).toContainText(`At work: RUN sh ${WAIT_FOR_FILE}`);
+    await expect(waits).not.toContainText(" and ");
+    await page.reload();
+    await expect(waits).toContainText(`At work: RUN sh ${WAIT_FOR_FILE}`);
+    await page.waitForTimeout(5_000);
+    expect(hostStarts()).toBe(startsBefore);
+  });
+
+  await test.step("once the agent is done the host restarts, with the turn's end as the agent gave it", async () => {
+    const reloaded = page.waitForEvent("load", { timeout: 60_000 });
+    writeFileSync(join(host.projectDir, "agent-may-finish"), "");
+    await expect.poll(hostStarts, { timeout: 60_000 }).toBe(startsBefore + 1);
+    await reloaded;
+    await expect(waits).toHaveCount(0);
+    await expect(codeChanged).toHaveCount(0);
+    const timeline = page.locator(".timeline:visible");
+    await expect(timeline.locator(".message.agent").last()).toBeVisible({ timeout: 60_000 });
+    await expect(timeline).not.toContainText("Turn ended: cancelled");
+    await expect(timeline).not.toContainText("Continue where you left off.");
+  });
+
+  await test.step("the question the other agent waits on is still open, and the answer takes its turn on", async () => {
+    await page.locator(".sidebar .conversation-title", { hasText: "CALL mcp__canvas__ask" }).first().click();
+    await expect(page.locator(".canvas-outcome:visible")).toHaveText("needs your answer", { timeout: 60_000 });
+    const timeline = page.locator(".timeline:visible");
+    await expect(timeline).not.toContainText("Continue where you left off.");
+    const repliesBefore = await timeline.locator(".message.agent").count();
+    await answerCanvasQuestion(page, "That");
+    await expect(timeline.locator(".message.user").last()).toContainText("That", { timeout: 60_000 });
+    await expect.poll(() => timeline.locator(".message.agent").count(), { timeout: 60_000 }).toBeGreaterThan(repliesBefore);
+    await waitForTurnToEnd(page);
+  });
+});
+
+test("a restart when idle waits for a background task that outlives its turn", async ({ page }) => {
+  await signIn(page, host);
+  await startConversation(page);
+  await turnOnYolo(page);
+  await sendMessage(page, `BACKGROUND sh ${WAIT_FOR_FILE} background-may-finish`);
+  await waitForTurnToEnd(page);
+  const startsBefore = host.log.match(/Mirador is running/g)?.length;
+
+  try {
+    await page.keyboard.press(`${await primaryModifier(page)}+KeyK`);
+    const palette = page.getByLabel("Search conversations and actions");
+    await palette.fill("Restart the host when idle");
+    await palette.press("Enter");
+    const waits = page.locator(".banner.restart-waits");
+    await expect(waits).toContainText(`At work: BACKGROUND sh ${WAIT_FOR_FILE}`);
+    await page.waitForTimeout(5_000);
+    expect(host.log.match(/Mirador is running/g)?.length).toBe(startsBefore);
+    await waits.getByRole("button", { name: "Cancel" }).click();
+    await expect(waits).toHaveCount(0);
+  } finally {
+    writeFileSync(join(host.projectDir, "background-may-finish"), "");
+  }
 });

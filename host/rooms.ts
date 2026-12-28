@@ -1140,6 +1140,10 @@ export class RoomService implements RoomRules, TurnListener {
     this.workspaceCalls.stopped(stopped);
   }
 
+  runningWorkspaceCalls(): string[] {
+    return this.workspaceCalls.running();
+  }
+
   /** What agents people brought did in the room's workspace, and have under way there. */
   workspaceCallsIn(roomId: string): RoomWorkspaceCall[] {
     return this.store.listWorkspaceCalls(roomId);

@@ -69,6 +69,8 @@ export const hints: Messages["hints"] = {
   pullToUpdate: "Trae los nuevos commits a este checkout, solo fast-forward, para que tus propios commits y tu trabajo sin commit queden como están. Después el host se reinicia para ejecutarlos; los turnos en curso continúan después.",
   restartHost:
     "Reinicia el host ahí mismo, para que ejecute su código tal como está ahora. Los agentes que trabajan se detienen y luego continúan donde se quedaron; los mensajes en cola se conservan. Las terminales vuelven como shells nuevos bajo la salida que tenían. Las páginas abiertas se recargan solas.",
+  restartWhenIdle:
+    "Reinicia el host por sí solo en el primer momento en que no trabaje ningún agente, así que no interrumpe a ninguno. Hasta entonces todo sigue como siempre, y puedes cancelarlo o reiniciar ya. Un turno de Claude Code que solo espera tu respuesta no lo retrasa. Las terminales vuelven como shells nuevos bajo la salida que tenían.",
   stop:
     "Pide al agente que detenga su turno. Si no se ha detenido pasados unos segundos, este botón pasa a ser Forzar detención, que termina el proceso del agente; las demás conversaciones del mismo perfil continúan donde se quedaron.",
   stopEndsCommands: (commands: string[]) =>

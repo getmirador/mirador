@@ -379,6 +379,7 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
   "ping": () => {},
   "page.error": OWNER_ONLY,
   "host.restart": OWNER_ONLY,
+  "host.restart-when-idle": OWNER_ONLY,
   "devices.list": OWNER_ONLY,
   "plugins.list": OWNER_ONLY,
   "plugins.choose-setting": OWNER_ONLY,

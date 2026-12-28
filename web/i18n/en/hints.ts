@@ -65,6 +65,8 @@ export const hints = {
   pullToUpdate: "Pulls the new commits into this checkout, fast-forward only, so your own commits and uncommitted work are left as they are. Then the host restarts to run them; running turns continue after it.",
   restartHost:
     "Starts the host again in place, so it runs its code as it is now. Agents that are working stop, then continue where they left off; queued messages are kept. Terminals come back as new shells under the output they had. Open pages reload by themselves.",
+  restartWhenIdle:
+    "Restarts the host by itself at the first moment no agent works, so none is interrupted. Until then everything goes on as usual, and you can cancel it or restart now. A Claude Code turn that only waits for your answer doesn't hold it up. Terminals come back as new shells under the output they had.",
   stop: "Asks the agent to stop its turn. When it has not stopped within a few seconds, this becomes Force stop, which ends the agent process instead; other conversations on the same profile continue where they left off.",
   stopEndsCommands: (commands: string[]) =>
     `Asks the agent to stop its turn, which also ends ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nThis agent can't take your messages while it works. Stop asks again first.`,

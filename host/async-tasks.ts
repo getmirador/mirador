@@ -43,12 +43,15 @@ const MAX_TASKS_KEPT = 20;
 /** A conversation's Claude Code background tasks, as the agent's async task updates describe them. The agent ends them with its process, so they live in memory only. */
 export class AsyncTasks {
   private readonly byConversation = new Map<string, Map<string, AsyncTask>>();
+  /** Tasks the agent had no record of any more when asked to stop them. */
+  private readonly lost = new WeakSet<AsyncTask>();
 
   /** Applies one update; whether the conversation's shown tasks changed because of it. */
   apply(conversationId: string, update: AsyncTaskUpdate, now = Date.now()): boolean {
     if (update.sessionUpdate === "async_task_spawned") return this.spawn(conversationId, update, now);
     const task = this.byConversation.get(conversationId)?.get(update.asyncTaskId);
     if (!task) return false;
+    this.lost.delete(task);
     if (update.sessionUpdate === "async_task_progress") {
       if (update.description) task.description = update.description;
       if (update.summary) task.summary = update.summary;
@@ -67,6 +70,7 @@ export class AsyncTasks {
     const task = this.byConversation.get(conversationId)?.get(asyncTaskId);
     if (!task?.canStop || isTerminal(task.state)) return false;
     task.canStop = false;
+    this.lost.add(task);
     return true;
   }
 
@@ -102,7 +106,7 @@ export class AsyncTasks {
 
   /** Running or paused tasks in `conversationId`: the ones whose work may outlive an agent or host restart. */
   activeIn(conversationId: string): AsyncTask[] {
-    return this.in(conversationId).filter(({ state }) => state === "running" || state === "paused");
+    return this.in(conversationId).filter((task) => (task.state === "running" || task.state === "paused") && !this.lost.has(task));
   }
 
   /** Every conversation that currently holds running or paused background tasks. */
@@ -128,6 +132,7 @@ export class AsyncTasks {
     this.byConversation.set(conversationId, tasks);
     const existing = tasks.get(update.asyncTaskId);
     if (existing) {
+      this.lost.delete(existing);
       // A task re-spawned after a session rebind keeps the time Mirador first saw it.
       existing.taskType = update.taskType;
       existing.description = update.description;

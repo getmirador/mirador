@@ -552,6 +552,8 @@ export type ClientMessage =
   /** An error the page threw, so that one which blanks the page leaves its stack in the host log. */
   | { type: "page.error"; message: string; stack: string }
   | { type: "host.restart" }
+  /** Has the host restart by itself once no agent works, or calls that off. */
+  | { type: "host.restart-when-idle"; wanted: boolean }
   | { type: "devices.list" }
   | { type: "plugins.list" }
   /** The user's choice for one of a plugin's settings. */
@@ -869,6 +871,8 @@ export type ServerMessage =
       hostRunId: string;
       /** Mirador's own host source was edited since this host started. */
       hostCodeChanged: boolean;
+      /** The conversations, and other work by its own id, a restart asked for once idle waits for; absent when none was asked for. */
+      restartWaitsFor?: string[];
       /** A desktop app listening to this host was built from other code than the host's checkout has now. */
       desktopAppOutdated: boolean;
       /** The version of Mirador this host is. */
@@ -1202,6 +1206,8 @@ export type ServerMessage =
   | { type: "plugin-updates.found"; pluginUpdates: PluginUpdate[] }
   /** The host is stopping to start again in place; pages reload once they reconnect. */
   | { type: "host.restarting" }
+  /** The conversations a restart asked for once they are idle waits for now; null once it was called off. */
+  | { type: "host.restart-waits"; waitsFor: string[] | null }
   | { type: "error"; message: string; problem?: HostProblem; requestId?: string }
   | { type: "pong" }
   /** A file link leads to a file outside the workspace that the agent did not change: the page asks before it opens `file`, the real file. */

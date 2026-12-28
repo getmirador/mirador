@@ -1107,6 +1107,11 @@ export class AppDocuments {
     return this.documentsOfApp(app).some(({ running }) => running !== null);
   }
 
+  /** The conversations with a document open whose app runs a task on it. */
+  conversationsWithRunningTasks(): string[] {
+    return [...this.openedIn.values()].filter(({ documentId }) => this.documents.get(documentId)?.running).map(({ conversationId }) => conversationId);
+  }
+
   /**
    * Closes the app's documents, once what is under way on them has ended, for its plugin to be replaced or removed; null,
    * with everything left open, while one of them has a task running. The caller reopens or forgets them.

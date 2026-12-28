@@ -245,6 +245,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "ping": true,
   "page.error": true,
   "host.restart": true,
+  "host.restart-when-idle": true,
   "devices.list": true,
   "plugins.list": true,
   "plugins.choose-setting": true,

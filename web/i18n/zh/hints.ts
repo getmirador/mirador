@@ -63,6 +63,8 @@ export const hints: Messages["hints"] = {
   pullToUpdate: "将新提交拉取到此 checkout，仅快进（fast-forward）方式，因此你自己的提交和未提交的工作保持原样。之后 host 会重启以运行它们；正在进行的轮次会在重启后继续。",
   restartHost:
     "原地重新启动 host，让它按现在的代码运行。正在工作的 Agent 会停止，然后从中断处继续；排队的消息会保留。终端会作为新的 shell 回来，并保留它们原有的输出。已打开的页面会自动重新加载。",
+  restartWhenIdle:
+    "等到没有 Agent 在工作时，host 会自动重启，因此不会打断任何 Agent。在此之前一切照常，你可以随时取消，或立即重启。Claude Code 只在等待你回答的轮次不会拖住重启。终端会作为新的 shell 回来，并保留它们原有的输出。",
   stop: "请求 Agent 停止它的轮次。如果几秒内仍未停止，这个按钮会变成“强制停止”，改为结束 Agent 进程；同一配置上的其他对话会从中断处继续。",
   stopEndsCommands: (commands: string[]) =>
     `请求 Agent 停止它的轮次，这也会结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n这个 Agent 工作时不接收你的消息。“停止”会先再问一次。`,

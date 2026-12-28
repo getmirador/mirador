@@ -67,6 +67,8 @@ export const hints: Messages["hints"] = {
   pullToUpdate: "Lehúzza az új commitokat ebbe a checkoutba, csak fast-forward módon, így a saját commitjaid és a nem commitolt munkád változatlan marad. Utána a host újraindul, hogy futtassa őket; a futó körök utána folytatódnak.",
   restartHost:
     "Helyben újraindítja a hostot, így a kódját a mostani állapotában futtatja. A dolgozó ágensek leállnak, majd ott folytatják, ahol abbahagyták; a sorba állított üzenetek megmaradnak. A terminálok új shellként térnek vissza a korábbi kimenetük alatt. A megnyitott oldalak maguktól újratöltődnek.",
+  restartWhenIdle:
+    "Magától újraindítja a hostot, amint egy ágens sem dolgozik, így egyiket sem szakítja félbe. Addig minden megy tovább a szokásos módon, és bármikor visszavonhatod, vagy azonnal újraindíthatod a hostot. A Claude Code olyan köre, amely csak a válaszodra vár, nem tartja fel. A terminálok új shellként térnek vissza a korábbi kimenetük alatt.",
   stop: "Megkéri az ágenst, hogy állítsa le a körét. Ha néhány másodpercen belül nem áll le, ebből Kényszerített leállítás lesz, amely inkább az ágensfolyamatot állítja le; az ugyanazon a profilon futó többi beszélgetés ott folytatja, ahol abbahagyta.",
   stopEndsCommands: (commands: string[]) =>
     `Megkéri az ágenst, hogy állítsa le a körét, és ezzel ${commands.length === 1 ? "a futó parancsa is leáll" : "a futó parancsai is leállnak"}:\n${commands.join("\n")}\n\nEz az ágens munka közben nem fogadja az üzeneteidet. A Leállítás előbb még egyszer rákérdez.`,

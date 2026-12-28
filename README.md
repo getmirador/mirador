@@ -508,7 +508,7 @@ Hovering almost any control explains what it does behind the scenes, together wi
 
 | Keys | What they do |
 | --- | --- |
-| `⌘K` | The palette: what waits for you, your recent conversations and the actions; typing finds any conversation, also one an agent started, and forgives left-out letters (`lgn` finds *login*). Its actions: new conversation, continue a session, rewind or undo a turn's files, workspace colour and group, rename, canvas and terminal, layout reset, machines, search, settings, restart the host |
+| `⌘K` | The palette: what waits for you, your recent conversations and the actions; typing finds any conversation, also one an agent started, and forgives left-out letters (`lgn` finds *login*). Its actions: new conversation, continue a session, rewind or undo a turn's files, workspace colour and group, rename, canvas and terminal, layout reset, machines, search, settings, restart the host now or when idle |
 | `⌥↑` `⌥↓` / `⌥⇧↑` `⌥⇧↓` | Previous or next conversation / workspace |
 | `⌥1`…`⌥9` | The n-th conversation of the current workspace |
 | `⌥T` / `⌥⇧T` | New conversation / add a workspace |
@@ -543,6 +543,7 @@ A native window around Mirador, for macOS, Linux and Windows ([full details](des
 
 - **The host watches its own source.** `⌘R` reloads the page with the UI code as it is now (the bundle rebuilds a moment after `web/` or `shared/` stops changing), also in the desktop window. Once the host's own code changed too, as after a `git pull`, the page stays the one the running host goes with until it restarts.
 - **Restart in place**: when `host/`, `shared/` or `plugins/` changed, a banner offers a restart (also `⌘⇧R`, or *Restart the host* in the palette). The host stops working agents' turns the way Stop does, re-executes itself in the same process (so the desktop app, launchd or your terminal keeps seeing the same host), and then asks those agents to continue. Terminal shells start again, under the output they had. Queued messages and waiting marks survive any restart, and open pages reload by themselves.
+- **Restart when idle**: beside it in the banner, and in the palette. The host waits for the first moment no agent works, then restarts, so no turn is interrupted. Until then a banner names the conversations still at work, with *Restart now* and *Cancel*. It waits for running turns, subagents, background tasks, `!` commands, app tasks, images and sounds in the making, agent updates and Claude Code at work in a terminal, but not for a Claude Code turn that only waits for your answer: its question outlasts the restart, and your answer takes the turn on. A background task that never ends, such as a dev server an agent started, holds it up until you stop it or restart now.
 - **A desktop app older than its checkout** shows a banner until it quits, so you know to rebuild it: `bun run app` in the checkout, then quit the app, and it opens again with the new build.
 - **`bun run dev`** hot-reloads the UI, for working on `web/`. It rebuilds the page from every edit, a pull's half-written files and code newer than the host among them, so leave `MIRADOR_DEV` off for a host that runs a checkout you pull.
 

@@ -69,6 +69,8 @@ export const hints: Messages["hints"] = {
   pullToUpdate: "Holt die neuen Commits in diesen Checkout, nur per Fast-Forward, sodass deine eigenen Commits und uncommittete Arbeit unverändert bleiben. Danach startet der Host neu, um sie auszuführen; laufende Runden gehen danach weiter.",
   restartHost:
     "Startet den Host an Ort und Stelle neu, damit er seinen Code so ausführt, wie er jetzt ist. Agenten, die arbeiten, stoppen und machen dann dort weiter, wo sie aufgehört haben; Nachrichten in der Warteschlange bleiben erhalten. Terminals kommen als neue Shells unter ihrer bisherigen Ausgabe zurück. Offene Seiten laden sich von selbst neu.",
+  restartWhenIdle:
+    "Startet den Host von selbst neu, sobald kein Agent arbeitet, und unterbricht so keinen. Bis dahin läuft alles wie gewohnt weiter, und du kannst es abbrechen oder sofort neu starten. Eine Runde von Claude Code, die nur auf deine Antwort wartet, hält ihn nicht auf. Terminals kommen als neue Shells unter ihrer bisherigen Ausgabe zurück.",
   stop:
     "Bittet den Agenten, seine Runde zu stoppen. Hat er nach ein paar Sekunden nicht gestoppt, wird daraus Stoppen erzwingen, das stattdessen den Agent-Prozess beendet; andere Unterhaltungen mit demselben Profil machen dort weiter, wo sie aufgehört haben.",
   stopEndsCommands: (commands: string[]) =>

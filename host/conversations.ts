@@ -777,6 +777,8 @@ export class ConversationService {
   /** Each conversation's newest open question while it holds the agent up, as `syncAskWaitedOn` keeps it. */
   private readonly asksWaitedOn = new Map<string, PendingAsk>();
   private readonly commands = new UserCommandRunner();
+  /** The conversations of the `!` commands running now, one entry for each command. */
+  private readonly commandsRunningIn = new Set<{ conversationId: string }>();
   private readonly agentsBeingUpdated = new Set<UpdatableHarness>();
   /** Standalone agent updaters running from Settings › Host, by harness, so a reopened panel can follow them. */
   private readonly runningStandaloneUpdates = new Map<UpdatableHarness, RunningAgentUpdate>();
@@ -809,6 +811,7 @@ export class ConversationService {
   private askForm: AskForm = async () => ({ action: "decline" });
   private withdrawQuestions: (conversationId: string) => void = () => {};
   private answerAwaited: (itemId: string) => boolean = () => false;
+  private asksInToolCall: (conversationId: string, toolCallId: string) => boolean = () => false;
   private closeQuestionsWrittenPast: (conversationId: string) => void = () => {};
   private toolCallFinished: (conversationId: string, toolCallId: string, ending: { cutShortByStop: boolean }) => void = () => {};
   private hearReply: HearReply = () => {};
@@ -908,6 +911,48 @@ export class ConversationService {
   /** The turn the conversation's agent is in, or last was in: the seq of the message that started it. */
   latestTurnSeq(conversationId: string): number | null {
     return this.store.latestTurnStart(conversationId)?.seq ?? null;
+  }
+
+  /** The conversations with work under way that a restart of the host would cut off, those at work in a terminal among them, and the agents being updated. */
+  atWorkForARestart(): string[] {
+    const working = [...this.runtimes].filter(([conversationId, runtime]) => restartCutsOff(this.workUnderWay(conversationId, runtime)));
+    const busy = [...this.statusOverrides].filter(([, { busyWith }]) => busyWith !== undefined);
+    const inTerminals = [...this.terminalActivity].filter(([, activity]) => activity === "working");
+    const ids = [...working, ...busy, ...inTerminals, ...this.asyncTasks.activeByConversation(), ...this.repliesBeingDelivered].map(([conversationId]) => conversationId);
+    return [...new Set([...ids, ...[...this.commandsRunningIn].map(({ conversationId }) => conversationId), ...this.agentsBeingUpdated])];
+  }
+
+  private workUnderWay(conversationId: string, runtime: Runtime): WorkUnderWay {
+    return {
+      running: runtime.running,
+      restsOnAnswer: this.restsOnAnswer(conversationId, runtime),
+      subagentTasks: runtime.subagentTasksAtWork.size,
+      betweenTurns:
+        runtime.holdingQueue ||
+        runtime.waitsForItsWorktree === true ||
+        runtime.steerInFlight === true ||
+        runtime.outsideTurn !== undefined ||
+        runtime.forkSummary !== undefined,
+    };
+  }
+
+  /**
+   * Whether the turn does nothing but wait on a question that outlasts a restart, whose answer then takes the turn on.
+   * One that messages are queued behind, or whose end someone else hears of, would be over with the restart instead.
+   */
+  private restsOnAnswer(conversationId: string, runtime: Runtime) {
+    const conversation = this.store.findConversation(conversationId);
+    const [toolCallId, ...others] = runtime.openToolCalls.ids();
+    return (
+      conversation?.askMode === "wait" &&
+      !worksForARoom(conversation) &&
+      !(conversation.startedBy && !conversation.startedBy.reply) &&
+      this.broughtTasksInHand(conversationId).length === 0 &&
+      runtime.queuedMessages.length === 0 &&
+      others.length === 0 &&
+      toolCallId !== undefined &&
+      this.asksInToolCall(conversationId, toolCallId)
+    );
   }
 
   /** Whether the conversation's agent is in a turn now. */
@@ -4373,7 +4418,9 @@ export class ConversationService {
         if (event.type === "user-command-ended") ended(event.exitCode);
       }
     };
-    void this.commands.run(command, workingCopyOf(workspace, conversation).path, environment, record, authorId);
+    const running = { conversationId };
+    this.commandsRunningIn.add(running);
+    void this.commands.run(command, workingCopyOf(workspace, conversation).path, environment, record, authorId).finally(() => this.commandsRunningIn.delete(running));
   }
 
   private refuseCommandsInSandbox(conversation: Conversation) {
@@ -6914,6 +6961,11 @@ export class ConversationService {
     this.answerAwaited = answerAwaited;
   }
 
+  /** The canvas tells whether a tool call is a question of its `ask` that waits for the answer, which only Claude Code's calls let it know. */
+  seesAsksInToolCallsWith(asksInToolCall: (conversationId: string, toolCallId: string) => boolean) {
+    this.asksInToolCall = asksInToolCall;
+  }
+
   /** The canvas takes back the questions a message the user wrote passed. */
   closesQuestionsWrittenPastWith(closeQuestionsWrittenPast: (conversationId: string) => void) {
     this.closeQuestionsWrittenPast = closeQuestionsWrittenPast;
@@ -7995,6 +8047,16 @@ export const sessionIsSettled = (use: SessionUse) =>
   use.asyncTasks === 0 &&
   use.subagentTasks === 0 &&
   !use.watched;
+
+interface WorkUnderWay {
+  running: boolean;
+  restsOnAnswer: boolean;
+  subagentTasks: number;
+  /** What Mirador does for the conversation while its agent is in no turn, such as taking up a stopped turn or keeping its cache warm. */
+  betweenTurns: boolean;
+}
+
+const restartCutsOff = ({ running, restsOnAnswer, subagentTasks, betweenTurns }: WorkUnderWay) => subagentTasks > 0 || betweenTurns || (running && !restsOnAnswer);
 
 const isFromUser = ({ fromScript, fromMirador, fromPlugin }: QueuedMessage) => !fromScript && !fromMirador && !fromPlugin;
 

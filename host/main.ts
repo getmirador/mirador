@@ -213,6 +213,7 @@ const canvas = new CanvasService(store, hub, conversations, notifications, canva
 conversations.askFormsWith((conversationId, request, signal) => askFormOnCanvas(canvas, conversationId, request, signal, { asksSecrets: !store.findConversation(conversationId)?.roomId }));
 conversations.withdrawsQuestionsWith((conversationId) => canvas.withdrawWaitingAsks(conversationId));
 conversations.seesAnswersAwaitedWith((itemId) => canvas.hasWaiter(itemId));
+conversations.seesAsksInToolCallsWith((conversationId, toolCallId) => canvas.asksInToolCall(conversationId, toolCallId));
 conversations.closesQuestionsWrittenPastWith((conversationId) => canvas.closeAsksWrittenPast(conversationId));
 conversations.hearFinishedToolCallsWith((conversationId, toolCallId, ending) => canvas.toolCallFinished(conversationId, toolCallId, ending));
 conversations.restoresCanvasWith((conversationId, source, readHistory) => restoreCanvas(conversationId, source, readHistory, store, canvas, canvasPlugins));
@@ -561,7 +562,8 @@ const guidedStart = new GuidedStartService({
   accountsChanged: (accounts) => hub.publishWhere(({ data }) => data.followsGuidedStart, { type: "guided-start.accounts", accounts }),
 });
 const statusline = new StatuslineService(store, conversations, canvasPlugins, config.runsUserStatusLine);
-const restart = new HostRestart(hub, conversations, config.dataDir, stopServices, relaunchHow && (() => relaunch(relaunchHow)));
+const atWorkForARestart = () => [...new Set([...conversations.atWorkForARestart(), ...apps.conversationsWithRunningTasks(), ...mediaGen.atWorkForARestart(), ...rooms.runningWorkspaceCalls()])];
+const restart = new HostRestart(hub, conversations, config.dataDir, stopServices, relaunchHow && (() => relaunch(relaunchHow)), atWorkForARestart);
 const desktopApp = new DesktopAppCheck(
   () => desktopAppCode(join(sourceDir, "desktop")),
   (outdated) => hub.broadcast({ type: "desktop-app.outdated", outdated }),
@@ -792,6 +794,7 @@ function machineSignedOut(machineId: string) {
 }
 
 async function stopServices() {
+  restart.callOffRestartOnceIdle();
   viewWatching.stop();
   rooms.shutdown();
   mediaGen.stop();

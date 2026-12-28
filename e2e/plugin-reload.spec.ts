@@ -185,7 +185,8 @@ test("a linked plugin's new code is in use once reloaded, on every page, and it 
     await untilMoreBeats("ripple", "hello");
     expect(beatsSaying("ripple", "ahoy")).toBe(0);
 
-    await plugins.getByRole("button", { name: "Restart host" }).click();
+    await expect(plugins.getByRole("button", { name: "Restart host" })).toBeVisible();
+    await plugins.getByRole("button", { name: "Restart when idle" }).click();
     await expect(plugins, "the page reloads once the restarted host answers").toBeHidden({ timeout: 60_000 });
     await expect.poll(() => beatsSaying("ripple", "ahoy")).toBeGreaterThan(0);
     await tabToggle(page, "Ripple").click();

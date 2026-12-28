@@ -320,6 +320,8 @@ export interface AppState {
   /** The running plugins at a release the catalog revoked since they loaded. */
   revokedPlugins: RevokedPlugin[];
   hostRestarting: boolean;
+  /** The conversations a restart asked for once they are idle waits for; null when none was asked for. */
+  restartWaitsFor: string[] | null;
   desktopAppOutdated: boolean;
   newerVersion: NewerVersion | null;
   pluginUpdates: PluginUpdate[];
@@ -471,6 +473,7 @@ export const initialState: AppState = {
   overlay: null,
   hostRunId: null,
   hostCodeChanged: false,
+  restartWaitsFor: null,
   revokedPlugins: [],
   hostRestarting: false,
   desktopAppOutdated: false,
@@ -804,6 +807,7 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         homeDir: message.homeDir,
         hostRunId: message.hostRunId,
         hostCodeChanged: message.hostCodeChanged,
+        restartWaitsFor: message.restartWaitsFor ?? null,
         revokedPlugins: message.revokedPlugins ?? [],
         desktopAppOutdated: message.desktopAppOutdated,
         newerVersion: message.newerVersion,
@@ -1129,6 +1133,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
       return { ...state, hostCodeChanged: true };
     case "host.restarting":
       return { ...state, hostRestarting: true };
+    case "host.restart-waits":
+      return { ...state, restartWaitsFor: message.waitsFor };
     case "desktop-app.outdated":
       return { ...state, desktopAppOutdated: message.outdated };
     case "newer-version.found":

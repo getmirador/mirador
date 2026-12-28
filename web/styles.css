@@ -1216,6 +1216,7 @@ button.home-row-title,
 }
 
 .banner.host-code-changed,
+.banner.restart-waits,
 .banner.newer-version {
   display: flex;
   align-items: center;
@@ -1223,11 +1224,13 @@ button.home-row-title,
 }
 
 .banner.host-code-changed > *,
+.banner.restart-waits > *,
 .banner.newer-version > * {
   flex: none;
 }
 
 .banner.host-code-changed > span:first-child,
+.banner.restart-waits > span:first-child,
 .banner.newer-version > span:first-child {
   flex: 0 1 auto;
   min-width: 0;
@@ -1267,6 +1270,7 @@ button.home-row-title,
 .banner.plugins-updated button,
 .banner.plugins-revoked button,
 .banner.host-code-changed button,
+.banner.restart-waits button,
 .banner.newer-version button {
   font-size: calc(12px * var(--font-scale));
   padding: 1px 8px;
@@ -1278,6 +1282,7 @@ button.home-row-title,
 .banner.plugins-updated button:hover,
 .banner.plugins-revoked button:hover,
 .banner.host-code-changed button:hover,
+.banner.restart-waits button:hover,
 .banner.newer-version button:hover {
   background: #fff;
 }

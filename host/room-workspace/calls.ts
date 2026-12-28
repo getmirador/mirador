@@ -110,6 +110,11 @@ export class RoomWorkspaceCalls {
     return [...this.underWay.values()].filter(({ shown }) => shown.roomId === roomId && shown.state === "waiting");
   }
 
+  /** The calls done now, by their ids; one that waits for an approver does nothing yet. */
+  running(): string[] {
+    return [...this.underWay.values()].filter(({ shown }) => shown.state === "running").map(({ shown }) => shown.id);
+  }
+
   /** Does the call, once it is allowed where it asks; its result goes to the person's Mirador, why it was refused too. */
   async called(sent: WorkspaceCallSent) {
     try {

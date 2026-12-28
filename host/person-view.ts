@@ -967,6 +967,7 @@ export function personView(
     "newer-version.pulled": HIDDEN,
     "plugin-updates.found": HIDDEN,
     "host.restarting": HIDDEN,
+    "host.restart-waits": HIDDEN,
     "error": (message) => [message],
     "pong": (message) => [message],
     "files.ask-to-open": HIDDEN,

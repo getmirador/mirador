@@ -322,6 +322,11 @@ export class CanvasService {
     return outcome;
   }
 
+  /** Whether the tool call is a question still waiting for its answer. */
+  asksInToolCall(conversationId: string, toolCallId: string) {
+    return this.unansweredToolCalls.get(toolCallId)?.conversationId === conversationId;
+  }
+
   private answerWillComeAsNextMessage(itemId: string) {
     const latest = this.store.findCanvasItem(itemId);
     if (latest?.kind === "ask" && latest.status === "waiting" && latest.awaitsToolResult) this.save({ ...latest, awaitsToolResult: false });

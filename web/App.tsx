@@ -68,6 +68,7 @@ import { MediaStudioIcon } from "./MediaStudioIcon.tsx";
 import type { MediaGenerationMode } from "../shared/media-gen.ts";
 import { launchLabel } from "./launch-label.ts";
 import { useProgramRequest } from "./program-request.ts";
+import { restartWaitLine } from "./restart-wait-line.ts";
 import { shownTitle } from "./shown-title.ts";
 import { forkOriginOf } from "./fork-origin.ts";
 import { requestOfTerminalPane, type TerminalPaneRequest } from "./terminal-pane-request.ts";
@@ -142,16 +143,36 @@ export function useConnectionStatus() {
 }
 
 const restartHost = () => connection.send({ type: "host.restart" });
+const restartHostWhenIdle = (wanted: boolean) => connection.send({ type: "host.restart-when-idle", wanted });
+
+function RestartWaitsBanner({ waitsFor, conversations }: { waitsFor: string[]; conversations: Conversation[] }) {
+  const line = restartWaitLine(waitsFor, conversations);
+  return (
+    <div className="banner restart-waits" role="status">
+      <span title={line}>{line}</span>
+      <button type="button" data-hint={hints.restartHost} onClick={restartHost}>
+        {t.shell.app.restartNow}
+      </button>
+      <button type="button" onClick={() => restartHostWhenIdle(false)}>
+        {t.shell.app.callOffRestart}
+      </button>
+    </div>
+  );
+}
 
 export function HostBanner({ status, state }: { status: ConnectionStatus; state: AppState }) {
   const shortcuts = useShortcutKeys();
   if (state.hostRestarting) return <div className="banner connection">{t.shell.app.restartingHost}</div>;
   if (status === "out-of-rooms") return null;
   if (status !== "open") return <div className="banner connection">{status === "connecting" ? t.shell.app.connecting : t.shell.app.reconnecting}</div>;
+  if (state.restartWaitsFor) return <RestartWaitsBanner waitsFor={state.restartWaitsFor} conversations={[...state.conversations, ...state.broughtConversations, ...state.roomConversations]} />;
   if (!state.hostCodeChanged) return null;
   return (
     <div className="banner host-code-changed">
       <span title={t.shell.app.hostCodeChanged}>{t.shell.app.hostCodeChanged}</span>
+      <button type="button" data-hint={hints.restartWhenIdle} onClick={() => restartHostWhenIdle(true)}>
+        {t.shell.app.restartWhenIdle}
+      </button>
       <button type="button" data-hint={hints.restartHost} onClick={restartHost}>
         {t.shell.app.restartHost}
         {shortcuts.restartHost && (
@@ -467,6 +488,7 @@ function paletteEntries(
     { id: "settings", label: words.settings, kind: "action", run: () => dispatch({ type: "open-overlay", overlay: { kind: "settings" } }) },
     { id: "help", label: words.keyboardShortcuts, kind: "action", run: () => dispatch({ type: "open-overlay", overlay: { kind: "help" } }) },
     { id: "restart-host", label: words.restartHost, detail: words.runsCodeAsItIsNow, kind: "action", run: restartHost },
+    { id: "restart-host-when-idle", label: words.restartHostWhenIdle, detail: words.interruptsNoAgent, kind: "action", run: () => restartHostWhenIdle(true) },
   ];
 }
 
@@ -1693,6 +1715,7 @@ export function App() {
           installedApps={state.installedApps}
           workspaceTabs={state.workspaceTabs}
           pluginWindows={state.pluginWindows}
+          restartWaits={state.restartWaitsFor !== null}
           onHideTool={(plugin) => {
             if (state.selectedToolPlugin === plugin) dispatch({ type: "clear-selection" });
           }}

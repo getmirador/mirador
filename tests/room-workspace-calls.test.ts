@@ -496,11 +496,15 @@ describe("the task a call is made for", () => {
     const expiresAt = Date.now() + 3_000;
     store.insertRoomBroughtTask({ id: "ending", roomId: room.id, agentId, messageId: message.id, prompt: "x", byName: "Ann", byRole: "owner", fromBringer: false, letThrough: true, sentAt: expiresAt - WORKSPACE_TASK_MS });
     const running = call("ending", run("sleep 20; touch survived"));
-    rooms.answerWorkspaceCall(room.id, (await waits()).callId, "allow", ownerId);
+    const { callId } = await waits();
+    expect(rooms.runningWorkspaceCalls(), "one that waits does nothing yet").toEqual([]);
+    rooms.answerWorkspaceCall(room.id, callId, "allow", ownerId);
+    expect(rooms.runningWorkspaceCalls()).toEqual([callId]);
     const left = call("ending", run("touch late"));
     await waits();
     expect((await answerTo(left)).text).toBe("The time for this task in the room's workspace is over.");
     expect(await answerTo(running)).toEqual({ done: false, text: "It was stopped." });
+    expect(rooms.runningWorkspaceCalls()).toEqual([]);
     expect(waiting()).toEqual([]);
     expect([existsSync(inWorkspace("late")), existsSync(inWorkspace("survived"))]).toEqual([false, false]);
   });

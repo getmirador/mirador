@@ -1010,6 +1010,7 @@ export function PluginsDialog({
   installedApps = [],
   workspaceTabs = {},
   pluginWindows = {},
+  restartWaits = false,
   onHideTool,
   onOpenProfile,
   onClose,
@@ -1021,6 +1022,8 @@ export function PluginsDialog({
   installedApps?: InstalledApp[];
   workspaceTabs?: Record<string, string>;
   pluginWindows?: Record<string, string>;
+  /** A restart was asked for already, once no agent works. */
+  restartWaits?: boolean;
   onHideTool?: (plugin: string) => void;
   onOpenProfile: OpenProfile;
   onClose: () => void;
@@ -1066,6 +1069,11 @@ export function PluginsDialog({
           {listed?.restartNeeded && (
             <p className="restart-needed">
               {words.restartNeeded}
+              {!restartWaits && (
+                <button type="button" data-hint={hints.restartWhenIdle} onClick={() => connection.send({ type: "host.restart-when-idle", wanted: true })}>
+                  {t.shell.app.restartWhenIdle}
+                </button>
+              )}
               <button type="button" data-hint={hints.restartHost} onClick={() => connection.send({ type: "host.restart" })}>
                 {t.shell.app.restartHost}
               </button>

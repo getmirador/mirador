@@ -94,6 +94,16 @@ describe("AsyncTasks", () => {
     expect(tasks.markUnstoppable("c1", "unknown")).toBe(false);
   });
 
+  test("a task the agent has lost is no longer active, unless it is heard of again", () => {
+    const tasks = new AsyncTasks();
+    tasks.apply("c1", spawned("t1"));
+    tasks.apply("c1", spawned("t2", { canStop: false }));
+    tasks.markUnstoppable("c1", "t1");
+    expect(tasks.activeIn("c1").map(({ id }) => id), "one that never could be stopped still runs").toEqual(["t2"]);
+    tasks.apply("c1", { sessionUpdate: "async_task_progress", asyncTaskId: "t1", summary: "still going" });
+    expect(tasks.activeIn("c1").map(({ id }) => id)).toEqual(["t1", "t2"]);
+  });
+
   test("the output file follows the latest update naming one", () => {
     const tasks = new AsyncTasks();
     expect(tasks.outputFileOf("c1", "t1")).toBeNull();

@@ -3381,6 +3381,8 @@ export function startServer(services: HostServices) {
         return terminals.clear(message.terminalId);
       case "host.restart":
         return restart.restart();
+      case "host.restart-when-idle":
+        return message.wanted ? restart.restartOnceIdle() : restart.callOffRestartOnceIdle();
       case "devices.list":
         return hub.send(socket, devicesListed(socket));
       case "plugins.choose-setting":
@@ -4233,6 +4235,7 @@ export function startServer(services: HostServices) {
       homeDir: homedir(),
       hostRunId,
       hostCodeChanged: restart.codeChanged,
+      ...(restart.waitsFor && { restartWaitsFor: restart.waitsFor }),
       desktopAppOutdated: desktopApp.outdated,
       version: MIRADOR_VERSION,
       answersPings: true,

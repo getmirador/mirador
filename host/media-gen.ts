@@ -290,6 +290,8 @@ export interface MediaGenServiceOptions {
 }
 
 const isTerminalState = (state: MediaGeneration["state"]) => state === "ready" || state === "failed" || state === "cancelled";
+/** The server makes it on its own, so a restarted host only asks for it again; any other is lost with the request that makes it. */
+const outlastsARestart = ({ kind, remoteJobId }: MediaGeneration) => (kind === "video" || kind === "shape") && Boolean(remoteJobId);
 
 /** Counts polls, not hours, so a computer that slept overnight doesn't give up on a job that slept with it. */
 const stalledAfter = (unchangedPolls: number) => {
@@ -1377,6 +1379,14 @@ export class MediaGenService {
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  /** The conversations with media in the making that a restart would lose; media no conversation asked for stands for itself. */
+  atWorkForARestart(): string[] {
+    return this.store
+      .pendingMediaGenerations()
+      .filter((generation) => !outlastsARestart(generation))
+      .map(({ id, conversationId }) => conversationId ?? id);
   }
 
   resumePendingJobs(): void {
