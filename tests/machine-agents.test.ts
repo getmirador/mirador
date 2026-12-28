@@ -164,7 +164,7 @@ describe("asking another computer", () => {
     );
 
     expect(problems["Not let in"]).toBe(
-      `Not let in doesn't let agents of this computer in. Tell the user so and leave it at that: they let them in there, in Settings → Devices, at “${thisHostAsDevice(store)}”. Don't look for another way in.`,
+      `Not let in doesn't let agents of this computer in. Only Mirador's commands are refused: where this computer can already sign in there over ssh, do the work that way. Where it can't, tell the user that they can let them in there, in Settings → Devices, at “${thisHostAsDevice(store)}”; never turn that on yourself.`,
     );
     expect(problems["Behind a proxy"]).toBe("Behind a proxy answered unexpectedly, with status 403.");
     expect(problems.Revoked).toContain("Revoked has signed this computer out.");

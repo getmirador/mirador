@@ -554,7 +554,7 @@ A native window around Mirador, for macOS, Linux and Windows ([full details](des
 - **Canvas pages are sandboxed** on a separate origin: they can't reach the host, the page around them or the network.
 - **Agents can run in a sandbox**, apart from the rest of your computer: see [Sandboxes](#sandboxes-experimental).
 - **Per-device tokens**, revocable at once. Other sites can't make your machine join them.
-- **Other computers' agents are let in one by one**, none until you say so, and never by their own computer. The switch decides whether Mirador's commands there (`mirador machines`, `--machine`) may read this Mirador's conversations, except rooms', and give its agents tasks, on any profile. It is no wall around that computer, as every computer you join has full control of this Mirador anyway.
+- **Other computers' agents are let in one by one**, none until you say so, and never by their own computer. The switch decides whether Mirador's commands there (`mirador machines`, `--machine`) may read this Mirador's conversations, except rooms', and give its agents tasks, on any profile. It is no wall around that computer, as every computer you join has full control of this Mirador anyway, and where you have set up ssh, its agents may work here that way when you ask them to.
 - **The network port** exposes no sign-in link, no MCP endpoint and no script-message route.
 - **Secrets stay local**: profile environments are stored owner-only and masked on screen.
 

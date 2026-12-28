@@ -85,7 +85,7 @@ test("another computer's agent is asked from this one only where that computer l
     const letIn = laptopDevice.getByRole("checkbox", { name: "Let its agents in" });
     const task = "Count the files\nof the project";
     const asked = askedFromCommandLine(task, laptopName);
-    const notLetIn = `GamerStation doesn't let agents of this computer in. Tell the user so and leave it at that: they let them in there, in Settings → Devices, at “${laptopName}”. Don't look for another way in.`;
+    const notLetIn = `GamerStation doesn't let agents of this computer in. Only Mirador's commands are refused: where this computer can already sign in there over ssh, do the work that way. Where it can't, tell the user that they can let them in there, in Settings → Devices, at “${laptopName}”; never turn that on yourself.`;
     const askOffice = (args: string[], input?: string) => run(["ask", "--machine", "GamerStation", ...args], input);
     let conversationId = "";
 

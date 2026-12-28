@@ -35,7 +35,8 @@ describe("what agents are told of the user's other computers", () => {
     expect(guidance.sections).toHaveLength(1);
     expect(guidance.sections![0]).toStartWith(`${HEADING}\nThey run Mirador too: “GamerStation”, “Home server”. When the user wants`);
     expect(guidance.sections![0]).toContain("run `mirador machines` first");
-    expect(guidance.sections![0]).toContain("don't look for another way in, such as ssh or its page");
+    expect(guidance.sections![0]).toContain("where this computer can already sign in over ssh, do the work that way");
+    expect(guidance.sections![0]).toContain("in Settings → Devices; never turn that on yourself");
   });
 
   test("reaches each agent by the way it hears the plugins, and Claude Code only once", () => {
