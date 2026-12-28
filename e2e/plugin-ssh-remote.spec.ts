@@ -14,8 +14,7 @@ const host: TestHost = new TestHost({
   environment: () => ({
     MIRADOR_PLUGIN_UPDATE_CHECK: "on",
     MIRADOR_PLUGIN_CATALOG: `file://${catalogFile()}`,
-    GIT_SSH_COMMAND: shellQuote(fakeSsh()),
-    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_GLOBAL: ownersGitConfig(),
     GIT_CONFIG_NOSYSTEM: "1",
   }),
 });
@@ -23,6 +22,7 @@ const catalogFile = () => join(host.root, "official-plugins.json");
 const servedRepos = () => join(host.root, "ssh-served");
 const counterRepo = () => join(servedRepos(), "getmirador", "mirador-counter.git");
 const fakeSsh = () => join(host.root, "fake-ssh", "ssh");
+const ownersGitConfig = () => join(host.root, "owners-gitconfig");
 
 const git = (folder: string, ...args: string[]) =>
   execFileSync(
@@ -36,6 +36,9 @@ function writeFakeSsh() {
   mkdirSync(dirname(fakeSsh()), { recursive: true });
   writeFileSync(fakeSsh(), `#!/bin/sh\nfor command; do :; done\ncd ${shellQuote(servedRepos())} && exec sh -c "git \${command#git-}"\n`, { mode: 0o755 });
 }
+
+/** Only the owner's git config names the stand-in, as on a Windows whose keys only the system's own ssh.exe reaches. */
+const nameFakeSshInOwnersGitConfig = () => writeFileSync(ownersGitConfig(), `[core]\n\tsshCommand = ${shellQuote(fakeSsh())}\n`);
 
 /** The counter app the unit tests use, released as 1.0.0 and then 1.0.1, where the SSH address reaches it. */
 function releasedCounter() {
@@ -61,6 +64,7 @@ test.skip(process.platform === "win32", "the stand-in for ssh is a shell script"
 
 test.beforeAll(async () => {
   writeFakeSsh();
+  nameFakeSshInOwnersGitConfig();
   releasedCounter();
   publishCatalog("1.0.0");
   await host.start();

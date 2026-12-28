@@ -69,11 +69,46 @@ export function gitIsInstalled({
 /** What git exits with outside a repository, and what stands in for its answer where it isn't installed. */
 export const WITHOUT_GIT = { stdout: "", said: "Git isn't installed on this computer.", exitCode: 128 };
 
+const PLINK = /(^|[\\/"'\s])(tortoise)?plink(\.exe)?(["'\s]|$)/i;
+
+/** The ssh command with the option that has it fail rather than ask; PuTTY's plink has one of its own. */
+const neverAsking = (sshCommand: string) => `${sshCommand} ${PLINK.test(sshCommand) ? "-batch" : "-o BatchMode=yes"}`;
+
+const shellQuoted = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
+
+/**
+ * The `core.sshCommand` of the owner's or the computer's git config. A repository's own is passed over, as it names a
+ * program and a sandboxed room's agent may have written it.
+ */
+export function configuredSshCommand(env: Record<string, string | undefined> = process.env, directory = process.cwd()): string | null {
+  const read = Bun.spawnSync([resolvedGit(env), ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "config", "--null", "--show-scope", "--get-all", "core.sshCommand"], { cwd: directory, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const fields = read.stdout.toString().split("\0");
+  let command: string | null = null;
+  for (let at = 0; at + 1 < fields.length; at += 2) if (fields[at] !== "local" && fields[at] !== "worktree") command = fields[at + 1] || null;
+  return command;
+}
+
+let ownersSshCommand: { configured: string | null } | undefined;
+
+/** Read once, as nearly every git the host starts asks for it. */
+function ownersConfiguredSshCommand() {
+  if (!ownersSshCommand && gitIsInstalled()) ownersSshCommand = { configured: configuredSshCommand() };
+  return ownersSshCommand?.configured ?? null;
+}
+
+/**
+ * The ssh git would run for the owner, looked up in git's own order, so that it reaches their keys: on Windows only the
+ * system's ssh.exe talks to the system's ssh-agent, and Git for Windows brings another ssh.
+ */
+export function sshCommandWithoutPrompts(env: Record<string, string | undefined> = process.env, configured: () => string | null = ownersConfiguredSshCommand): string {
+  return env.GIT_SSH_COMMAND ?? neverAsking(configured() ?? (env.GIT_SSH ? shellQuoted(env.GIT_SSH) : "ssh"));
+}
+
 /** Nobody is there to type a password or a key's passphrase, and a prompt would land in the terminal the host was started from. */
 export const environmentWithoutPrompts = () => ({
   ...process.env,
   GIT_TERMINAL_PROMPT: "0",
-  GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes",
+  GIT_SSH_COMMAND: sshCommandWithoutPrompts(),
 });
 
 /**
