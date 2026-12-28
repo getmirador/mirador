@@ -22,6 +22,8 @@ export type CanvasFrameMessage =
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "mouse-step"; step: "back" | "forward" }
   /** A link to another site the user followed on the page, which the sandbox keeps from opening there. */
   | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "open-link"; href: unknown }
+  /** A picture of a question's page the user clicked, for the panel to show larger than the page's frame can. */
+  | { source: typeof CANVAS_MESSAGE_SOURCE; itemId: string; kind: "enlarge-picture"; src: unknown }
   | {
       source: typeof CANVAS_MESSAGE_SOURCE;
       itemId: string;
@@ -115,6 +117,9 @@ export type CanvasFrameMessage =
 export function isCanvasFrameMessage(data: unknown): data is CanvasFrameMessage {
   return typeof data === "object" && data !== null && (data as { source?: unknown }).source === CANVAS_MESSAGE_SOURCE;
 }
+
+/** A picture that holds its own data, the only kind the panel shows for a page: fetching any other address would send for the page what its frame may not. */
+export const isInlinePicture = (src: unknown): src is string => typeof src === "string" && src.startsWith("data:image/");
 
 /** Light or dark, as the panel shows: canvas pages resolve their light-dark() colours against it. */
 export type CanvasTheme = "light" | "dark";
@@ -1683,6 +1688,19 @@ const STYLE_VIEWPORT_UNITS = `
   };
 `;
 
+// A picture in a control of the page's own is left to that control.
+const PICTURES_TO_ENLARGE = 'img[src^="data:image/"]:not(:is(a, button, label, summary, [role="button"], [onclick]) img, [onclick])';
+
+const ENLARGED_PICTURES_SCRIPT = `
+  const enlargeableStyle = document.createElement("style");
+  enlargeableStyle.textContent = ${JSON.stringify(`:where(${PICTURES_TO_ENLARGE}){cursor:zoom-in}`)};
+  document.head.append(enlargeableStyle);
+  addEventListener("click", (event) => {
+    if (!event.isTrusted || event.defaultPrevented || !(event.target instanceof HTMLImageElement) || !event.target.matches(${JSON.stringify(PICTURES_TO_ENLARGE)})) return;
+    post({ kind: "enlarge-picture", src: event.target.src });
+  });
+`;
+
 /** Blink and Gecko scroll a canvas page's frame by themselves; WebKit, in whichever browser, may not, nor may an engine the user agent does not name. */
 export const engineScrollsCanvasFrames = (userAgent: string) => /Chrome\/|Chromium\/|Firefox\//.test(userAgent);
 
@@ -1691,13 +1709,15 @@ interface FrameReporting {
   measuresNaturalWidth: boolean;
   /** Whether the page's report says what of it reaches past its box: only someone fixing the page reads that. */
   findsSpills: boolean;
+  /** Whether a click on one of the page's pictures asks the panel to show it larger. */
+  enlargesPictures: boolean;
   findsOnPage: boolean;
   followsTextSize: boolean;
   fitsContent: boolean;
   engineScrollsItself: boolean;
 }
 
-function frameReporter(itemId: string, theme: CanvasTheme, assetsOrigin: string, { textScale, measuresNaturalWidth, findsSpills, findsOnPage, followsTextSize, fitsContent, engineScrollsItself }: FrameReporting) {
+function frameReporter(itemId: string, theme: CanvasTheme, assetsOrigin: string, { textScale, measuresNaturalWidth, findsSpills, enlargesPictures, findsOnPage, followsTextSize, fitsContent, engineScrollsItself }: FrameReporting) {
   // Any frame sized to its content can have content sized in viewport units chase it, zoomed by the text size or not.
   const pinsWindowSize = fitsContent;
   return `(() => {
@@ -1909,6 +1929,7 @@ ${PAGE_FIND_SCRIPT}
     event.preventDefault();
     if (event.isTrusted && toAnotherSite(url)) post({ kind: "open-link", href: url.href });
   });
+${enlargesPictures ? ENLARGED_PICTURES_SCRIPT : ""}
   const messageOf = (error) => String((error && error.message) || error);
   // An inline image carries all of its data in its address, which would fill the page's errors and the agent's context.
   const inShort = (url) => (url.startsWith("data:") ? (url.slice(0, url.indexOf(",") + 1) || "data:") + "\\u2026 (" + url.length + " characters)" : url);
@@ -2188,6 +2209,7 @@ export function buildCanvasDocument(
     panelFinds = false,
     measuresNaturalWidth = false,
     findsSpills = false,
+    enlargesPictures = false,
     followsTextSize = false,
     fitsContent = false,
     textScale = 1,
@@ -2200,6 +2222,8 @@ export function buildCanvasDocument(
     panelFinds?: boolean;
     measuresNaturalWidth?: boolean;
     findsSpills?: boolean;
+    /** Whether a click on a picture that holds its own data asks the panel to show it larger. */
+    enlargesPictures?: boolean;
     followsTextSize?: boolean;
     fitsContent?: boolean;
     textScale?: number;
@@ -2214,7 +2238,7 @@ export function buildCanvasDocument(
     '<meta charset="utf-8">',
     `<script type="importmap">${JSON.stringify(canvasImportMap(assetsOrigin))}</script>`,
     ...(markable ? [`<script>${pageMarking(itemId, assetsOrigin)}</script>`] : []),
-    `<script>${frameReporter(itemId, theme, assetsOrigin, { textScale, measuresNaturalWidth, findsSpills, findsOnPage: panelFinds, followsTextSize, fitsContent, engineScrollsItself })}</script>`,
+    `<script>${frameReporter(itemId, theme, assetsOrigin, { textScale, measuresNaturalWidth, findsSpills, enlargesPictures, findsOnPage: panelFinds, followsTextSize, fitsContent, engineScrollsItself })}</script>`,
     "<style>html{background:light-dark(#fff,#111);color:light-dark(#171717,#ececec);font-family:system-ui,sans-serif;overflow-wrap:break-word}</style>",
     DIAGRAM_SOURCE_HIDDEN_STYLE,
     ...(padded ? [PADDED_PAGE_STYLE] : []),

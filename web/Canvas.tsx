@@ -1,6 +1,6 @@
 import type { PlanEntry } from "@agentclientprotocol/sdk/unstable";
 import { Fragment, createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type RefObject } from "react";
-import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoomMessage, canvasShellUrl, canvasShortcutsMessage, canvasTextScaleMessage, canvasThemeMessage, engineScrollsCanvasFrames, isCanvasFrameMessage, pageSpillsOf, type CanvasFrameMessage, type CanvasPagePolicy, type PageSpills } from "../shared/canvas-document.ts";
+import { buildCanvasDocument, canvasHiddenMessage, canvasPageMessage, canvasRoomMessage, canvasShellUrl, canvasShortcutsMessage, canvasTextScaleMessage, canvasThemeMessage, engineScrollsCanvasFrames, isCanvasFrameMessage, isInlinePicture, pageSpillsOf, type CanvasFrameMessage, type CanvasPagePolicy, type PageSpills } from "../shared/canvas-document.ts";
 import type { CanvasShortcutCancelList } from "../shared/shortcuts.ts";
 import { appKey, type AppDocumentState, type InstalledApp, type OpenApp } from "../shared/apps.ts";
 import { askFileUrl } from "../shared/ask-files.ts";
@@ -38,6 +38,7 @@ import { FONT_SCALES, useEffectiveCanvasScale } from "./font-scale.ts";
 import { FRAME_BORDERS, fittedStyles, type ContentSize } from "./frame-fit.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
+import { useImagePreview } from "./ImagePreview.tsx";
 import { usePageExport } from "./PageExport.tsx";
 import { useFindOnPageRequests, usePageFind, type FindTarget } from "./PageFind.tsx";
 import { usePageMarks } from "./PageMarks.tsx";
@@ -147,8 +148,8 @@ const openable = (href: unknown): href is string => typeof href === "string" && 
 /** A web link goes the way the app's own do, so the desktop app hands it to the browser rather than dropping it. */
 const openFromPage = (href: string) => (/^mailto:/i.test(href) ? window.open(href, "_blank", "noopener,noreferrer") : openWebAddress(href));
 
-/** A canvas frame may open a link only while it is visible, focused, and right after a real user gesture there. */
-const frameMayOpenLink = (iframe: HTMLIFrameElement | null, visible: boolean) =>
+/** A canvas frame may open a link, or a picture over the page, only while it is visible, focused, and right after a real user gesture there. */
+const frameMayOpen = (iframe: HTMLIFrameElement | null, visible: boolean) =>
   visible && iframe !== null && iframe === document.activeElement && navigator.userActivation?.isActive === true;
 
 /** Whether the canvas is in sight, or kept live behind another conversation's canvas. */
@@ -169,6 +170,7 @@ export function CanvasFrame({
   allow,
   onRendered,
   onContentWidth,
+  onEnlargePicture,
   onMessage,
   frameRef,
 }: {
@@ -192,6 +194,8 @@ export function CanvasFrame({
   allow?: string;
   onRendered?: (errors: string[], spills: PageSpills | null) => void;
   onContentWidth?: (width: number) => void;
+  /** Shows a picture of the page larger than its frame can; without it, clicking one does nothing. Whether it is given is fixed for the frame's life. */
+  onEnlargePicture?: (src: string) => void;
   /** Every message the page posts, for what the frame itself doesn't handle, such as an app view's operations. */
   onMessage?: (message: CanvasFrameMessage) => void;
   /** For the panel to reach the page's frame, as copying it as an image does. */
@@ -216,6 +220,7 @@ export function CanvasFrame({
   const imagesFromOtherSites = policy?.imagesFromOtherSites ?? false;
   const measuresNaturalWidth = onContentWidth !== undefined;
   const findsSpills = onRendered !== undefined;
+  const enlargesPictures = onEnlargePicture !== undefined;
   const document = useMemo(
     () => buildCanvasDocument(html, frameId, assetsOrigin, shownTheme(), {
         padded,
@@ -224,12 +229,13 @@ export function CanvasFrame({
         panelFinds,
         measuresNaturalWidth,
         findsSpills,
+        enlargesPictures,
         followsTextSize,
         fitsContent,
         textScale: zoomRef.current,
         engineScrollsItself: engineScrollsCanvasFrames(navigator.userAgent),
       }),
-    [html, frameId, assetsOrigin, padded, imagesFromOtherSites, markable, panelFinds, measuresNaturalWidth, findsSpills, followsTextSize, fitsContent],
+    [html, frameId, assetsOrigin, padded, imagesFromOtherSites, markable, panelFinds, measuresNaturalWidth, findsSpills, enlargesPictures, followsTextSize, fitsContent],
   );
   const shown = useContext(CanvasShown);
   const shownRef = useRef(shown);
@@ -238,6 +244,8 @@ export function CanvasFrame({
   onRenderedRef.current = onRendered;
   const onContentWidthRef = useRef(onContentWidth);
   onContentWidthRef.current = onContentWidth;
+  const onEnlargePictureRef = useRef(onEnlargePicture);
+  onEnlargePictureRef.current = onEnlargePicture;
   const onMessageRef = useRef(onMessage);
   onMessageRef.current = onMessage;
 
@@ -271,7 +279,8 @@ export function CanvasFrame({
       }
       if (message.kind === "wheel") scrollPanelBy(frame.current, message);
       if (message.kind === "mouse-step" && frame.current && isStep(message.step)) stepPressedOn(frame.current, message.step);
-      if (message.kind === "open-link" && openable(message.href) && frameMayOpenLink(frame.current, shownRef.current)) openFromPage(message.href);
+      if (message.kind === "open-link" && openable(message.href) && frameMayOpen(frame.current, shownRef.current)) openFromPage(message.href);
+      if (message.kind === "enlarge-picture" && isInlinePicture(message.src) && frameMayOpen(frame.current, shownRef.current)) onEnlargePictureRef.current?.(message.src);
       onMessageRef.current?.(message);
     };
     window.addEventListener("message", listener);
@@ -423,6 +432,7 @@ function AskQuestionFields({
   radioName,
   assetsOrigin,
   fileUrl,
+  onEnlargePicture,
   reportPage,
 }: {
   question: AskQuestion;
@@ -435,6 +445,7 @@ function AskQuestionFields({
   assetsOrigin: string;
   /** Where an option's file is played or shown from; without it, as for a reader who is not the owner, no file is. */
   fileUrl?: (option: number) => string;
+  onEnlargePicture: (src: string) => void;
   /** How a page of the question rendered: an option's, or with null the one above the options. */
   reportPage?: (option: number | null) => (errors: string[], spills: PageSpills | null) => void;
 }) {
@@ -465,7 +476,7 @@ function AskQuestionFields({
 
   return (
     <>
-      {question.html && <CanvasFrame frameId={`${idPrefix}-context`} html={question.html} assetsOrigin={assetsOrigin} className="ask-context" panelFinds fitsContent followsTextSize onRendered={reportPage?.(null)} />}
+      {question.html && <CanvasFrame frameId={`${idPrefix}-context`} html={question.html} assetsOrigin={assetsOrigin} className="ask-context" panelFinds fitsContent followsTextSize onRendered={reportPage?.(null)} onEnlargePicture={onEnlargePicture} />}
       <div className="ask-options" role={multiple ? "group" : "radiogroup"} aria-label={question.question} style={optionsStyle}>
         {question.options.map((option, index) => (
           <label key={option.label} className={`ask-option ${isChosen(option.label) ? "chosen" : ""}`}>
@@ -492,7 +503,7 @@ function AskQuestionFields({
               )}
             </span>
             {option.description && <span className="ask-option-description">{option.description}</span>}
-            {option.file && fileUrl && <AskFile file={option.file} label={option.label} url={fileUrl(index)} />}
+            {option.file && fileUrl && <AskFile file={option.file} label={option.label} url={fileUrl(index)} onEnlarge={onEnlargePicture} />}
             {option.html && (
               <CanvasFrame
                 frameId={`${idPrefix}-option-${index}`}
@@ -503,6 +514,7 @@ function AskQuestionFields({
                 fitsContent
                 followsTextSize
                 onRendered={reportPage?.(index)}
+                onEnlargePicture={onEnlargePicture}
                 onContentWidth={(width) => setPreviewWidths((current) => ({ ...current, [option.label]: width }))}
               />
             )}
@@ -631,6 +643,7 @@ function AskView({
   const fileUrlOf = (question: number) => (readOnly ? undefined : (option: number) => besideThePage(askFileUrl(item.conversationId, item.id, question, option)).toString());
   const [pageAskedToAnswer, setPageAskedToAnswer] = useState<number | null>(null);
   const howToAnswerId = useId();
+  const [enlargedPicture, enlargePicture] = useImagePreview({ fillsWindow: true });
   const canvasTextScale = FONT_SCALES[useEffectiveCanvasScale()];
   useEffect(() => {
     if (waiting && formRef.current) focusQuestionAnswer(formRef.current);
@@ -665,136 +678,142 @@ function AskView({
   const whyItWaits = currentAnswer ? undefined : howToAnswerId;
 
   return (
-    <form className="ask" ref={formRef} onSubmit={submit} onKeyDown={pickOptionByNumber} style={{ "--font-scale": canvasTextScale } as CSSProperties} data-follows-text-size="">
-      {several && waiting && !onReviewPage && <p className="ask-progress">{words.ask.questionOf(page + 1, questions.length)}</p>}
-      {several && waiting && onReviewPage && <p className="ask-progress">{words.ask.review}</p>}
-      <h3>{several ? (waiting ? (onReviewPage ? words.ask.isThisRight : shownQuestion.question) : item.title) : item.question}</h3>
-      {item.status === "answered" && item.answer && !several && !inRoom && (
-        <div className="ask-answer">
-          {words.ask.youChose} <strong>{answerShown(item.answer)}</strong>
-          {item.answer.note && <> — “{item.answer.note}”</>}
-          <span className="delivered">{deliveredNote(item.answer)}</span>
-        </div>
-      )}
-      {item.status === "answered" && item.answer && several && !inRoom && <AnsweredSeveral answer={item.answer} count={questions.length} />}
-      {item.status === "answered" && item.answer && inRoom && <div className="ask-answer">{t.rooms.vote.answered(answerShown(item.answer))}</div>}
-      {item.status === "cancelled" && <div className="ask-answer">{words.ask.withdrawn}</div>}
-      {item.status === "waiting" && inRoom && (
-        <div className="ask-answer ask-answer-in-room">
-          <span>{onShowInRoom ? t.rooms.vote.voteInRoom : t.shares.waitingForAnswer}</span>
-          {onShowInRoom && (
-            <button type="button" className="link" onClick={() => onShowInRoom(item.id)}>
-              {t.rooms.vote.showInRoom}
-            </button>
-          )}
-        </div>
-      )}
-      {pagesBeforeShown.map((before) => (
-        <section key={before.id} className="ask-page-before" aria-label={words.ask.shownBeforeLabel(before.title)}>
-          <div className="ask-page-before-title" data-hint={hints.askPageBefore}>
-            {words.ask.shownJustBefore(before.title)}
+    <>
+      <form className="ask" ref={formRef} onSubmit={submit} onKeyDown={pickOptionByNumber} style={{ "--font-scale": canvasTextScale } as CSSProperties} data-follows-text-size="">
+        {several && waiting && !onReviewPage && <p className="ask-progress">{words.ask.questionOf(page + 1, questions.length)}</p>}
+        {several && waiting && onReviewPage && <p className="ask-progress">{words.ask.review}</p>}
+        <h3>{several ? (waiting ? (onReviewPage ? words.ask.isThisRight : shownQuestion.question) : item.title) : item.question}</h3>
+        {item.status === "answered" && item.answer && !several && !inRoom && (
+          <div className="ask-answer">
+            {words.ask.youChose} <strong>{answerShown(item.answer)}</strong>
+            {item.answer.note && <> — “{item.answer.note}”</>}
+            <span className="delivered">{deliveredNote(item.answer)}</span>
           </div>
-          <CanvasFrame
-            frameId={`${item.id}-before-${before.id}`}
-            html={before.html ?? ""}
-            assetsOrigin={assetsOrigin}
-            className="ask-context"
-            panelFinds
-            fitsContent
-            followsTextSize
-            onRendered={readOnly ? undefined : reportRender(before.id)}
-          />
-        </section>
-      ))}
-      {onReviewPage && (
-        <ol className="ask-review">
-          {questions.map((question, index) => (
-            <li key={index}>
-              {question.question} <strong>{draftShown(question, answers[index])}</strong>
-              {drafts[index]!.note.trim() && <> — “{drafts[index]!.note.trim()}”</>}{" "}
-              <button type="button" className="link" onClick={() => setPage(index)}>
-                {words.ask.change}
+        )}
+        {item.status === "answered" && item.answer && several && !inRoom && <AnsweredSeveral answer={item.answer} count={questions.length} />}
+        {item.status === "answered" && item.answer && inRoom && <div className="ask-answer">{t.rooms.vote.answered(answerShown(item.answer))}</div>}
+        {item.status === "cancelled" && <div className="ask-answer">{words.ask.withdrawn}</div>}
+        {item.status === "waiting" && inRoom && (
+          <div className="ask-answer ask-answer-in-room">
+            <span>{onShowInRoom ? t.rooms.vote.voteInRoom : t.shares.waitingForAnswer}</span>
+            {onShowInRoom && (
+              <button type="button" className="link" onClick={() => onShowInRoom(item.id)}>
+                {t.rooms.vote.showInRoom}
               </button>
-            </li>
-          ))}
-        </ol>
-      )}
-      {!onReviewPage && (!several || waiting) && (
-        <AskQuestionFields
-          key={questionIndex}
-          question={shownQuestion}
-          draft={drafts[questionIndex]!}
-          onChange={(change) => changeDraft(questionIndex, change)}
-          waiting={waiting}
-          answer={answerTo(item, questionIndex)}
-          idPrefix={several ? `${item.id}-${questionIndex}` : item.id}
-          radioName={several ? `ask-${item.id}-${questionIndex}` : `ask-${item.id}`}
-          assetsOrigin={assetsOrigin}
-          fileUrl={fileUrlOf(questionIndex)}
-          reportPage={readOnly ? undefined : (option) => reportRender(item.id, { question: questionIndex, option })}
-        />
-      )}
-      {several &&
-        !waiting &&
-        questions.map((question, index) => {
-          const answer = answerTo(item, index);
-          return (
-            <section key={index} className="ask-question">
-              <p className="ask-progress">{words.ask.questionOf(index + 1, questions.length)}</p>
-              <h4>{question.question}</h4>
-              <AskQuestionFields
-                question={question}
-                draft={drafts[index]!}
-                onChange={(change) => changeDraft(index, change)}
-                waiting={false}
-                answer={answer}
-                idPrefix={`${item.id}-${index}`}
-                radioName={`ask-${item.id}-${index}`}
-                assetsOrigin={assetsOrigin}
-                fileUrl={fileUrlOf(index)}
-              />
-              {answer?.note && <div className="ask-question-note">{words.ask.yourNote(answer.note)}</div>}
-            </section>
-          );
-        })}
-      {waiting && !several && (
-        <div className="ask-submit">
-          {answerSoFar}
-          <button type="submit" className="primary" aria-disabled={!currentAnswer} aria-describedby={whyItWaits}>
-            {words.ask.submit}
-          </button>
-        </div>
-      )}
-      {onReviewPage && (
-        <div className="ask-extras">
-          <textarea
-            {...typingAidAttributes}
-            aria-label={words.ask.noteOnAll}
-            value={note}
-            placeholder={words.ask.noteOnAllPlaceholder}
-            onChange={(event) => setNote(event.target.value)}
-            onKeyDown={answerOnEnter}
+            )}
+          </div>
+        )}
+        {pagesBeforeShown.map((before) => (
+          <section key={before.id} className="ask-page-before" aria-label={words.ask.shownBeforeLabel(before.title)}>
+            <div className="ask-page-before-title" data-hint={hints.askPageBefore}>
+              {words.ask.shownJustBefore(before.title)}
+            </div>
+            <CanvasFrame
+              frameId={`${item.id}-before-${before.id}`}
+              html={before.html ?? ""}
+              assetsOrigin={assetsOrigin}
+              className="ask-context"
+              panelFinds
+              fitsContent
+              followsTextSize
+              onRendered={readOnly ? undefined : reportRender(before.id)}
+              onEnlargePicture={enlargePicture}
+            />
+          </section>
+        ))}
+        {onReviewPage && (
+          <ol className="ask-review">
+            {questions.map((question, index) => (
+              <li key={index}>
+                {question.question} <strong>{draftShown(question, answers[index])}</strong>
+                {drafts[index]!.note.trim() && <> — “{drafts[index]!.note.trim()}”</>}{" "}
+                <button type="button" className="link" onClick={() => setPage(index)}>
+                  {words.ask.change}
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+        {!onReviewPage && (!several || waiting) && (
+          <AskQuestionFields
+            key={questionIndex}
+            question={shownQuestion}
+            draft={drafts[questionIndex]!}
+            onChange={(change) => changeDraft(questionIndex, change)}
+            waiting={waiting}
+            answer={answerTo(item, questionIndex)}
+            idPrefix={several ? `${item.id}-${questionIndex}` : item.id}
+            radioName={several ? `ask-${item.id}-${questionIndex}` : `ask-${item.id}`}
+            assetsOrigin={assetsOrigin}
+            fileUrl={fileUrlOf(questionIndex)}
+            onEnlargePicture={enlargePicture}
+            reportPage={readOnly ? undefined : (option) => reportRender(item.id, { question: questionIndex, option })}
           />
-        </div>
-      )}
-      {waiting && several && (
-        <div className="ask-submit">
-          <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
-            {words.ask.back}
-          </button>
-          {onReviewPage ? <span className="ask-selection" /> : answerSoFar}
-          {onReviewPage ? (
-            <button key="submit" type="submit" className="primary" aria-disabled={!answers.every(isGiven)}>
+        )}
+        {several &&
+          !waiting &&
+          questions.map((question, index) => {
+            const answer = answerTo(item, index);
+            return (
+              <section key={index} className="ask-question">
+                <p className="ask-progress">{words.ask.questionOf(index + 1, questions.length)}</p>
+                <h4>{question.question}</h4>
+                <AskQuestionFields
+                  question={question}
+                  draft={drafts[index]!}
+                  onChange={(change) => changeDraft(index, change)}
+                  waiting={false}
+                  answer={answer}
+                  idPrefix={`${item.id}-${index}`}
+                  radioName={`ask-${item.id}-${index}`}
+                  assetsOrigin={assetsOrigin}
+                  fileUrl={fileUrlOf(index)}
+                  onEnlargePicture={enlargePicture}
+                />
+                {answer?.note && <div className="ask-question-note">{words.ask.yourNote(answer.note)}</div>}
+              </section>
+            );
+          })}
+        {waiting && !several && (
+          <div className="ask-submit">
+            {answerSoFar}
+            <button type="submit" className="primary" aria-disabled={!currentAnswer} aria-describedby={whyItWaits}>
               {words.ask.submit}
             </button>
-          ) : (
-            <button key="next" type="submit" className="primary" aria-disabled={!currentAnswer} aria-describedby={whyItWaits}>
-              {words.ask.next}
+          </div>
+        )}
+        {onReviewPage && (
+          <div className="ask-extras">
+            <textarea
+              {...typingAidAttributes}
+              aria-label={words.ask.noteOnAll}
+              value={note}
+              placeholder={words.ask.noteOnAllPlaceholder}
+              onChange={(event) => setNote(event.target.value)}
+              onKeyDown={answerOnEnter}
+            />
+          </div>
+        )}
+        {waiting && several && (
+          <div className="ask-submit">
+            <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)}>
+              {words.ask.back}
             </button>
-          )}
-        </div>
-      )}
-    </form>
+            {onReviewPage ? <span className="ask-selection" /> : answerSoFar}
+            {onReviewPage ? (
+              <button key="submit" type="submit" className="primary" aria-disabled={!answers.every(isGiven)}>
+                {words.ask.submit}
+              </button>
+            ) : (
+              <button key="next" type="submit" className="primary" aria-disabled={!currentAnswer} aria-describedby={whyItWaits}>
+                {words.ask.next}
+              </button>
+            )}
+          </div>
+        )}
+      </form>
+      {enlargedPicture}
+    </>
   );
 }
 

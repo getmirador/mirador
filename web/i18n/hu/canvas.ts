@@ -3,6 +3,7 @@ import type { Messages } from "../en/index.ts";
 export const canvas: Messages["canvas"] = {
   ask: {
     recommended: "Ajánlott",
+    enlargePicture: (option) => `${option}: a kép nagyítása`,
     somethingElseLabel: "Valami más",
     somethingElse: "Valami más…",
     ownAnswer: "Saját válasz",

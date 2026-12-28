@@ -20,6 +20,7 @@ import {
   canvasShellUrl,
   DIAGRAM_ERRORS_SCRIPT,
   engineScrollsCanvasFrames,
+  isInlinePicture,
   HIDDEN_ERROR_SCRIPT,
   LAYOUT_SPILLS_SCRIPT,
   pageSpillsOf,
@@ -34,6 +35,14 @@ import {
 const assetsOrigin = "http://127.0.0.1:4601";
 
 describe("buildCanvasDocument", () => {
+  test("only a page whose pictures the panel enlarges asks it to, and the panel takes only a picture that holds its own data", () => {
+    const asks = 'post({ kind: "enlarge-picture"';
+    expect(buildCanvasDocument("<p>", "item", assetsOrigin, "light", { enlargesPictures: true })).toContain(asks);
+    expect(buildCanvasDocument("<p>", "item", assetsOrigin, "light")).not.toContain(asks);
+    expect(isInlinePicture("data:image/png;base64,AAAA")).toBe(true);
+    for (const other of ["https://example.com/a.png?what=the-page-knows", "data:text/html,<p>", "blob:null/1", "", null, { src: "data:image/png" }]) expect(isInlinePicture(other)).toBe(false);
+  });
+
   test("only a markable page lets the user mark part of it, with the marking script before the agent's markup", () => {
     const marked = buildCanvasDocument("<p>plan</p>", "item", assetsOrigin, "light", { markable: true });
     expect(marked).toContain('document.createElement("mirador-marks")');

@@ -3,6 +3,7 @@ import type { Messages } from "../en/index.ts";
 export const canvas: Messages["canvas"] = {
   ask: {
     recommended: "推荐",
+    enlargePicture: (option) => `放大“${option}”的图片`,
     somethingElseLabel: "其他",
     somethingElse: "其他…",
     ownAnswer: "你自己的回答",

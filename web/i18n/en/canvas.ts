@@ -6,6 +6,7 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 export const canvas = {
   ask: {
     recommended: "Recommended",
+    enlargePicture: (option: string) => `Enlarge the picture of ${option}`,
     somethingElseLabel: "Something else",
     somethingElse: "Something else…",
     ownAnswer: "Your own answer",
