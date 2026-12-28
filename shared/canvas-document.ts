@@ -1695,10 +1695,15 @@ const ENLARGED_PICTURES_SCRIPT = `
   const enlargeableStyle = document.createElement("style");
   enlargeableStyle.textContent = ${JSON.stringify(`:where(${PICTURES_TO_ENLARGE}){cursor:zoom-in}`)};
   document.head.append(enlargeableStyle);
+  const enlargeable = (target) => target instanceof HTMLImageElement && target.matches(${JSON.stringify(PICTURES_TO_ENLARGE)});
   addEventListener("click", (event) => {
-    if (!event.isTrusted || event.defaultPrevented || !(event.target instanceof HTMLImageElement) || !event.target.matches(${JSON.stringify(PICTURES_TO_ENLARGE)})) return;
-    post({ kind: "enlarge-picture", src: event.target.src });
+    if (event.isTrusted && !event.defaultPrevented && enlargeable(event.target)) post({ kind: "enlarge-picture", src: event.target.src });
   });
+  // An iPhone makes a tap a click only on what it takes for clickable, such as an element with a click listener of its own.
+  const takesTaps = () => {};
+  document.addEventListener("load", ({ target }) => {
+    if (enlargeable(target)) target.addEventListener("click", takesTaps);
+  }, true);
 `;
 
 /** Blink and Gecko scroll a canvas page's frame by themselves; WebKit, in whichever browser, may not, nor may an engine the user agent does not name. */

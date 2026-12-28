@@ -43,6 +43,12 @@ describe("buildCanvasDocument", () => {
     for (const other of ["https://example.com/a.png?what=the-page-knows", "data:text/html,<p>", "blob:null/1", "", null, { src: "data:image/png" }]) expect(isInlinePicture(other)).toBe(false);
   });
 
+  test("each picture the panel enlarges gets a click listener of its own, without which an iPhone sends no click for a tap on it", () => {
+    const listens = 'target.addEventListener("click", takesTaps)';
+    expect(buildCanvasDocument("<p>", "item", assetsOrigin, "light", { enlargesPictures: true })).toContain(listens);
+    expect(buildCanvasDocument("<p>", "item", assetsOrigin, "light")).not.toContain(listens);
+  });
+
   test("only a markable page lets the user mark part of it, with the marking script before the agent's markup", () => {
     const marked = buildCanvasDocument("<p>plan</p>", "item", assetsOrigin, "light", { markable: true });
     expect(marked).toContain('document.createElement("mirador-marks")');
