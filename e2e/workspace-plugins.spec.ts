@@ -47,6 +47,7 @@ function installScopePlugins() {
     `export default {
       items: {},
       tools: { preview_snap: { description: "Snap", input: { type: "object", properties: {} }, run: () => "snapped" } },
+      guidance: { instructions: "Use preview_snap to check the page after a change." },
       workspaceTab: { state: () => ({ ok: true }) },
     };\n`,
   );
@@ -218,7 +219,8 @@ test("plugin scope (workspace / profile / both) and manifest defaultWorkspaces c
     await ask.getByRole("radio", { name: /^Enable for alpha/ }).check();
     await ask.getByRole("button", { name: "Submit" }).click();
     await expect(page.locator(".message.user:visible").last()).toContainText("Preview is now enabled in alpha (live, no restart needed).");
-    await expect(page.locator(".message.user:visible").last()).toContainText("preview_snap");
+    await expect(page.locator(".message.user:visible").last().getByText("Use preview_snap to check the page after a change.", { exact: true })).toBeVisible();
+    await expect(page.locator(".message.user:visible").last()).toContainText("now available: preview_snap");
     await expect(workspaceTab(page, "Preview")).toBeVisible();
     await expect.poll(() => canvasToolNames(host, alphaConv)).toContain("preview_snap");
     await expect.poll(() => canvasToolNames(host, alphaConv)).not.toContain("plugin_enable");

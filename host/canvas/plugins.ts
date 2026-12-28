@@ -502,7 +502,7 @@ export class CanvasPlugins {
     if (nativeTools.length > 0) toolLines.push(`Direct tools now available: ${nativeTools.join(", ")}.`);
     if (useTools.length > 0) toolLines.push(`Tools available through ${USE_TOOL_TOOL}: ${useTools.join(", ")}.`);
     if (plugin.manifest.guide !== undefined) toolLines.push(`Read its guide with ${PLUGIN_GUIDE_TOOL}({ plugin: "${plugin.manifest.name}" }).`);
-    return [...(plugin.host.guidance?.instructions ?? []), ...toolLines].filter(Boolean).join("\n\n") || null;
+    return [plugin.host.guidance?.instructions, ...toolLines].filter(Boolean).join("\n\n") || null;
   }
 
   /** As it is when asked: a conversation started after the catalog came, or after an install, hears of it so. */

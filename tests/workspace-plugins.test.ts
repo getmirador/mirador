@@ -241,6 +241,7 @@ function writeExtraScopePlugins(dir: string) {
     `export default {
       items: {},
       tools: { preview_snap: { description: "Snap", input: { type: "object", properties: {} }, run: () => "snapped" } },
+      guidance: { instructions: "Use preview_snap to check the page after a change." },
       workspaceTab: { state: () => ({ ok: true }) },
     };\n`,
   );
@@ -627,8 +628,9 @@ describe("per-workspace plugin gating and API 36 scope enforcement", () => {
       expect(h.store.findWorkspace("w1")?.plugins?.preview).toBe(true);
       expect(await h.toolNames("c1")).toContain("preview_snap");
       expect(await h.toolNames("c2")).not.toContain("preview_snap");
-      expect(h.sentMessages.at(-1)?.text).toContain("Preview is now enabled in alpha (live, no restart needed).");
-      expect(h.sentMessages.at(-1)?.text).toContain("preview_snap");
+      expect(h.sentMessages.at(-1)?.text).toContain(
+        "Preview is now enabled in alpha (live, no restart needed).\n\nUse preview_snap to check the page after a change.\n\nDirect tools now available: preview_snap.",
+      );
 
       // Once Counter is back to default "every" and Preview is enabled, no enableable plugins remain -> plugin_enable disappears.
       h.store.setPluginWorkspaceDefaults({});
