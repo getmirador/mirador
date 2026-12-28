@@ -118,6 +118,7 @@ export const hints: Messages["hints"] = {
   letAgentsIn:
     "Agenten auf jenem Computer dürfen dann die Unterhaltungen dieses Mirador lesen, außer denen von Räumen, und seinen Agenten Aufgaben geben, mit jedem Profil, auch mit einem, das ohne Nachfrage läuft. Ausgeschaltet werden Mirador-Befehle von dort abgewiesen, doch der Computer selbst behält die volle Kontrolle, die jedes deiner Geräte hat.",
   letOwnAgentsInElsewhere: "Ein Computer kann seine eigenen Agenten nicht selbst hereinlassen. Lass sie auf dem Computer herein, auf dem dieser Mirador läuft, oder von einem anderen deiner Geräte aus, etwa deinem Handy. Hat der Computer keinen Bildschirm, führe dort in einem Terminal mirador let-agents-in aus.",
+  turnAgentsAway: "Entfernt diese Zeile. Sie erscheint wieder, wenn es ein Agent dort erneut versucht.",
   officialPlugin: "Eines der offiziellen Mirador-Plugins, aufgeführt im Katalog getmirador/mirador-plugins.",
   installOfficialPlugin: "Klont das Repo des Plugins und zeigt, was davon ausgeführt wird. Nichts davon läuft, bevor du zustimmst.",
   addPlugin: "Klont das Repo und zeigt, was davon ausgeführt wird: seinen Build-Befehl und Host-Code. Nichts davon läuft, bevor du zustimmst.",

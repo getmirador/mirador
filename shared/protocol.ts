@@ -585,6 +585,8 @@ export type ClientMessage =
   | { type: "device.revoke"; deviceId: string }
   /** Whether `mirador` commands of that computer may use this Mirador; a computer can't let its own in. */
   | { type: "device.set-agents-let-in"; deviceId: string; letIn: boolean }
+  /** Its agents no longer wait to be let in, until they are refused again; whether they are let in stays as it is. */
+  | { type: "device.dismiss-agents-asking"; deviceId: string }
   /** number is what the approver typed: the number the device asking shows. */
   | { type: "join-request.approve"; requestId: string; joinRequestId: string; number: string }
   | { type: "join-request.deny"; joinRequestId: string }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Hub, socketData, type BrowserSocket, type SocketData } from "../host/hub.ts";
-import { connectedFirst, connectedFrom, deviceStatus, ownersOtherConnectedDevices, whoseDevice } from "../shared/devices.ts";
+import { computerNameOf, computersWhoseAgentsWait, connectedFirst, connectedFrom, deviceStatus, miradorDeviceName, ownersOtherConnectedDevices, whoseDevice } from "../shared/devices.ts";
 import type { ClientAddress, DeviceConnection, ListedDevice } from "../shared/model.ts";
 import { connectedDevicesLabel } from "../web/connected-devices.ts";
 
@@ -39,7 +39,7 @@ describe("Hub.deviceConnections", () => {
 });
 
 describe("device wording", () => {
-  const device = (id: string, connection: DeviceConnection | null): ListedDevice => ({ id, name: id, personId: "owner", joinedAt: 0, lastSeenAt: Date.now() - 3 * 3_600_000, agentsLetIn: false, connection });
+  const device = (id: string, connection: DeviceConnection | null): ListedDevice => ({ id, name: id, personId: "owner", joinedAt: 0, lastSeenAt: Date.now() - 3 * 3_600_000, agentsLetIn: false, agentsAskedAt: null, connection });
 
   test("a connected device says how many pages it has open, or that it listens in the background; another when it was last seen", () => {
     expect(deviceStatus(device("a", { ...laptopAddress, pages: 1 }))).toBe("connected now, 1 page open");
@@ -69,8 +69,39 @@ describe("device wording", () => {
   });
 });
 
+describe("computers whose agents wait to be let in", () => {
+  const computer = (id: string, agentsAskedAt: number | null, fields: Partial<ListedDevice> = {}): ListedDevice => ({
+    id,
+    name: miradorDeviceName(id),
+    personId: "owner",
+    joinedAt: 0,
+    lastSeenAt: 0,
+    agentsLetIn: false,
+    agentsAskedAt,
+    connection: null,
+    ...fields,
+  });
+
+  test("are the owner's own that run Mirador, were refused and aren't let in, the longest waiting first", () => {
+    const devices = [
+      computer("later", 20),
+      computer("never asked", null),
+      computer("let in", 5, { agentsLetIn: true }),
+      computer("phone", 5, { name: "Phone" }),
+      computer("a person's", 5, { personId: "dora" }),
+      computer("earlier", 10),
+    ];
+    expect(computersWhoseAgentsWait(devices, "owner").map(({ id }) => id)).toEqual(["earlier", "later"]);
+  });
+
+  test("go by their names without the Mirador on before them", () => {
+    expect(computerNameOf(miradorDeviceName("GamerStation"))).toBe("GamerStation");
+    expect(computerNameOf("Phone")).toBe("Phone");
+  });
+});
+
 describe("whose device mirador devices says it is", () => {
-  const device = (personId: string): ListedDevice => ({ id: personId, name: personId, personId, joinedAt: 0, lastSeenAt: 0, agentsLetIn: false, connection: null });
+  const device = (personId: string): ListedDevice => ({ id: personId, name: personId, personId, joinedAt: 0, lastSeenAt: 0, agentsLetIn: false, agentsAskedAt: null, connection: null });
   const people = [
     { id: "owner", name: "Ann", color: null, number: 1001 },
     { id: "dora", name: "Dora", color: null, number: 1002 },

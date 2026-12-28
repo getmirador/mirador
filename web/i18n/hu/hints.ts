@@ -114,6 +114,7 @@ export const hints: Messages["hints"] = {
   letAgentsIn:
     "Annak a számítógépnek az ágensei ezután olvashatják ennek a Miradornak a beszélgetéseit, a szobákéi kivételével, és feladatot adhatnak az itteni ágenseknek bármelyik profillal, olyannal is, amely kérdezés nélkül fut. Kikapcsolva a Mirador visszautasítja az onnan jövő parancsokat, de maga a számítógép megtartja a teljes irányítást, amely minden készülékednek megvan.",
   letOwnAgentsInElsewhere: "Egy számítógép nem engedheti be a saját ágenseit. Engedd be őket azon a számítógépen, amelyen ez a Mirador fut, vagy egy másik készülékedről, például a telefonodról. Ha a számítógépnek nincs képernyője, futtasd ott terminálban a mirador let-agents-in parancsot.",
+  turnAgentsAway: "Eltünteti ezt a sort. Újra megjelenik, amikor egy ottani ágens legközelebb próbálkozik.",
   officialPlugin: "Az egyik hivatalos Mirador-bővítmény, amely a getmirador/mirador-plugins katalógusban szerepel.",
   installOfficialPlugin: "Klónozza a bővítmény repóját, és megmutatja, mi fut belőle. Semmi sem fut belőle, amíg bele nem egyezel.",
   addPlugin: "Klónozza a repót, és megmutatja, mi fut belőle: a build parancsát és a host-kódját. Semmi sem fut belőle, amíg bele nem egyezel.",

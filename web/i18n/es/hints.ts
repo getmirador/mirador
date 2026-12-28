@@ -118,6 +118,7 @@ export const hints: Messages["hints"] = {
   letAgentsIn:
     "Los agentes de ese equipo podrán entonces leer las conversaciones de este Mirador, salvo las de las salas, y dar tareas a sus agentes, con cualquier perfil, incluso uno que se ejecuta sin preguntar. Desactivado, las órdenes de Mirador desde allí se rechazan, pero el equipo en sí conserva el control total que tiene cualquier dispositivo tuyo.",
   letOwnAgentsInElsewhere: "Un equipo no puede dejar entrar a sus propios agentes. Hazlo en el equipo donde se ejecuta este Mirador o desde otro dispositivo tuyo, como tu teléfono. Si el equipo no tiene pantalla, ejecuta allí mirador let-agents-in en una terminal.",
+  turnAgentsAway: "Quita esta línea. Vuelve a aparecer la próxima vez que un agente de allí lo intente.",
   officialPlugin: "Uno de los plugins oficiales de Mirador, incluido en el catálogo getmirador/mirador-plugins.",
   installOfficialPlugin: "Clona el repositorio del plugin y muestra qué parte de él se ejecuta. Nada se ejecuta hasta que aceptes.",
   addPlugin: "Clona el repositorio y muestra qué parte de él se ejecuta: su comando de build y el código del host. Nada se ejecuta hasta que aceptes.",

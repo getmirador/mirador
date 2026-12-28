@@ -32,6 +32,7 @@ const withStore = <T>(work: (store: Store, devices: DeviceService) => T) => {
 const admit = (name: string, personId?: string) => withStore((store, devices) => devices.admit(name, personId ?? store.ownerId()));
 const listedDevice = (id: string): Device | undefined => withStore((store) => store.findDevice(id));
 const letIn = (deviceId: string, value: boolean) => withStore((store) => store.setDeviceAgentsLetIn(deviceId, value));
+const waitingSince = (deviceId: string) => listedDevice(deviceId)!.agentsAskedAt;
 
 /** Every "/agents/" route with each of its methods, and what answers a device let in. */
 const ANSWERED_WHEN_LET_IN: Record<string, number> = {
@@ -51,6 +52,7 @@ const ask = (path: string, method: string, headers: Record<string, string>) =>
   fetch(`${origin()}${path.replace(":conversationId", "no-such-conversation")}`, { method, headers, ...(method === "POST" && { body: "{}" }) });
 
 const signedIn = (token: string) => ({ [TOKEN_HEADER]: token });
+const refusedStatus = async (token: string) => (await ask("/agents/conversations", "GET", signedIn(token))).status;
 
 async function answers(headers: Record<string, string>) {
   return Object.fromEntries(await Promise.all(agentRoutes.map(async ({ path, method }) => [`${method} ${path}`, (await ask(path, method, headers)).status] as const)));
@@ -75,14 +77,34 @@ class OwnPage {
     });
   }
 
-  async letIn(deviceId: string | string[], value: boolean) {
+  letIn(deviceId: string | string[], value: boolean) {
+    return this.answered({ type: "device.set-agents-let-in", deviceId, letIn: value });
+  }
+
+  dismiss(deviceId: string) {
+    return this.answered({ type: "device.dismiss-agents-asking", deviceId });
+  }
+
+  private async answered(message: object) {
     const mark = this.received.length;
-    this.socket.send(JSON.stringify({ type: "device.set-agents-let-in", deviceId, letIn: value }));
+    this.socket.send(JSON.stringify(message));
     for (const deadline = Date.now() + 10_000; Date.now() < deadline; await Bun.sleep(20)) {
       const answer = this.received.slice(mark).find(({ type }) => type === "devices.listed" || type === "error");
       if (answer) return answer;
     }
     throw new Error("The host did not answer.");
+  }
+
+  /** What each listing so far said of when the device began to wait. */
+  waitsHeardOf(deviceId: string) {
+    return this.received.flatMap((message) => (message.type === "devices.listed" ? message.devices.filter(({ id }) => id === deviceId).map(({ agentsAskedAt }) => agentsAskedAt) : []));
+  }
+
+  async hears(deviceId: string, since: number | null) {
+    for (const deadline = Date.now() + 10_000; Date.now() < deadline; await Bun.sleep(20)) {
+      if (this.waitsHeardOf(deviceId).at(-1) === since) return;
+    }
+    throw new Error("The page did not hear of it.");
   }
 
   close() {
@@ -219,6 +241,76 @@ describe("letting a computer's agents in", () => {
   });
 });
 
+describe("a computer whose agents were refused", () => {
+  test("waits from the first refusal on, which the owner's page hears of once", async () => {
+    const laptop = admit("Mirador on Knocking");
+    const page = await OwnPage.open(admit("Phone").token);
+    await page.hears(laptop.device.id, null);
+    const before = Date.now();
+
+    expect(await refusedStatus(laptop.token)).toBe(403);
+    const since = waitingSince(laptop.device.id)!;
+    expect(since).toBeGreaterThanOrEqual(before);
+    await Bun.sleep(5);
+    expect(await refusedStatus(laptop.token)).toBe(403);
+    expect(waitingSince(laptop.device.id)).toBe(since);
+
+    await page.hears(laptop.device.id, since);
+    await page.letIn(laptop.device.id, false);
+
+    const heard = page.waitsHeardOf(laptop.device.id);
+    expect(heard.filter((at) => at !== null)).toEqual([since]);
+    expect(heard.at(-1)).toBeNull();
+    page.close();
+  });
+
+  test("is not marked by asking whether it is let in, by a page, or by a person's device", async () => {
+    const laptop = admit("Mirador on Looking");
+    const persons = admit("Mirador on Mia's desk", PERSON.id);
+
+    await ask("/agents/access", "GET", signedIn(laptop.token));
+    await ask("/agents/conversations", "GET", { ...signedIn(laptop.token), Origin: origin() });
+    await ask("/agents/conversations", "GET", signedIn(persons.token));
+
+    expect([laptop, persons].map(({ device }) => waitingSince(device.id))).toEqual([null, null]);
+  });
+
+  test("stops waiting at either answer, also at the one it gives about itself against being let in", async () => {
+    const laptop = admit("Mirador on Answered");
+    const itself = await OwnPage.open(laptop.token);
+    const another = await OwnPage.open(admit("Phone").token);
+
+    for (const [page, value] of [[another, true], [another, false], [itself, false]] as const) {
+      letIn(laptop.device.id, false);
+      await refusedStatus(laptop.token);
+      const since = waitingSince(laptop.device.id);
+      expect(since).not.toBeNull();
+      await page.hears(laptop.device.id, since);
+
+      await page.letIn(laptop.device.id, value);
+
+      expect(waitingSince(laptop.device.id)).toBeNull();
+    }
+    itself.close();
+    another.close();
+  });
+
+  test("stops waiting when dismissed, also from itself, which takes no leave back that was given meanwhile", async () => {
+    const laptop = admit("Mirador on Dismissed");
+    const itself = await OwnPage.open(laptop.token);
+    await refusedStatus(laptop.token);
+    await itself.hears(laptop.device.id, waitingSince(laptop.device.id));
+
+    await itself.dismiss(laptop.device.id);
+    expect(listedDevice(laptop.device.id)).toMatchObject({ agentsLetIn: false, agentsAskedAt: null });
+
+    letIn(laptop.device.id, true);
+    await itself.dismiss(laptop.device.id);
+    expect(listedDevice(laptop.device.id)).toMatchObject({ agentsLetIn: true, agentsAskedAt: null });
+    itself.close();
+  });
+});
+
 const commandLine = [process.execPath, join(import.meta.dir, "..", "host", "cli.ts"), "let-agents-in"];
 
 /** Runs `mirador let-agents-in` in a terminal, answering each question by the computer it is about. */
@@ -258,6 +350,21 @@ describe("mirador let-agents-in", () => {
     expect(output).not.toContain("Mia's laptop");
     expect(output).not.toContain("Phone");
     expect([laptop, desk, attic, persons].map(({ device }) => listedDevice(device.id)?.agentsLetIn)).toEqual([true, false, true, false]);
+  });
+
+  test("says of a computer whose agents were refused when they asked, and of no other, until it is answered", async () => {
+    const waiting = admit("Mirador on Waiting");
+    admit("Mirador on Silent");
+    await refusedStatus(waiting.token);
+
+    const output = await letAgentsInTyping({});
+
+    expect(output).toMatch(/Mirador on Waiting: its agents are not let in\.\r\nThey asked to be let in [^\r\n]+\.\r\n/);
+    expect(output).toMatch(/Mirador on Silent: its agents are not let in\.\r\nLet its agents use/);
+
+    await letAgentsInTyping({ "Mirador on Waiting": "n" });
+
+    expect(waitingSince(waiting.device.id)).toBeNull();
   });
 
   test("refuses to run without a terminal, as it can't ask there", () => {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
-import { ownersOtherConnectedDevices } from "../shared/devices.ts";
+import { computerNameOf, computersWhoseAgentsWait, ownersOtherConnectedDevices } from "../shared/devices.ts";
 import {
   type Conversation,
+  type ListedDevice,
   type Profile,
   type WaitingFor,
   type Workspace,
@@ -1189,6 +1190,45 @@ function ConnectedDevices({ listed, ownerId, onOpen }: { listed: DevicesListed |
   );
 }
 
+/** A row per computer of the owner's whose agents were refused, to let them in or take the row away. */
+function AgentsWaitingToBeLetIn({ listed, ownerId }: { listed: DevicesListed | null; ownerId: string | null }) {
+  if (!listed || !ownerId) return null;
+  return computersWhoseAgentsWait(listed.devices, ownerId).map((device) => <AgentsWaitingRow key={device.id} device={device} isThisDevice={device.id === listed.thisDeviceId} />);
+}
+
+/** A computer can't let its own agents in, so seen from the one that asks, the row can only say where to. */
+function AgentsWaitingRow({ device, isThisDevice }: { device: ListedDevice; isThisDevice: boolean }) {
+  const computer = computerNameOf(device.name);
+  const text = words.agentsWantIn(computer);
+  return (
+    <div className="agents-waiting" role="group" aria-label={text} data-hint={isThisDevice ? hints.letOwnAgentsInElsewhere : hints.letAgentsIn}>
+      <div className="agents-waiting-text">{text}</div>
+      {isThisDevice && <div className="agents-waiting-elsewhere">{words.letAgentsInElsewhere}</div>}
+      <div className="agents-waiting-answers">
+        {!isThisDevice && (
+          <button
+            type="button"
+            className="primary"
+            aria-label={words.letAgentsInLabel(computer)}
+            data-hint={hints.letAgentsIn}
+            onClick={() => connection.send({ type: "device.set-agents-let-in", deviceId: device.id, letIn: true })}
+          >
+            {words.letAgentsIn}
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label={words.turnAgentsAwayLabel(computer)}
+          data-hint={hints.turnAgentsAway}
+          onClick={() => connection.send({ type: "device.dismiss-agents-asking", deviceId: device.id })}
+        >
+          {words.turnAgentsAway}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function useWorkspaceIconsFound(workspaces: Workspace[]) {
   const ids = workspaces.map(({ id }) => id).sort().join(" ");
   useEffect(() => {
@@ -1393,6 +1433,7 @@ export function Sidebar({
         />
       )}
       <footer>
+        <AgentsWaitingToBeLetIn listed={state.devices} ownerId={state.ownerId} />
         <ConnectedDevices listed={state.devices} ownerId={state.ownerId} onOpen={() => openOverlay({ kind: "settings", page: "devices" })} />
         <DesktopMenu />
         <div className="footer-buttons">

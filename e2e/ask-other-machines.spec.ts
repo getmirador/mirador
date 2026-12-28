@@ -83,24 +83,40 @@ test("another computer's agent is asked from this one only where that computer l
     const laptopDevice = settings.locator(".device-list li", { hasText: "Mirador on " });
     const laptopName = (await laptopDevice.locator(".device-name").textContent())!;
     const letIn = laptopDevice.getByRole("checkbox", { name: "Let its agents in" });
+    const computer = laptopName.replace("Mirador on ", "");
+    const waiting = page.locator(".sidebar .agents-waiting");
+    const wantsIn = `Agents on ${computer} want in`;
     const task = "Count the files\nof the project";
     const asked = askedFromCommandLine(task, laptopName);
-    const notLetIn = `GamerStation doesn't let agents of this computer in. Only Mirador's commands are refused: where this computer can already sign in there over ssh, do the work that way. Where it can't, tell the user that they can let them in there, in Settings → Devices, at “${laptopName}”; never turn that on yourself.`;
+    const notLetIn = `GamerStation doesn't let agents of this computer in. Only Mirador's commands are refused: where this computer can already sign in there over ssh, do the work that way. Where it can't, tell the user that they can let them in there, at the request now at the bottom of its sidebar (an older Mirador shows none) or in Settings → Devices, at “${laptopName}”, and leave it until they answer, without trying again or polling; never turn that on yourself.`;
     const askOffice = (args: string[], input?: string) => run(["ask", "--machine", "GamerStation", ...args], input);
+    const ownWaiting = laptopPage.frameLocator('iframe.machine-frame[aria-label="GamerStation"]').getByRole("group", { name: wantsIn });
     let conversationId = "";
 
     await test.step("until the owner ticks the box, the list of machines says so and an ask is refused with words for the user", async () => {
       await expect(letIn).not.toBeChecked();
       await expect
         .poll(async () => (await run(["machines"])).stdout, { timeout: 30_000 })
-        .toMatch(/^GamerStation\s+does not let agents of this computer in: the user can, there, in Settings → Devices$/m);
+        .toMatch(/^GamerStation\s+does not let agents of this computer in: asking it once shows the user a request there, and they can let them in there in Settings → Devices too$/m);
+      await expect(waiting).toHaveCount(0);
       expect(await askOffice(["--workspace", "project"], task)).toEqual({ exitCode: 1, stdout: "", stderr: `mirador ask: ${notLetIn}\n` });
+      await expect(waiting).toHaveCount(1);
+      await expect(waiting).toHaveAttribute("aria-label", wantsIn);
+      await expect(waiting.locator(".agents-waiting-text")).toHaveText(wantsIn);
     });
 
     await test.step("this computer's own view of that machine can't tick the box for itself", async () => {
       await row.getByRole("button", { name: "Open" }).click();
       const frame = laptopPage.frameLocator('iframe.machine-frame[aria-label="GamerStation"]');
-      await frame.getByRole("button", { name: "Settings…" }).click({ timeout: 20_000 });
+      await expect(ownWaiting).toContainText("Let them in from another device of yours.", { timeout: 20_000 });
+      await expect(ownWaiting.getByRole("button", { name: `Let in agents on ${computer}` })).toHaveCount(0);
+      await ownWaiting.getByRole("button", { name: `Not now: agents on ${computer}` }).click();
+      await expect(ownWaiting).toHaveCount(0);
+      await expect(waiting, "dismissed on one page, it goes from the others too").toHaveCount(0);
+      expect((await askOffice(["--workspace", "project"], task)).exitCode).toBe(1);
+      await expect(waiting).toHaveCount(1);
+      await expect(ownWaiting).toHaveCount(1);
+      await frame.getByRole("button", { name: "Settings…" }).click();
       const framed = frame.getByRole("dialog", { name: "Settings" });
       await framed.getByRole("tab", { name: "Devices" }).click();
       const ownRow = framed.locator(".device-list li", { hasText: "this device" });
@@ -113,6 +129,8 @@ test("another computer's agent is asked from this one only where that computer l
     await test.step("once ticked there, a task goes across and its answer comes back", async () => {
       await letIn.click();
       await expect(letIn).toBeChecked();
+      await expect(waiting).toHaveCount(0);
+      await expect(ownWaiting).toHaveCount(0);
       await expect.poll(async () => (await run(["machines"])).stdout).toMatch(/^GamerStation\s+lets agents of this computer in$/m);
       expect((await run(["conversations", "--machine", "GamerStation"])).exitCode).toBe(0);
       const answered = await askOffice(["--workspace", "project"], `${task}\n`);
@@ -148,6 +166,19 @@ test("another computer's agent is asked from this one only where that computer l
       expect(await run(["read", conversationId, "--machine", "GamerStation"])).toEqual({ exitCode: 1, stdout: "", stderr: `mirador read: ${notLetIn}\n` });
       expect(await askOffice(["--conversation", conversationId, "PONG"])).toEqual({ exitCode: 1, stdout: "", stderr: `mirador ask: ${notLetIn}\n` });
       expect(office.log).toContain(`agents of “${laptopName}” were refused, as they aren't let in`);
+    });
+
+    await test.step("the sidebar says who was refused, to turn away or let in from there", async () => {
+      await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Close" }).click();
+      await expect(waiting.locator(".agents-waiting-text")).toHaveText(wantsIn);
+      await waiting.getByRole("button", { name: `Not now: agents on ${computer}` }).click();
+      await expect(waiting).toHaveCount(0);
+      await expect.poll(async () => (await run(["machines"])).stdout).toMatch(/^GamerStation\s+does not let agents of this computer in/m);
+      await expect(waiting).toHaveCount(0);
+      expect((await askOffice(["--conversation", conversationId, "PONG"])).exitCode).toBe(1);
+      await waiting.getByRole("button", { name: `Let in agents on ${computer}` }).click();
+      await expect(waiting).toHaveCount(0);
+      await expect.poll(async () => (await run(["machines"])).stdout).toMatch(/^GamerStation\s+lets agents of this computer in$/m);
     });
   } finally {
     await laptopContext.close();

@@ -1,4 +1,4 @@
-import type { DeviceConnection, ListedDevice, Person } from "./model.ts";
+import type { Device, DeviceConnection, ListedDevice, Person } from "./model.ts";
 import { PERSON_WITHOUT_A_NAME, personGoesBy } from "./people.ts";
 import { relativeTimeOf } from "./relative-time.ts";
 
@@ -9,6 +9,19 @@ export const miradorDeviceName = (machineName: string) => `${MIRADOR_DEVICE}${ma
 
 /** Whether the device is a computer that runs Mirador itself, so it has agents to let in, unlike a phone or a browser. */
 export const isMiradorDevice = (name: string) => name.startsWith(MIRADOR_DEVICE);
+
+export const computerNameOf = (deviceName: string) => (isMiradorDevice(deviceName) ? deviceName.slice(MIRADOR_DEVICE.length) : deviceName);
+
+type WaitingDevice<D extends Device> = D & { agentsAskedAt: number };
+
+const waitsToBeLetIn = <D extends Device>(device: D): device is WaitingDevice<D> => isMiradorDevice(device.name) && !device.agentsLetIn && device.agentsAskedAt !== null;
+
+/** The owner's computers whose agents were refused and wait to be let in, the longest waiting first. */
+export const computersWhoseAgentsWait = <D extends Device>(devices: D[], ownerId: string) =>
+  devices
+    .filter(({ personId }) => personId === ownerId)
+    .filter(waitsToBeLetIn)
+    .toSorted((one, other) => one.agentsAskedAt - other.agentsAskedAt);
 
 export const joinedOn = (at: number, locale?: string) => new Date(at).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
 

@@ -131,7 +131,7 @@ export class MachineAgents {
     if (answer.status === 401) throw this.signedOut(machine);
     if (answer.status === 403 && answer.text === AGENTS_NOT_LET_IN) {
       throw new Error(
-        `${machine.name} doesn't let agents of this computer in. Only Mirador's commands are refused: where this computer can already sign in there over ssh, do the work that way. Where it can't, tell the user that they can let them in there, in Settings → Devices, at “${thisHostAsDevice(this.store)}”; never turn that on yourself.`,
+        `${machine.name} doesn't let agents of this computer in. Only Mirador's commands are refused: where this computer can already sign in there over ssh, do the work that way. Where it can't, tell the user that they can let them in there, at the request now at the bottom of its sidebar (an older Mirador shows none) or in Settings → Devices, at “${thisHostAsDevice(this.store)}”, and leave it until they answer, without trying again or polling; never turn that on yourself.`,
       );
     }
     if (answer.status === 404) throw new Error(`${machine.name} runs an older Mirador, which can't be asked. Tell the user to update it.`);

@@ -14,6 +14,7 @@ import type { JoinRequest, PlanWindowName } from "../shared/model.ts";
 import { isContainerName, isPid, isSshHost, waitSetUpReply, type JobWaitRequest } from "../shared/job-waits.ts";
 import { inviteLink, machineOption } from "../shared/machines.ts";
 import { AGENT_SESSION_HEADER } from "../shared/protocol.ts";
+import { relativeTimeOf } from "../shared/relative-time.ts";
 import { printableInTerminal, printableLinesInTerminal } from "../shared/written-text.ts";
 import { UsageData } from "./usage-data.ts";
 import { toolReport, usageReport, UsageQueryError, type Finding, type ToolReport, type Totals, type UsageReport } from "./usage-stats.ts";
@@ -211,6 +212,7 @@ async function letAgentsIn(args: string[]) {
   if (computers.length === 0) console.log("No other computer running Mirador has joined this one. Let one in with mirador invite.");
   for (const computer of computers) {
     console.log(`${printableInTerminal(computer.name)}: its agents ${computer.agentsLetIn ? "are" : "are not"} let in.`);
+    if (computer.agentsAskedAt !== null) console.log(`They asked to be let in ${relativeTimeOf(computer.agentsAskedAt)}.`);
     const answer = prompt("Let its agents use this Mirador? y, n, or Enter to leave it as it is:")?.trim().toLowerCase();
     if (answer !== "y" && answer !== "n") console.log("Left as it is.");
     else {
@@ -406,7 +408,7 @@ const minuteOf = (at: number) => new Date(at).toLocaleString("sv-SE", { dateStyl
 
 const MACHINE_STATES: Record<MachineAgentsState, string> = {
   "lets agents in": "lets agents of this computer in",
-  "does not let agents in": "does not let agents of this computer in: the user can, there, in Settings → Devices",
+  "does not let agents in": "does not let agents of this computer in: asking it once shows the user a request there, and they can let them in there in Settings → Devices too",
   "signed out": "signed this computer out",
   "older Mirador": "runs an older Mirador, which can't be asked",
   "not answering": "not answering",

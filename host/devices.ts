@@ -68,7 +68,7 @@ export class DeviceService {
   admit(name: string, personId: string): { device: Device; token: string } {
     const now = this.now();
     const token = newToken();
-    const device = { id: crypto.randomUUID(), name, personId, joinedAt: now, lastSeenAt: now, agentsLetIn: false };
+    const device = { id: crypto.randomUUID(), name, personId, joinedAt: now, lastSeenAt: now, agentsLetIn: false, agentsAskedAt: null };
     this.store.insertDevice(device, hashed(token));
     return { device, token };
   }
@@ -90,6 +90,15 @@ export class DeviceService {
   /** A person's device never runs the owner's agents, so only one of the owner's can be let in. */
   setAgentsLetIn(deviceId: string, letIn: boolean) {
     if (this.store.findDevice(deviceId)?.personId === this.store.ownerId()) this.store.setDeviceAgentsLetIn(deviceId, letIn);
+  }
+
+  /** Whether its agents began to wait to be let in just now. */
+  agentsAskedIn(deviceId: string) {
+    return this.store.markDeviceAgentsAsked(deviceId, this.now());
+  }
+
+  dismissAgentsAsking(deviceId: string) {
+    this.store.clearDeviceAgentsAsked(deviceId);
   }
 
   revoke(deviceId: string) {

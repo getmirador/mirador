@@ -74,7 +74,7 @@ const TEMPLATES_OFFERED_BEFORE_TRACKING = ["default-deep-pr-review"];
 /** Set once the conversations from before they kept their agent's commands have them filled in from their events. */
 const AGENT_COMMANDS_FILLED = "agent_commands_filled";
 
-const deviceColumns = "id, name, person_id AS personId, joined_at AS joinedAt, last_seen_at AS lastSeenAt, agents_let_in AS agentsLetIn";
+const deviceColumns = "id, name, person_id AS personId, joined_at AS joinedAt, last_seen_at AS lastSeenAt, agents_let_in AS agentsLetIn, agents_asked_at AS agentsAskedAt";
 type DeviceRow = Omit<Device, "agentsLetIn"> & { agentsLetIn: number };
 const toDevice = (row: DeviceRow): Device => ({ ...row, agentsLetIn: row.agentsLetIn === 1 });
 const joinRequestColumns = `id, secret_hash AS secretHash, name, from_address AS fromAddress, tailscale_user AS tailscaleUser,
@@ -382,6 +382,7 @@ const addedColumns = [
   { table: "machines", column: "relay_port", definition: "INTEGER" },
   { table: "machines", column: "device_token", definition: "TEXT" },
   { table: "devices", column: "agents_let_in", definition: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "devices", column: "agents_asked_at", definition: "INTEGER" },
   { table: "machines", column: "authority", definition: "TEXT" },
   { table: "machines", column: "color", definition: "TEXT" },
   { table: "machines", column: "host_id", definition: "TEXT" },
@@ -4200,10 +4201,19 @@ export class Store {
   }
 
   setDeviceAgentsLetIn(id: string, letIn: boolean) {
-    this.db.query("UPDATE devices SET agents_let_in = ? WHERE id = ?").run(letIn === true ? 1 : 0, id);
+    this.db.query("UPDATE devices SET agents_let_in = ?, agents_asked_at = NULL WHERE id = ?").run(letIn === true ? 1 : 0, id);
   }
 
-  insertDevice({ id, name, personId, joinedAt, lastSeenAt }: Omit<Device, "agentsLetIn">, tokenHash: string) {
+  /** Whether the device began to wait just now, rather than having waited already. */
+  markDeviceAgentsAsked(id: string, at: number) {
+    return this.db.query("UPDATE devices SET agents_asked_at = ? WHERE id = ? AND agents_let_in = 0 AND agents_asked_at IS NULL").run(at, id).changes > 0;
+  }
+
+  clearDeviceAgentsAsked(id: string) {
+    this.db.query("UPDATE devices SET agents_asked_at = NULL WHERE id = ?").run(id);
+  }
+
+  insertDevice({ id, name, personId, joinedAt, lastSeenAt }: Omit<Device, "agentsLetIn" | "agentsAskedAt">, tokenHash: string) {
     this.db
       .query("INSERT INTO devices (id, name, person_id, token_hash, joined_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, name, personId, tokenHash, joinedAt, lastSeenAt);

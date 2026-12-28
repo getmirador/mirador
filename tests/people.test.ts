@@ -152,7 +152,7 @@ test("the devices that joined before devices belonged to people are the owner's"
 
   const store = new Store(path);
 
-  expect(store.listDevices()).toEqual([{ id: "phone", name: "Phone", personId: store.ownerId(), joinedAt: 1, lastSeenAt: 2, agentsLetIn: false }]);
+  expect(store.listDevices()).toEqual([{ id: "phone", name: "Phone", personId: store.ownerId(), joinedAt: 1, lastSeenAt: 2, agentsLetIn: false, agentsAskedAt: null }]);
   store.close();
 });
 

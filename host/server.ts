@@ -3461,6 +3461,9 @@ export function startServer(services: HostServices) {
         if (device) devices.setAgentsLetIn(device.id, message.letIn);
         return sendDevicesToEveryPage();
       }
+      case "device.dismiss-agents-asking":
+        devices.dismissAgentsAsking(message.deviceId);
+        return sendDevicesToEveryPage();
       case "settings.set-public-address":
         return reply({ type: "settings.saved", requestId: message.requestId, ...problemSaving(() => savePublicAddressFromSettings(message.address)) });
       case "settings.set-network":
@@ -3952,6 +3955,7 @@ export function startServer(services: HostServices) {
       if (!device) return new Response("unauthorized", { status: 401 });
       if (path !== "/agents/access" && !device.agentsLetIn) {
         console.log(`agents of “${device.name}” were refused, as they aren't let in`);
+        if (devices.agentsAskedIn(device.id)) sendDevicesToEveryPage();
         return new Response(AGENTS_NOT_LET_IN, { status: 403 });
       }
       // The network and tunnel listeners close a request that is quiet for 10 s, and starting an agent can take longer.

@@ -265,6 +265,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "address.serve": true,
   "device.revoke": true,
   "device.set-agents-let-in": true,
+  "device.dismiss-agents-asking": true,
   "join-request.approve": true,
   "join-request.deny": true,
   "browser-reader.let-in": true,
