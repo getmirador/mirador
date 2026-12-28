@@ -181,7 +181,7 @@ import type { NoticeAbout } from "../shared/notices.ts";
 import { noticeText } from "./notice-text.ts";
 import { errorText } from "./problem-text.ts";
 import { statusDetailOf } from "./status-detail.ts";
-import { formatClockTime, formatDuration, formatFullTime } from "./timestamps.ts";
+import { formatClockTime, formatDuration, formatFullTime, formatResetTime } from "./timestamps.ts";
 import { useSpellCheck } from "./spell-check.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 import { FullscreenToggle, PaneGrip, usePaneFullscreen } from "./Workspace.tsx";
@@ -474,6 +474,9 @@ const CanvasShowsEdits = createContext(false);
 
 /** Whether the agent is at work in the conversation, so a failed turn cannot be tried again yet. */
 const ConversationBusy = createContext(false);
+
+/** The error whose failed turn can go on with another profile, and that profile. */
+const FallbackAfterError = createContext<{ errorSeq: number; profile: Profile } | null>(null);
 
 /** Read by someone other than the machine's owner: nothing in the timeline then acts on the conversation or opens files on the owner's machine. */
 const OnlyReadsTimeline = createContext(false);
@@ -1504,10 +1507,17 @@ function TimelineEntry({ block, conversationId, harness, canRewind, endsReply }:
 function FailedTurnLine({ message, conversationId, errorSeq }: { message: string; conversationId: string; errorSeq: number }) {
   const busy = useContext(ConversationBusy);
   const onlyReads = useContext(OnlyReadsTimeline);
+  const fallback = useContext(FallbackAfterError);
+  const goesOn = !busy && !onlyReads;
   return (
     <div className="error-line try-again-line">
       <span>{message}</span>
-      {!busy && !onlyReads && (
+      {goesOn && fallback?.errorSeq === errorSeq && (
+        <button type="button" data-hint={hints.continueOnFallback} onClick={() => connection.send({ type: "conversation.try-again", conversationId, errorSeq, onProfileId: fallback.profile.id })}>
+          {words.usageLimit.continueOn(fallback.profile.name)}
+        </button>
+      )}
+      {goesOn && (
         <button type="button" data-hint={hints.tryAgain} onClick={() => connection.send({ type: "conversation.try-again", conversationId, errorSeq })}>
           {words.entry.tryAgain}
         </button>
@@ -1611,14 +1621,14 @@ export function useScrollAnchor() {
     });
     resizes.observe(timeline);
     /**
-     * A section the reader opens or closes, or whose text arrives once it opens, leaves the view where it is, and
-     * whether they are at the bottom is taken anew.
+     * A section the reader opens or closes, or whose text arrives once it opens, and a code block they wrap, whose button
+     * then changes its label, leave the view where it is, and whether they are at the bottom is taken anew.
      */
     const elementOf = (node: Node) => (node instanceof Element ? node : node.parentElement);
-    const fromOpen = (record: MutationRecord) =>
-      record.type === "attributes" || Boolean(elementOf(record.target)?.closest("details.raw[data-fetched]"));
+    const madeByTheReader = (record: MutationRecord) =>
+      record.type === "attributes" || Boolean(elementOf(record.target)?.closest("details.raw[data-fetched], .code-actions"));
     const changes = new MutationObserver((records) => {
-      if (!records.every(fromOpen)) return followGrowth();
+      if (!records.every(madeByTheReader)) return followGrowth();
       if (timeline.clientHeight) rememberPlaceIn(timeline);
       heightSeen.current = timeline.scrollHeight;
     });
@@ -1868,13 +1878,17 @@ export function QueuedMessages({
   );
 }
 
-const weekday = new Intl.DateTimeFormat(locale, { weekday: "long" });
-const resetTime = (at: number) => (new Date(at).toDateString() === new Date().toDateString() ? formatClockTime(at) : `${weekday.format(at)} ${formatClockTime(at)}`);
-
 function usageLimitStatus({ resetsAt, continuesAt }: UsageLimitWait) {
-  if (continuesAt !== null) return words.usageLimit.continuesAt(resetTime(continuesAt));
-  if (resetsAt !== null) return words.usageLimit.resetsAt(resetTime(resetsAt));
+  if (continuesAt !== null) return words.usageLimit.continuesAt(formatResetTime(continuesAt));
+  if (resetsAt !== null) return words.usageLimit.resetsAt(formatResetTime(resetsAt));
   return words.usageLimit.reached;
+}
+
+const fallbackOffered = ({ usageLimit }: Conversation, profiles: Profile[]) => profiles.find(({ id }) => id === usageLimit?.fallbackProfileId);
+
+function fallbackAfterErrorIn({ fallbackAfterError }: Conversation, profiles: Profile[]) {
+  const profile = profiles.find(({ id }) => id === fallbackAfterError?.profileId);
+  return fallbackAfterError && profile ? { errorSeq: fallbackAfterError.errorSeq, profile } : null;
 }
 
 const whoHears = (wait: JobWait) => (wait.resume ? words.jobs.agentGets : words.jobs.youAreTold);
@@ -2237,10 +2251,15 @@ function DelegatedTaskRow({ task, profile }: { task: Conversation; profile: stri
   );
 }
 
-function UsageLimitNotice({ conversationId, wait }: { conversationId: string; wait: UsageLimitWait }) {
+function UsageLimitNotice({ conversationId, wait, fallback }: { conversationId: string; wait: UsageLimitWait; fallback: Profile | undefined }) {
   return (
     <section className="usage-limit" aria-label={words.usageLimit.label}>
       <span data-hint={hints.usageLimit}>{usageLimitStatus(wait)}</span>
+      {fallback && (
+        <button type="button" data-hint={hints.continueOnFallback} onClick={() => connection.send({ type: "conversation.usage-limit.continue", conversationId, onProfileId: fallback.id })}>
+          {words.usageLimit.continueOn(fallback.name)}
+        </button>
+      )}
       <button type="button" data-hint={hints.continueAfterUsageLimit} onClick={() => connection.send({ type: "conversation.usage-limit.continue", conversationId })}>
         {words.usageLimit.continueNow}
       </button>
@@ -2277,8 +2296,8 @@ const busyPlaceholders: Record<EnterWhileBusy, string> = {
   "after-turn": words.composer.busyAfterTurn,
 };
 
-function busyPlaceholder(canSteer: boolean, enterWhileBusy: EnterWhileBusy, escStops: EscStops) {
-  const escDoes = escStops === "never" ? null : words.composer.escStopsIt[escStops];
+function busyPlaceholder(canSteer: boolean, enterWhileBusy: EnterWhileBusy, escStops: EscStops, asksBeforeStopping: boolean) {
+  const escDoes = escStops === "never" ? null : words.composer.escStopsIt[asksBeforeStopping ? "twice" : escStops];
   if (!canSteer) return words.composer.busyNoSteer(escDoes);
   const other = enterWhileBusy === "steer" ? "after-turn" : "steer";
   return words.composer.busy(busyPlaceholders[enterWhileBusy], keyLabels().option, busyPlaceholders[other], escDoes);
@@ -2437,6 +2456,12 @@ function Composer({
     clearTimeout(escDisarmTimer.current);
     escArmedUntil.current = 0;
     setEscArmed(false);
+  };
+  const armEsc = () => {
+    setEscArmed(true);
+    escArmedUntil.current = Date.now() + ESC_AGAIN_MS;
+    clearTimeout(escDisarmTimer.current);
+    escDisarmTimer.current = setTimeout(disarmEsc, ESC_AGAIN_MS);
   };
   /** A hidden conversation keeps its state but loses its effects, so this also runs when it shows again. */
   useEffect(() => {
@@ -2876,7 +2901,7 @@ function Composer({
   const placeholder = busy
     ? stopStage === "force"
       ? words.composer.notResponding
-      : busyPlaceholder(canSteer, enterWhileBusy, escStops)
+      : busyPlaceholder(canSteer, enterWhileBusy, escStops, asksBeforeStopping)
     : words.composer.idle(harnessLabels[conversation.harness]);
   const typed = (value: string, caret: number) => {
     setText(value);
@@ -2902,16 +2927,12 @@ function Composer({
     } else if (event.key === "Escape" && busy && !event.nativeEvent.isComposing) {
       event.preventDefault();
       const action = escapeAction(escStops, escArmedUntil.current, Date.now(), event.repeat);
+      if (action === "arm") armEsc();
       if (asksBeforeStopping) {
         if (action !== "ignore") setStopConfirmRequest({});
       } else if (action === "stop") {
         disarmEsc();
         stop();
-      } else if (action === "arm") {
-        setEscArmed(true);
-        escArmedUntil.current = Date.now() + ESC_AGAIN_MS;
-        clearTimeout(escDisarmTimer.current);
-        escDisarmTimer.current = setTimeout(disarmEsc, ESC_AGAIN_MS);
       }
     } else if (event.key === "Escape" && stoppedEdit.editing) {
       event.preventDefault();
@@ -2922,7 +2943,7 @@ function Composer({
   return (
     <div ref={messageArea} className="composer-area">
       <ComposerGrip textarea={textarea} />
-      {conversation.usageLimit && <UsageLimitNotice conversationId={conversation.id} wait={conversation.usageLimit} />}
+      {conversation.usageLimit && <UsageLimitNotice conversationId={conversation.id} wait={conversation.usageLimit} fallback={fallbackOffered(conversation, profiles)} />}
       {conversation.asyncTasks.length > 0 && <BackgroundTasks conversationId={conversation.id} tasks={conversation.asyncTasks} />}
       {delegatedTasks.length > 0 && <DelegatedTasks conversationId={conversation.id} tasks={delegatedTasks} profiles={profiles} />}
       {conversation.jobWaits.length > 0 && <JobWaits conversationId={conversation.id} waits={conversation.jobWaits} />}
@@ -3087,6 +3108,8 @@ function Composer({
               hint={hints.stopEndsCommands(commandsStopEnds)}
               armedText={words.composer.stopAndEndCommands(commandsStopEnds.length)}
               armedHint={hints.stopEndsCommandsArmed(commandsStopEnds)}
+              requestedHint={hints.stopEndsCommandsArmedByEsc(commandsStopEnds)}
+              confirmsOnEscape
               armRequest={stopConfirmRequest}
               onArmedChange={(armed) => armed && setStopConfirmRequest(null)}
               shortcut={escStops === "never" ? undefined : shortcuts.stop || undefined}
@@ -3251,6 +3274,7 @@ export function ChatPanel({
     () => ({ inSandbox: sandbox.sandboxed, profileSandboxSignedIn: Boolean(profiles.find(({ id }) => id === conversation.profileId)?.sandboxSignedIn) }),
     [sandbox.sandboxed, profiles, conversation.profileId],
   );
+  const fallbackAfterError = useMemo(() => fallbackAfterErrorIn(conversation, profiles), [conversation.fallbackAfterError?.errorSeq, conversation.fallbackAfterError?.profileId, profiles]);
   const sandboxOfChat = sandbox.sandboxed ? { owner: workspaceSandbox(conversation.workspaceId), setting: sandbox.setting, questions: sandbox.networkQuestions } : null;
   const { endsOfTurns, reached } = useTurnsOf(timeline, sandboxOfChat, conversation.id);
   const timelineNow = useRef(timeline);
@@ -3349,6 +3373,7 @@ export function ChatPanel({
                       <SubagentToShow.Provider value={subagentToShow}>
                         <ForkThroughTurn.Provider value={!side && canFork(conversation, open) ? onFork : null}>
                           <SandboxSignInContext.Provider value={sandboxSignIn}>
+                          <FallbackAfterError.Provider value={fallbackAfterError}>
                           <TurnsReachedOfTimeline.Provider value={reached}>
                           <div className="timeline" ref={ref} onScroll={onTimelineScroll}>
                             {!open.loaded && <div className="notice-line">{words.timeline.loading}</div>}
@@ -3392,6 +3417,7 @@ export function ChatPanel({
                             {side && <SendToMainChat parent={side.parent} timeline={timeline} busy={busy} />}
                           </div>
                           </TurnsReachedOfTimeline.Provider>
+                          </FallbackAfterError.Provider>
                           </SandboxSignInContext.Provider>
                         </ForkThroughTurn.Provider>
                       </SubagentToShow.Provider>

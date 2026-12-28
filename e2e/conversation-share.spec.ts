@@ -94,7 +94,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
   await signIn(reader, readers);
   await nameOwnProfile(reader, "Dora");
   await addWorkspace(reader, readers.projectDir);
-  const readersView = reader.frameLocator('iframe[title="Ann\'s machine"]');
+  const readersView = reader.frameLocator('iframe[aria-label="Ann\'s machine"]');
   const shared = readersView.locator(".shared-conversation");
   const readersPage = readersView.frameLocator(".canvas-panel:visible .canvas-frame.show iframe").locator("#plan");
 
@@ -194,7 +194,7 @@ test("the owner shares a conversation with a person, who reads it live from thei
   });
 
   const eve = await browser.newPage();
-  const evesView = eve.frameLocator('iframe[title="Ann\'s machine"]');
+  const evesView = eve.frameLocator('iframe[aria-label="Ann\'s machine"]');
 
   await test.step("the owner shares it again from the palette, its replies alone, with another reader", async () => {
     await page.keyboard.press("Control+KeyK");
@@ -367,7 +367,7 @@ test("the conversation a room began as, titled with nothing but the owner's fold
   const reader = await browser.newPage();
   await signIn(reader, readers);
   await joinRoom(reader, invite);
-  const readersView = reader.frameLocator('iframe[title="Ann\'s machine"]');
+  const readersView = reader.frameLocator('iframe[aria-label="Ann\'s machine"]');
   await expect(readersView.locator(".shared-conversation .message.agent")).toHaveText(["About the folder."]);
 
   await sharedBadge(page).click();
@@ -393,7 +393,7 @@ test("shown in the room it becomes, the conversation sits read only above the ro
   const reader = await browser.newPage();
   await signIn(reader, readers);
   await joinRoom(reader, invite);
-  const readersView = reader.frameLocator('iframe[title="Ann\'s machine"]');
+  const readersView = reader.frameLocator('iframe[aria-label="Ann\'s machine"]');
   await expect(readersView.locator(".shared-conversation:visible .message.agent")).toHaveText(["Before the room."]);
 
   await test.step("the owner turns it into a room with the conversation shown there, as the dialog offers at first", async () => {
@@ -449,7 +449,7 @@ test("shown in the room it becomes, the conversation sits read only above the ro
     const later = await browser.newPage();
     await signIn(later, secondReaders);
     await joinRoom(later, roomInvite);
-    const latersView = later.frameLocator('iframe[title="Ann\'s machine"]');
+    const latersView = later.frameLocator('iframe[aria-label="Ann\'s machine"]');
     await expect(latersView.locator("[data-started-from-in-room]:visible .message.agent")).toHaveText(["Before the room."]);
     await expect(latersView.locator(".room-timeline:visible")).toContainText("Now in the room.");
     await later.close();
@@ -487,7 +487,7 @@ test("a multi-seat share invite brings readers to the door, marks the Shared bad
 
   const dora = await browser.newPage();
   await signIn(dora, readers);
-  const dorasView = dora.frameLocator('iframe[title="Ann\'s machine"]');
+  const dorasView = dora.frameLocator('iframe[aria-label="Ann\'s machine"]');
 
   await test.step("a reader knocks and waits at the door; clicking the knock notification opens the conversation's share dialog, where the owner lets them in", async () => {
     const join = await joinRoom(dora, invite);

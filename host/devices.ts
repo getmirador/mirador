@@ -68,7 +68,7 @@ export class DeviceService {
   admit(name: string, personId: string): { device: Device; token: string } {
     const now = this.now();
     const token = newToken();
-    const device = { id: crypto.randomUUID(), name, personId, joinedAt: now, lastSeenAt: now };
+    const device = { id: crypto.randomUUID(), name, personId, joinedAt: now, lastSeenAt: now, agentsLetIn: false };
     this.store.insertDevice(device, hashed(token));
     return { device, token };
   }
@@ -85,6 +85,11 @@ export class DeviceService {
 
   list() {
     return this.store.listDevices();
+  }
+
+  /** A person's device never runs the owner's agents, so only one of the owner's can be let in. */
+  setAgentsLetIn(deviceId: string, letIn: boolean) {
+    if (this.store.findDevice(deviceId)?.personId === this.store.ownerId()) this.store.setDeviceAgentsLetIn(deviceId, letIn);
   }
 
   revoke(deviceId: string) {

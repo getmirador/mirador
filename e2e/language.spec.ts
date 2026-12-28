@@ -34,6 +34,7 @@ test("choosing Magyar in Settings shows Mirador in Hungarian after the page relo
     "Terminál",
     "Vászon",
     "Elrendezés",
+    "Billentyűparancsok",
     "Készülékek",
     "Értesítések",
     "Exportálás és importálás",
@@ -147,6 +148,7 @@ test("Español in Settings shows Mirador in Spanish", async ({ page }) => {
     "Terminal",
     "Lienzo",
     "Diseño",
+    "Atajos",
     "Dispositivos",
     "Notificaciones",
     "Exportar e importar",
@@ -187,7 +189,7 @@ test("简体中文 in Settings shows Mirador in Simplified Chinese, and a Tradit
   await expect(sidebar.getByRole("heading", { name: "工作区" })).toBeVisible();
   await sidebar.getByRole("button", { name: "设置…" }).click();
   const settings = page.getByRole("dialog", { name: "设置" });
-  await expect(settings.getByRole("tab")).toHaveText(["外观", "对话", "对话记录", "模板", "文件和链接", "Host", "电脑", "语音", "媒体", "终端", "画布", "布局", "设备", "通知", "导出和导入", "关于"]);
+  await expect(settings.getByRole("tab")).toHaveText(["外观", "对话", "对话记录", "模板", "文件和链接", "Host", "电脑", "语音", "媒体", "终端", "画布", "布局", "快捷键", "设备", "通知", "导出和导入", "关于"]);
   await expect(settings.getByRole("radiogroup", { name: "主题" }).getByRole("radio")).toHaveText(["浅色", "深色", "跟随系统"]);
 
   await Promise.all([page.waitForEvent("load"), settings.getByLabel("语言").selectOption("en")]);
@@ -204,7 +206,7 @@ test.describe("with a Swiss German browser", () => {
     await expect(sidebar.getByRole("heading", { name: "Arbeitsbereiche" })).toBeVisible();
     await sidebar.getByRole("button", { name: "Einstellungen…" }).click();
     const einstellungen = page.getByRole("dialog", { name: "Einstellungen" });
-    await expect(einstellungen.getByRole("tab")).toHaveText(["Darstellung", "Unterhaltungen", "Verlauf", "Vorlagen", "Dateien und Links", "Host", "Computer", "Stimme", "Medien", "Terminal", "Canvas", "Layout", "Geräte", "Benachrichtigungen", "Export und Import", "Über"]);
+    await expect(einstellungen.getByRole("tab")).toHaveText(["Darstellung", "Unterhaltungen", "Verlauf", "Vorlagen", "Dateien und Links", "Host", "Computer", "Stimme", "Medien", "Terminal", "Canvas", "Layout", "Tastenkürzel", "Geräte", "Benachrichtigungen", "Export und Import", "Über"]);
     await expect(einstellungen.getByRole("radiogroup", { name: "Design" }).getByRole("radio")).toHaveText(["Hell", "Dunkel", "Wie das System"]);
 
     await Promise.all([page.waitForEvent("load"), einstellungen.getByLabel("Sprache").selectOption("en")]);

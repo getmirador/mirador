@@ -61,7 +61,7 @@ test("someone with no name is asked for one wherever they join a room: under Joi
     await expect(dialog).toHaveCount(0);
   });
 
-  await expect(visitor.frameLocator('iframe[title="Ann\'s machine"]').getByRole("heading", { name: "# Garden" })).toBeVisible();
+  await expect(visitor.frameLocator('iframe[aria-label="Ann\'s machine"]').getByRole("heading", { name: "# Garden" })).toBeVisible();
 
   await test.step("the room shows the person by the name they gave", () => expectPeopleInGarden(page, ["Dora"]));
 
@@ -81,7 +81,7 @@ test("someone with no name is asked for one wherever they join a room: under Joi
     await expect(dialog).toHaveCount(0);
   });
 
-  const frame = visitor.frameLocator('iframe[title="Ann\'s machine"]');
+  const frame = visitor.frameLocator('iframe[aria-label="Ann\'s machine"]');
 
   await test.step("added again under Machines from a room invite's link, the machine asks for a name too, while the profile has none", async () => {
     await clearOwnName(visitor);

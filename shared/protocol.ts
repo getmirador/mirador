@@ -91,6 +91,7 @@ import type { ChangeList, ChangeScope, Committable, FileChanges, Landable, Lande
 import type { ConversationOrder } from "./conversation-order.ts";
 import type { ConfigFileStatus, SettingsImportReport, SettingsPlan } from "./settings-file.ts";
 import type { HostProblem } from "./host-problems.ts";
+import type { AccountState, GuidedStart, StarterAccount } from "./guided-start.ts";
 import type { ShareLasting, ShareVisibility } from "./shares.ts";
 import type { PageLibraries } from "./canvas-export.ts";
 import type { InviteTunnel } from "./tunnel.ts";
@@ -122,6 +123,8 @@ export interface TerminalSplit {
 export const TOKEN_COOKIE = "mirador_token";
 /** The header the phone sends its token in, as no page it shows can set a header on the phone's own requests. */
 export const TOKEN_HEADER = "mirador-token";
+/** The agent session `mirador` runs in, which it says when it asks about the user's other computers. */
+export const AGENT_SESSION_HEADER = "mirador-agent-session";
 /** How the host closes the sockets of a person it took out of the last room they were in, whose devices it revoked with that. */
 export const OUT_OF_ROOMS_CLOSE_CODE = 4410;
 /**
@@ -147,7 +150,7 @@ export const DESKTOP_APP_CODE_PARAMETER = "desktop-app-code";
 /** Whose plugin settings a plugin describes: a profile as the Profiles dialog holds it, or a conversation. */
 export type SettingsDescribed = { profile: ProfileDraft } | { conversationId: string };
 
-export type ProfileDraft = Pick<Profile, "name" | "harness" | "environment" | "prelaunch" | "model" | "mode" | "effort" | "bypassPermissions" | "askMode" | "idleCompaction" | "keepCacheWarm" | "freeModel" | "color" | "pluginSettings" | "pluginsOff"> & { id?: string };
+export type ProfileDraft = Pick<Profile, "name" | "harness" | "environment" | "prelaunch" | "model" | "mode" | "effort" | "bypassPermissions" | "askMode" | "idleCompaction" | "keepCacheWarm" | "freeModel" | "usageLimitFallback" | "color" | "pluginSettings" | "pluginsOff"> & { id?: string };
 
 /** What a profile editor's test found: what the agent offers, or why it could not say. */
 export type ProfileTestResult =
@@ -243,6 +246,12 @@ export type ClientMessage =
   | { type: "profile.choices.get"; requestId: string; profileId: string }
   /** Starts the agent the draft describes, which need not be saved, and asks what it offers. */
   | { type: "profile.test"; requestId: string; profile: ProfileDraft }
+  /** What the first screen offers: which accounts' programs are installed and signed in here, and how setting one up goes. */
+  | { type: "guided-start.look" }
+  /** Installs the account's program if it is missing, signs it in if it is signed out, and makes its profile. */
+  | { type: "guided-start.begin"; account: StarterAccount }
+  | { type: "guided-start.paste-code"; code: string }
+  | { type: "guided-start.cancel" }
   /** A plugin's check of what the Profiles dialog holds for it, saved or not; answered with "plugin.profile-checked". */
   | { type: "plugin.check-profile"; requestId: string; plugin: string; profile: ProfileDraft }
   /** What a plugin says its settings will do: those the Profiles dialog holds, saved or not, or a conversation's own; answered with "plugin.settings-described". */
@@ -400,8 +409,8 @@ export type ClientMessage =
   | { type: "images.discard"; conversationId: string; imageIds: string[] }
   | { type: "conversation.queue.move"; conversationId: string; messageId: string; beforeMessageId: string | null }
   | { type: "conversation.queue.set-after-turn"; conversationId: string; messageId: string; afterTurn: boolean }
-  | { type: "conversation.usage-limit.continue"; conversationId: string }
-  | { type: "conversation.try-again"; conversationId: string; errorSeq: number }
+  | { type: "conversation.usage-limit.continue"; conversationId: string; onProfileId?: string }
+  | { type: "conversation.try-again"; conversationId: string; errorSeq: number; onProfileId?: string }
   | { type: "conversation.usage-limit.stop-waiting"; conversationId: string }
   | { type: "conversation.job-wait.stop"; conversationId: string; waitId: string }
   | { type: "conversation.plan-usage-alert.stop"; conversationId: string; alertId: string }
@@ -430,8 +439,8 @@ export type ClientMessage =
   | { type: "conversation.set-config"; conversationId: string; configId: string; value: string | boolean }
   | { type: "permission.respond"; conversationId: string; permissionId: string; optionId: string | null }
   | { type: "ask.answer"; itemId: string; label: string; picked?: PickedSeveral; note?: string; answers?: AskAnswerEntry[] }
-  /** How a page rendered: one the agent showed, or a question's `askPage`. */
-  | { type: "canvas.report"; itemId: string; errors: string[]; spills?: PageSpills; askPage?: AskPage }
+  /** How a page rendered: one the agent showed, or a question's `askPage`. `late`: errors it threw after that, as in a click handler. */
+  | { type: "canvas.report"; itemId: string; errors: string[]; spills?: PageSpills; askPage?: AskPage; late?: true }
   /**
    * The page shows this app's document, and gets its state on every change until it unsubscribes. A phone from before each
    * conversation had a document of its own names no document in this or the view's other messages, and gets the one a
@@ -570,6 +579,8 @@ export type ClientMessage =
   | { type: "address.find"; requestId: string }
   | { type: "address.serve"; requestId: string }
   | { type: "device.revoke"; deviceId: string }
+  /** Whether `mirador` commands of that computer may use this Mirador; a computer can't let its own in. */
+  | { type: "device.set-agents-let-in"; deviceId: string; letIn: boolean }
   /** number is what the approver typed: the number the device asking shows. */
   | { type: "join-request.approve"; requestId: string; joinRequestId: string; number: string }
   | { type: "join-request.deny"; joinRequestId: string }
@@ -928,6 +939,9 @@ export type ServerMessage =
   /** What the profile's agent said it offers; null when it was not there to answer. */
   | { type: "profile.choices.got"; requestId: string; profileId: string; configOptions: SessionConfigOption[] | null }
   | { type: "profile.tested"; requestId: string; result: ProfileTestResult }
+  /** Only to the owner's pages that sent `guided-start.look`, as older apps know neither. */
+  | { type: "guided-start.accounts"; accounts: AccountState[] }
+  | { type: "guided-start.changed"; guidedStart: GuidedStart | null }
   /** The plugin's answer, or the problem it found. */
   | { type: "plugin.profile-checked"; requestId: string; answer: string | null; problem: string | null }
   | { type: "plugin.settings-described"; requestId: string; text: string | null }

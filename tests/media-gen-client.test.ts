@@ -25,6 +25,7 @@ import {
   inferAspectRatioFromSize,
   listOpenAIAudioVoices,
   maskOpenAIImage,
+  MAX_MEDIA_IMAGE_BYTES,
   MediaFatalError,
   parseOpenAIShapeStatus,
   safeFetchDownload,
@@ -1125,6 +1126,19 @@ describe("OpenAI / Radiance provider", () => {
       expect(byId[id]?.capabilities.imageGeneration).toBeUndefined();
     }
     expect(byId["sdxl-turbo"]?.capabilities.imageGeneration).toBe(true);
+  });
+
+  test("an upscale bigger than a reference image may be comes in as a link too", async () => {
+    const upscaled = new Uint8Array(MAX_MEDIA_IMAGE_BYTES + 1);
+    upscaled.set(PNG_BYTES);
+    const server = serve((req) =>
+      new URL(req.url).pathname === "/upscaled.png" ? new Response(upscaled) : Response.json({ data: [{ url: new URL("/upscaled.png", req.url).href }] }),
+    );
+    const endpoint: MediaProviderEndpoint = { provider: "openai", url: `http://127.0.0.1:${server.port}`, apiKey: "" };
+
+    const result = await upscaleOpenAIImage(endpoint, { model: "kandinsky-imagesr", image: { bytes: PNG_BYTES, mimeType: "image/png", ext: "png" }, scale: 4 });
+
+    expect(result.bytes.byteLength).toBe(upscaled.byteLength);
   });
 
   test("upscaleOpenAIImage sends filter multipart form without prompt/stream/n and returns metadata", async () => {

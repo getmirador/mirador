@@ -82,6 +82,10 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "profile.turn-plugin": true,
   "profile.choices.get": true,
   "profile.test": true,
+  "guided-start.look": true,
+  "guided-start.begin": true,
+  "guided-start.paste-code": true,
+  "guided-start.cancel": true,
   "plugin.check-profile": true,
   "plugin.describe-settings": true,
   "prompt-template.save": true,
@@ -258,6 +262,7 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "address.find": true,
   "address.serve": true,
   "device.revoke": true,
+  "device.set-agents-let-in": true,
   "join-request.approve": true,
   "join-request.deny": true,
   "browser-reader.let-in": true,
@@ -583,6 +588,7 @@ async function routesRefusedTo(token: string) {
       .replace(":seq", "1")
       .replace(":index", "0")
       .replace(":sessionId", "session")
+      .replace(":machine", "machine")
       .replace(":id", "request");
   const refused: string[] = [];
   for (const [path, method] of routes) {

@@ -186,6 +186,65 @@ describe("importing settings", () => {
     expect(report.problems).toEqual([{ code: "settings-profile-missing", neededBy: "work", profile: "gone" }]);
   });
 
+  test("the profile to go on with at a usage limit is found by name, also one later in the file, and is then here as the file has it", async () => {
+    const store = aStore();
+    const text = textOf({
+      profiles: [
+        { name: "work", harness: "claude", usageLimitFallback: { profile: "spare", withoutAsking: true } },
+        { name: "spare", harness: "pi" },
+      ],
+    });
+
+    const report = await bringInAll(importInto(store), text);
+
+    expect(report.problems).toEqual([]);
+    expect(profileNamed(store, "work")!.usageLimitFallback).toEqual({ profileId: profileNamed(store, "spare")!.id, withoutAsking: true });
+    expect(itemsIn((await importInto(store).plan(text)).items, "same")).toEqual(["profile work", "profile spare"]);
+  });
+
+  test("a usage limit fallback the file leaves out stays as it is here, and null takes it away", async () => {
+    const store = aStore();
+    const spare = aProfile({ name: "spare" });
+    const usageLimitFallback = { profileId: spare.id, withoutAsking: true };
+    [spare, aProfile({ name: "work", usageLimitFallback })].forEach((profile) => store.saveProfile(profile));
+    const fileWith = (fields: object) => textOf({ profiles: [{ name: "work", harness: "claude", model: "opus", ...fields }] });
+
+    await bringInAll(importInto(store), fileWith({}));
+    expect(profileNamed(store, "work")).toMatchObject({ model: "opus", usageLimitFallback });
+
+    const { items } = await importInto(store).plan(fileWith({ usageLimitFallback: null }));
+    expect(items.map(({ differs }) => differs)).toEqual([["usageLimitFallback"]]);
+    await bringInAll(importInto(store), fileWith({ usageLimitFallback: null }));
+    expect(profileNamed(store, "work")).not.toHaveProperty("usageLimitFallback");
+  });
+
+  test("a profile to go on with that is nowhere is named as missing, and leaves the one here", async () => {
+    const store = aStore();
+    const spare = aProfile({ name: "spare" });
+    const usageLimitFallback = { profileId: spare.id, withoutAsking: true };
+    const pluginSettings = { delegate: { to: spare.id } };
+    [spare, aProfile({ name: "work", usageLimitFallback, pluginSettings }), aProfile({ name: "home", usageLimitFallback, pluginSettings })].forEach((profile) => store.saveProfile(profile));
+    const text = textOf({
+      profiles: [
+        { name: "work", harness: "claude", usageLimitFallback: { profile: "gone", withoutAsking: false }, pluginSettings: { delegate: { to: { profile: "spare" } } } },
+        { name: "home", harness: "claude", usageLimitFallback: { profile: "spare", withoutAsking: true }, pluginSettings: { delegate: { to: { profile: "lost" } } } },
+      ],
+    });
+
+    const { items } = await importInto(store).plan(text);
+    const report = await bringInAll(importInto(store), text);
+
+    expect(items.map(({ name, differs }) => [name, differs])).toEqual([
+      ["work", ["usageLimitFallback"]],
+      ["home", ["pluginSettings"]],
+    ]);
+    expect(report.problems).toEqual([
+      { code: "settings-profile-missing", neededBy: "work", profile: "gone" },
+      { code: "settings-profile-missing", neededBy: "home", profile: "lost" },
+    ]);
+    expect(profileNamed(store, "work")!.usageLimitFallback).toEqual(usageLimitFallback);
+  });
+
   test("a workspace whose folder isn't here stays out, and no folder is made for it", async () => {
     const store = aStore();
     const root = aFolder();

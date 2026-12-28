@@ -28,7 +28,7 @@ export interface UsageProfile {
  * A read-only connection, or where the database's -wal and -shm files are missing, which a read-only connection can't
  * make (sqlite3 deletes them when it closes the database last), one that may only read.
  */
-function readOnlyConnection(databasePath: string): Database {
+export function readOnlyConnection(databasePath: string): Database {
   const readOnly = new Database(databasePath, { readonly: true });
   try {
     readOnly.query("SELECT 1 FROM sqlite_master LIMIT 1").get();
@@ -36,8 +36,13 @@ function readOnlyConnection(databasePath: string): Database {
   } catch {
     readOnly.close();
     const readingOnly = new Database(databasePath, { readwrite: true, create: false });
-    readingOnly.run("PRAGMA query_only = ON");
-    return readingOnly;
+    try {
+      readingOnly.run("PRAGMA query_only = ON");
+      return readingOnly;
+    } catch (error) {
+      readingOnly.close();
+      throw error;
+    }
   }
 }
 

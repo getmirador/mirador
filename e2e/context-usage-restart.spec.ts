@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, reloadFromRestartedHost, sendMessage, signIn, startConversation, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
+import { addWorkspace, createProfile, reloadFromRestartedHost, sendMessage, signIn, startConversation, waitForOpencodesScriptedModel, waitForTurnToEnd, conversationSettings } from "./helpers.ts";
 import { ScriptedModel, scriptedOpencodeEnvironment } from "./scripted-model.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -27,6 +27,7 @@ test("an opencode conversation's context meter survives a host restart, which is
   await dialog.getByRole("button", { name: "Close" }).click();
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${PROFILE} · opencode` });
   await startConversation(page);
+  await waitForOpencodesScriptedModel(page);
 
   await sendMessage(page, "fill the context");
   await waitForTurnToEnd(page);

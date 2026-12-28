@@ -14,6 +14,8 @@ export interface PluginCommand extends SlashCommand {
   plugin: string;
 }
 
+export const isSlashCommand = (message: string) => message.trimStart().startsWith("/");
+
 /** What is typed after the `/` while the message is only a command name being written; null otherwise. */
 export function slashQuery(text: string): string | null {
   return /^\/(\S*)$/.exec(text)?.[1] ?? null;

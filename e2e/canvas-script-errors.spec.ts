@@ -158,6 +158,25 @@ test("a page's script errors reach the agent: one the browser hides says so, non
     await sendAndWait(page, "And on");
     expect(agentSaw().match(/after your show call had returned/g)).toHaveLength(1);
   });
+
+  await test.step("a page that throws only once the user works with it tells the agent with the next message, once however often it throws the same, and stays as the user left it", async () => {
+    const html = `<button onclick="this.textContent = 'Clicked ' + ++clicks; for (let time = 0; time < 25; time++) reportError(new Error('No total for ' + (clicks < 3 ? 'May' : 'June')))">Total</button><script>let clicks = 0;</script>`;
+    const result = await showUntilReported(conversationId, "Totals", html);
+    expect(result).toContain("it rendered without script errors.");
+    const total = page.locator(".canvas-frame.show iframe").contentFrame().getByRole("button");
+    await total.click();
+    await total.click();
+    await expect(pageErrors(page)).toHaveText([/Error: No total for May/]);
+
+    await sendAndWait(page, "How do the totals look?");
+    expect(agentSaw()).toMatch(/The page "Totals" \(canvas item [\w-]+\) reported errors after your show call had returned:\n- [^\n]*Error: No total for May[^\n]*\n\nHow do the totals look\?\n/);
+    await expect(total, "the page isn't drawn anew as its error is kept or told").toHaveText("Clicked 2");
+
+    await total.click();
+    await sendAndWait(page, "And June?");
+    expect(agentSaw()).toMatch(/after your show call had returned:\n- [^\n]*Error: No total for June[^\n]*\n\nAnd June\?\n/);
+    expect(agentSaw().match(/Error: No total for May/g)).toHaveLength(1);
+  });
 });
 
 test("a Mermaid diagram that can't be drawn reaches the agent once, also one drawn well after the page has loaded, and one drawn fine doesn't", async ({ page }) => {

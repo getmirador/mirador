@@ -1,4 +1,4 @@
-import { askModeLabels, harnessIds, harnessLabels, isPastel, type Conversation, type HarnessId, type Launch, type Profile, type ShownProfile, type Workspace } from "../shared/model.ts";
+import { askModeLabels, harnessIds, harnessLabels, isPastel, type Conversation, type HarnessId, type Launch, type Profile, type ShownProfile, type UsageLimitFallback, type Workspace } from "../shared/model.ts";
 import { keyValuesOf } from "./sandbox/pi-setup.ts";
 import { parseEnvironment } from "../shared/profile-environment.ts";
 import type { ProfileDraft } from "../shared/protocol.ts";
@@ -137,8 +137,10 @@ export class ProfileService {
     if (!harnessIds.includes(draft.harness)) throw new HostProblemError({ code: "unknown-agent", agent: draft.harness });
     if (!(draft.askMode in askModeLabels)) throw new HostProblemError({ code: "unknown-questions-setting", value: draft.askMode });
     if (draft.color !== null && !isPastel(draft.color)) throw new HostProblemError({ code: "unknown-colour", value: draft.color });
+    const id = existing?.id ?? crypto.randomUUID();
+    const usageLimitFallback = this.fallbackToAnotherProfile(draft.usageLimitFallback, id);
     const profile: Profile = {
-      id: existing?.id ?? crypto.randomUUID(),
+      id,
       name,
       harness: existing?.harness ?? draft.harness,
       environment: draft.environment,
@@ -151,6 +153,7 @@ export class ProfileService {
       ...(draft.idleCompaction === false && { idleCompaction: false }),
       ...(draft.keepCacheWarm && { keepCacheWarm: true }),
       ...(draft.freeModel && { freeModel: true }),
+      ...(usageLimitFallback && { usageLimitFallback }),
       color: draft.color,
       ...(draft.pluginSettings && { pluginSettings: draft.pluginSettings }),
       pluginsOff: pluginNames(draft.pluginsOff),
@@ -162,10 +165,19 @@ export class ProfileService {
     if (launchChanged) this.conversations.restartProfile(profile.id);
     else if (existing && existing.model !== profile.model) this.conversations.restartProfile(profile.id, { sandboxOnly: true });
     if (existing) this.savedOver(existing, profile);
-    this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.shownPluginSettings) }));
+    this.tellPagesOfSaved(profile);
     if (!existing) this.broadcastWorkspaces(giveEveryWorkspaceAProfile(this.store));
     this.profilesChanged();
     return profile;
+  }
+
+  private fallbackToAnotherProfile(fallback: UsageLimitFallback | undefined, ownId: string): UsageLimitFallback | undefined {
+    if (!fallback || fallback.profileId === ownId || !this.store.findProfile(fallback.profileId)) return undefined;
+    return { profileId: fallback.profileId, withoutAsking: fallback.withoutAsking === true };
+  }
+
+  private tellPagesOfSaved(profile: Profile) {
+    this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.shownPluginSettings) }));
   }
 
   /** Keeps the token of the profile's Claude subscription that its agents use in sandboxes, and tells the pages it has one. */
@@ -173,7 +185,7 @@ export class ProfileService {
     this.store.setSandboxSignIn(profileId, token);
     this.conversations.restartProfile(profileId, { sandboxOnly: true });
     const profile = this.store.findProfile(profileId);
-    if (profile) this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.shownPluginSettings) }));
+    if (profile) this.tellPagesOfSaved(profile);
     this.profilesChanged();
   }
 
@@ -183,7 +195,7 @@ export class ProfileService {
     this.store.setSandboxSignIn(profileId, null);
     this.conversations.restartProfile(profileId, { sandboxOnly: true });
     const profile = this.store.findProfile(profileId);
-    if (profile) this.hub.sendEach((socket) => ({ type: "profile.upserted", profile: profileFor(socket, profile, this.shownPluginSettings) }));
+    if (profile) this.tellPagesOfSaved(profile);
     this.profilesChanged();
   }
 
@@ -209,9 +221,11 @@ export class ProfileService {
     if (this.store.listProfiles().every(({ id }) => id === profileId)) {
       throw new HostProblemError({ code: "last-profile" });
     }
+    const fellBackToIt = this.store.listProfiles().filter(({ usageLimitFallback }) => usageLimitFallback?.profileId === profileId);
     this.store.deleteProfile(profileId);
     this.conversations.restartProfile(profileId);
     this.hub.broadcast({ type: "profile.deleted", profileId });
+    fellBackToIt.flatMap(({ id }) => this.store.findProfile(id) ?? []).forEach((profile) => this.tellPagesOfSaved(profile));
     this.broadcastWorkspaces(giveEveryWorkspaceAProfile(this.store));
     this.profilesChanged();
   }

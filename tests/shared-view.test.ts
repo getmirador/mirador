@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AskItem, CanvasItem, ConversationEvent, ShowItem } from "../shared/model.ts";
 import type { ShareVisibility } from "../shared/shares.ts";
-import { canvasItemWithAssetsAt, scrubbed, sharedCanvasItemSeen, sharedConversationText, sharedEventSeen, SharedStream, type Scrubbing } from "../host/shared-view.ts";
+import { canvasItemWithAssetsAt, roomEventsSeen, scrubbed, sharedCanvasItemSeen, sharedConversationText, sharedEventSeen, sharedEventsSeen, SharedStream, type Scrubbing } from "../host/shared-view.ts";
 import { COALESCED_KEY } from "../shared/timeline.ts";
 
 const HOME = "/Users/owner";
@@ -108,6 +108,41 @@ describe("a shared conversation's events, by how much of the agent's work its re
     expect(seenAt("replies", BASH_CALL)).toBeNull();
     expect(seenAt("replies", acp({ sessionUpdate: "plan", entries: [{ content: "Edit main.ts", priority: "medium", status: "pending" }] }))).toBeNull();
     expect(seenAt("replies", acp({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "the key is in .env" } }))).toBeNull();
+  });
+
+  test("subagent-status is hidden at replies and shown at steps, everything, and room", () => {
+    const withChild: ConversationEvent = {
+      type: "subagent-status",
+      toolCallId: "call_1",
+      status: "completed",
+      childSessionId: "0cdf8688-2808-4832-b8d6-60f43ab88484",
+    };
+    const withoutChild: ConversationEvent = {
+      type: "subagent-status",
+      toolCallId: "call_2",
+      status: "running",
+    };
+    const killedWithChild: ConversationEvent = {
+      type: "subagent-status",
+      toolCallId: "call_3",
+      status: "killed",
+      childSessionId: "11111111-1111-4111-8111-111111111111",
+    };
+    const killedWithoutChild: ConversationEvent = {
+      type: "subagent-status",
+      toolCallId: "call_4",
+      status: "killed",
+    };
+    const stored = [
+      { seq: 1, at: 1, event: withChild },
+      { seq: 2, at: 2, event: withoutChild },
+      { seq: 3, at: 3, event: killedWithChild },
+      { seq: 4, at: 4, event: killedWithoutChild },
+    ];
+    expect(sharedEventsSeen(stored, "replies", scrubbing)).toEqual([]);
+    expect(sharedEventsSeen(stored, "steps", scrubbing)).toEqual(stored);
+    expect(sharedEventsSeen(stored, "everything", scrubbing)).toEqual(stored);
+    expect(roomEventsSeen(stored, scrubbing)).toEqual(stored);
   });
 
   test("at steps: each step by its title alone, scrubbed, with the tool's name and nothing it was given or gave back", () => {

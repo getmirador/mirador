@@ -14,7 +14,7 @@ VERSION ?=
 FROM ?=
 TAP_DIR ?=
 
-.PHONY: help release publish tap macos macos-signed macos-staple linux linux-x64 linux-arm64 linux-remote update-files checksums cask clean
+.PHONY: help release publish tap macos macos-signed macos-sign macos-staple linux linux-x64 linux-arm64 linux-remote update-files checksums cask clean
 
 help: ## List the goals (builds take the committed files only)
 	@grep -E '^[a-z0-9 -]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | awk -F'\t' '{printf "  make %-14s %s\n", $$1, $$2}'
@@ -35,6 +35,9 @@ macos: ## The macOS app with Mirador inside, zipped into dist/ (on a Mac)
 	$(ZIP_APP) desktop/build/stable-macos-$(MAC_ARCH)/Mirador.app $(DIST)/Mirador-macos-$(MAC_ARCH).zip
 
 macos-signed: macos ## The macOS app signed with your Developer ID and notarized by Apple, zipped into dist/ (on a Mac whose keychain holds both)
+	$(MAKE) macos-sign
+
+macos-sign: ## Sign and notarize the app make macos left in dist/
 	rm -rf $(SIGNING) && ditto -x -k $(DIST)/Mirador-macos-$(MAC_ARCH).zip $(SIGNING)
 	bun desktop/scripts/sign-macos-app.ts $(SIGNING)/Mirador.app
 	rm -f $(DIST)/Mirador-macos-$(MAC_ARCH).zip

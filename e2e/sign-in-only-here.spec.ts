@@ -65,7 +65,7 @@ test("a browser at another address is told the host's own sign-in works only on 
     await other.goto(atPublicAddress(link));
     await expect(other.getByText(BROWSER_TOKEN_ONLY_HERE)).toBeVisible();
     await page.goto(link);
-    await expect(page.getByText("No conversation selected"), "the code tried at the other address still signs in this computer's browser").toBeVisible();
+    await expect(page.getByText("What shall we start with?"), "the code tried at the other address still signs in this computer's browser").toBeVisible();
   });
 
   await test.step("the token put in a cookie there signs in nobody", async () => {

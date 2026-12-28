@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 /**
- * Signs a built Mirador.app with the Developer ID in the login keychain, has Apple's notary service check it and
- * staples the ticket, so a downloaded copy opens without clearing its quarantine. Usage: sign-macos-app.ts <Mirador.app>
- * The login keychain holds the notary key under the profile name `xcrun notarytool store-credentials` was given.
+ * Signs a built Mirador.app with the Developer ID in your keychains, has Apple's notary service check it and staples
+ * the ticket, so a downloaded copy opens without clearing its quarantine. Usage: sign-macos-app.ts <Mirador.app>
+ * The login keychain, or the one MIRADOR_NOTARY_KEYCHAIN names, holds the notary key under the profile name
+ * `xcrun notarytool store-credentials` was given.
  * When Apple takes longer than the wait, `sign-macos-app.ts --staple <Mirador.app>` finishes once it accepted the app.
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -15,7 +16,14 @@ export const SIGNING_IDENTITY = "Developer ID Application";
 export const NOTARY_PROFILE = "mirador-notary";
 /** Unlike the data-protection keychain notarytool uses by default, it stays readable while the Mac's screen is locked. */
 export const LOGIN_KEYCHAIN = join(homedir(), "Library", "Keychains", "login.keychain-db");
-export const NOTARY_CREDENTIALS = ["--keychain-profile", NOTARY_PROFILE, "--keychain", LOGIN_KEYCHAIN];
+/** A CI runner's login keychain holds no notary key, so the nightly build names the keychain it made. */
+export const notaryCredentials = (environment: Record<string, string | undefined> = process.env) => [
+  "--keychain-profile",
+  NOTARY_PROFILE,
+  "--keychain",
+  environment.MIRADOR_NOTARY_KEYCHAIN || LOGIN_KEYCHAIN,
+];
+export const NOTARY_CREDENTIALS = notaryCredentials();
 const ENTITLEMENTS = join(import.meta.dir, "..", "entitlements.plist");
 /** Apple can take more than an hour, most of all with a new team's first submissions. */
 const NOTARY_TIMEOUT = "2h";

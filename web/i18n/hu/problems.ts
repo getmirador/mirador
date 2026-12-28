@@ -2,6 +2,7 @@ import type { Messages } from "../en/index.ts";
 
 export const problems: Messages["problems"] = {
   fixed: {
+    "free-model-gone": "Az az ingyenes modell, amelyik semmit sem őriz meg abból, amit írsz, most nem érhető el. Válassz inkább egy fiókot.",
     "sandbox-held-files-unsettled": "Egy sandboxolt ágens módosított ebben a mappában egy ágensbeállítás-fájlt, amelyet a Mirador nem tudott visszaállítani, ezért ez az ágens itt nem indult el.",
     "sandboxed-room-side-chat": "Sandboxolt szobában nem fut mellékszál: ezen a gépen futna.",
     "side-chat-access-no-choice": "Nem állítható át, mit tehet ez a mellékszál: az ágensét nem lehet olvasásra korlátozni, vagy a beszélgetése egy szobának dolgozik.",
@@ -59,6 +60,7 @@ export const problems: Messages["problems"] = {
     "room-agent-turn-not-started": "Az ágens nem tudta elkezdeni a körét. Hogy miért, azt csak a szoba tulajdonosa látja.",
     "room-approval-not-yours": "A szoba ágenseinek kéréseire csak a szoba tulajdonosa és jóváhagyói válaszolhatnak.",
     "only-the-owner": "Ezt csak a gép tulajdonosa teheti meg.",
+    "agents-let-in-from-itself": "Egy számítógép nem engedheti be a saját ágenseit. Engedd be őket azon a számítógépen, amelyen ez a Mirador fut, vagy egy másik készülékedről.",
     "room-guests-only-write": "A szoba vendége írhat a szobában, de nem jelölhet meg ágenst, és nem válaszolhat szálban.",
     "room-reader-in-browser": "Aki böngészőben olvas, csak azt olvassa, amihez beengedték: más szobába nem kerülhet, és a szerepe nem változtatható.",
     "room-person-unknown": "Ezt a személyt nem ismeri ez a gép, vagy ő a gép tulajdonosa, aki minden szobában benne van.",
@@ -167,7 +169,7 @@ export const problems: Messages["problems"] = {
     "voice-not-set-up-here": "A hang még nincs beállítva ezen a Macen. A Beállítások → Hang részben állíthatod be.",
     "voice-being-removed": "A hang eltávolítása folyamatban van erről a Macről.",
     "voice-engine-model-changed": "A Mac modellje betöltés közben megváltozott. Próbáld újra.",
-    "engine-disk-full": "Megtelt a Mac lemeze, ezért a letöltés leállt. Szabadíts fel helyet, és próbáld újra.",
+    "engine-disk-full": "Megtelt a lemez, ezért a letöltés leállt. Szabadíts fel helyet, és próbáld újra.",
     "voice-off": "A hang ki van kapcsolva. A Beállítások → Hang részben kapcsolhatod be.",
     "settings-file-not-json": "A beállításfájl nem JSON.",
     "settings-file-not-settings": "Ez nem Mirador-beállításfájl: nincs benne schemaVersion.",
@@ -241,6 +243,7 @@ export const problems: Messages["problems"] = {
     "landing-needs-worktree": "Csak a saját worktree-jében futó beszélgetésnek vannak commitjai, amelyeket a projektmappa ágába lehet beolvasztani.",
   },
   couldNotResume: (cause) => `Az ágens előző munkamenetét nem sikerült folytatni (${cause}), ezért új indul.`,
+  couldNotGoOnWithProfile: (profile, cause) => `Nem sikerült folytatni a(z) „${profile}” profillal: ${cause}`,
   couldNotSetOption: (option, value, cause) => `Nem sikerült átállítani (${option} → ${value}): ${cause}`,
   roomAgentModelNotOffered: (agent, model, heldBack) =>
     `Nem válaszolt: ${agent}. A modellje (${model}) ebben a szobában nem választható, egy másik modell pedig egy másik fiók terhére futhatna.` +

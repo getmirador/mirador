@@ -485,7 +485,6 @@ export const shell: Messages["shell"] = {
     desktopAppOutdatedBefore: "A Mirador alkalmazás elavult a kódjához képest. Futtasd ezt a Mirador mappájában:",
     desktopAppOutdatedAfter: ", aztán lépj ki az alkalmazásból: az új változattal nyílik meg újra.",
     noConversation: "Nincs kiválasztott beszélgetés",
-    noConversationHint: "Adj hozzá bal oldalt egy munkaterületet (projektkönyvtárat), majd indíts benne beszélgetést az egyik profiloddal.",
     desktopApp: "Asztali alkalmazás…",
     desktopAppMenu: "Asztali alkalmazás",
   },

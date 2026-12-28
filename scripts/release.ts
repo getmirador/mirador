@@ -377,7 +377,8 @@ export function requireNoPhoneE2eRunning(isRunning = () => Bun.spawnSync(["pgrep
  * that wait for a real reply fail while the owner's model server doesn't answer, so the gate needs it to start, and
  * files no beads for a run it stopped answering in: they would be its outage, and the run again finds what isn't.
  * A red run's failed files run again alone, at one worker: when they pass, the failures were the load's, so the gate
- * goes on and their beads say so, rather than holding the release for a whole run again. Unit tests go the same way.
+ * goes on and their beads say so, rather than holding the release for a whole run again. A spec that only waited in vain
+ * for the model server gets no bead then, just a line here. Unit tests go the same way.
  */
 async function gate(release: Release) {
   requireNoPhoneE2eRunning();

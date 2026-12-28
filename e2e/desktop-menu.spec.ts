@@ -261,6 +261,7 @@ test("inside the macOS desktop app, ⌘W closes the open dialog, else the focuse
     await runSleepInASecondSplit();
     await pressCommandWInTheApp(page);
     await expect(question).toBeFocused();
+    await expect(page.getByRole("tooltip"), "the hint names what the keys do now, not what the button did before").toContainText("runs in this terminal. Click again, or press Enter or ⌘W");
     await page.keyboard.press("Escape");
     await expect(typingInto(1)).toBeFocused();
     await pressCommandWInTheApp(page);

@@ -27,7 +27,7 @@ export function registerComputerTools(
   server: McpServer,
   control: ComputerControl,
   callingConversation: (ctx: ServerContext) => Promise<string>,
-  { _meta, limits }: { _meta: Record<string, unknown>; limits: CallerLimits },
+  limits: CallerLimits,
 ) {
   const answer = async (ctx: ServerContext, doing: string, work: (conversationId: string) => Promise<ComputerResult>) => {
     const conversationId = await callingConversation(ctx);
@@ -45,7 +45,6 @@ export function registerComputerTools(
     {
       description: `List the desktop apps with a window open on the user's computer, and the windows of those you may control. Use the ${COMPUTER_APPS_TOOL}, ${COMPUTER_OPEN_TOOL}, ${COMPUTER_LOOK_TOOL} and ${COMPUTER_ACT_TOOL} tools when a task needs an app that has no command, API or tool of its own; prefer those where they exist. The user is asked once per app, the first time you open, look at or act in it. You work in the background, beside the user, and all of it ends with your turn.`,
       inputSchema: z.object({}),
-      _meta,
       annotations: LOOKS,
     },
     (_noArguments, ctx) => answer(ctx, "Listing the open apps", (conversationId) => control.apps(conversationId)),
@@ -56,7 +55,6 @@ export function registerComputerTools(
     {
       description: "Open a desktop app on the user's computer, or find its windows when it runs already. Answers with its windows' numbers.",
       inputSchema: z.object({ app: z.string().min(1).describe('The app\'s name as the user knows it, such as "Calculator", or its bundle id on macOS.') }),
-      _meta,
       annotations: ACTS,
     },
     ({ app }, ctx) => answer(ctx, `Opening ${app}`, (conversationId) => control.open(conversationId, app, limits)),
@@ -72,7 +70,6 @@ export function registerComputerTools(
         changes_only: z.boolean().optional().describe("Only what changed since you last looked. The elements' earlier names stop working."),
         screenshot: z.boolean().optional().describe("False for the elements alone, which is quicker and shorter. True by default."),
       }),
-      _meta,
       annotations: LOOKS,
     },
     ({ window, find, changes_only, screenshot }, ctx) =>
@@ -101,7 +98,6 @@ export function registerComputerTools(
           .optional()
           .describe("True to bring the window to the front and use the user's own mouse and keyboard, which interrupts them, so they are asked. Only after the same action couldn't be done in the background."),
       }),
-      _meta,
       annotations: ACTS,
     },
     ({ window, foreground, ...action }, ctx) => answer(ctx, "Working in the window", (conversationId) => control.act(conversationId, window, action, { foreground }, limits)),

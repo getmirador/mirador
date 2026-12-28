@@ -72,6 +72,8 @@ export const hints: Messages["hints"] = {
     `Megkéri az ágenst, hogy állítsa le a körét, és ezzel ${commands.length === 1 ? "a futó parancsa is leáll" : "a futó parancsai is leállnak"}:\n${commands.join("\n")}\n\nEz az ágens munka közben nem fogadja az üzeneteidet. A Leállítás előbb még egyszer rákérdez.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Kattints újra, vagy nyomj Entert, hogy leállítsd az ágenst, és vele ${commands.length === 1 ? "a futó parancsát" : "a futó parancsait"}:\n${commands.join("\n")}\n\nAz Esc tovább futni hagyja.`,
+  stopEndsCommandsArmedByEsc: (commands: string[]) =>
+    `Nyomd meg újra az Esc-et vagy az Entert, vagy kattints, hogy leállítsd az ágenst, és vele ${commands.length === 1 ? "a futó parancsát" : "a futó parancsait"}:\n${commands.join("\n")}\n\nHa vársz néhány másodpercet, tovább fut.`,
   promptTemplates: "Gyakran küldött üzenetek, azokkal az értékekkel, amelyeket minden alkalommal kitöltesz. A Beállításokban adhatsz hozzá, módosíthatod és törölheted őket.",
   deleteTemplateArmed: "Kattints újra a sablon törléséhez. Az itt törölt alapértelmezett sablonok nem jönnek vissza.",
   findAddress:
@@ -107,6 +109,9 @@ export const hints: Messages["hints"] = {
   machines: "Más számítógépek, amelyeken Mirador fut, például egy szerver, amelynek az ágensei tovább dolgoznak, amíg ez a gép alszik.",
   plugins: "A bővítmények saját eszközöket adnak az ágensnek a vásznon, vagy alkalmazást hoznak, például videó- vagy Google Docs-szerkesztőt. Itt telepítheted, frissítheted és állíthatod be őket.",
   revokeDeviceArmed: "Kattints újra, hogy kijelentkeztesd ezt a készüléket. Az újbóli csatlakozáshoz új meghívókód kell.",
+  letAgentsIn:
+    "Annak a számítógépnek az ágensei ezután olvashatják ennek a Miradornak a beszélgetéseit, a szobákéi kivételével, és feladatot adhatnak az itteni ágenseknek bármelyik profillal, olyannal is, amely kérdezés nélkül fut. Kikapcsolva a Mirador visszautasítja az onnan jövő parancsokat, de maga a számítógép megtartja a teljes irányítást, amely minden készülékednek megvan.",
+  letOwnAgentsInElsewhere: "Egy számítógép nem engedheti be a saját ágenseit. Engedd be őket azon a számítógépen, amelyen ez a Mirador fut, vagy egy másik készülékedről, például a telefonodról. Ha a számítógépnek nincs képernyője, futtasd ott terminálban a mirador let-agents-in parancsot.",
   officialPlugin: "Az egyik hivatalos Mirador-bővítmény, amely a getmirador/mirador-plugins katalógusban szerepel.",
   installOfficialPlugin: "Klónozza a bővítmény repóját, és megmutatja, mi fut belőle. Semmi sem fut belőle, amíg bele nem egyezel.",
   addPlugin: "Klónozza a repót, és megmutatja, mi fut belőle: a build parancsát és a host-kódját. Semmi sem fut belőle, amíg bele nem egyezel.",
@@ -187,7 +192,7 @@ export const hints: Messages["hints"] = {
   terminalCloseSplit: "A shell leállítása és a felosztásának bezárása.",
   terminalCloseSplitArmed: "Kattints újra, hogy leállítsd ezt a shellt és mindazt, ami benne fut.",
   subagentsRunning:
-    "Az ágens által indított, még dolgozó alágensek, amelyek az üzenetmező fölött is szerepelnek; kattints az első megnyitásához. A háttérben indított alágens addig számít, amíg az őt indító kör véget nem ér, mert addig semmi sem jelzi, hogy befejeződött.",
+    "Az ágens által indított, még dolgozó alágensek, amelyek az üzenetmező fölött is szerepelnek; kattints az első megnyitásához. A háttérben indított alágens addig számít, amíg nem jelzi a befejezését, vagy — ha semmi sem jelzi — amíg az őt indító kör véget nem ér.",
   find: "Szöveg keresése bárhol ebben a beszélgetésben: a még be nem töltött korábbi bejegyzésekben és az összecsukott kártyákban is, amelyek ott nyílnak ki, ahol találat van.",
   findInRoom: "Szöveg keresése bárhol ebben a szobában, a témáiban is, amelyek ott nyílnak ki, ahol találat van.",
   conversationMore: "Kérdezhetsz erről a beszélgetésről egy mellékszálban, elágaztathatod, emlékeztetőt kérhetsz rá, vagy kitöltheted vele a munkaterületet.",
@@ -297,6 +302,10 @@ export const hints: Messages["hints"] = {
     "Amíg távol vagy, a Mirador pár percenként egy rövid, a beszélgetésben nem látszó üzenettel melegen tartja a prompt gyorsítótárát, legfeljebb egy óráig, és csak amíg ez olcsóbb, mint gyorsítótár nélkül újraolvasni a beszélgetést; utána tömöríti a hosszú beszélgetést, ha az ágens kínál /compact parancsot.",
   profileFreeModel:
     "Figyelmen kívül hagyja az ágens által becsült költséget ennél a profilnál, pl. ha a Claude Code ingyenes helyi szerverrel beszél: az állapotsor elrejti a becslést, a szoba használata pedig $0.00-ként számolja.",
+  profileFallback:
+    "Ha egy beszélgetést megállít ennek a profilnak a használati korlátja, vagy a szolgáltatójának olyan hibája, amely általában magától elmúlik, például mert túlterhelt a szervere, egy kattintással az itt kiválasztott profillal folytathatod. Ilyen hiba után a Mirador előbb magától még egyszer megpróbálja. Az az ágens, amelyik nem látja az eddigi munkamenetet, szövegként kapja meg a beszélgetést.\n\nOlyan profilt válassz, amelyik másik fiókba jelentkezik be: az ugyanazon a fiókon lévőnek ugyanaz a korlátja.",
+  profileFallsBackWithoutAsking:
+    "Azonnal azzal a profillal folytatja, rád sem vár, és ezt a beszélgetésben jelzi is. Minden elküldött üzenetedre egyszer teszi meg, így két olyan profil, amelyik nem tudja folytatni, nem adogatja egymásnak a beszélgetést. A bővítmények indította beszélgetések, például az átadott feladatok, ezen a profilon maradnak, és csak felajánlják a másikat. A másik profil pénzbe kerülhet.",
   onlyProfile: "Ez az egyetlen profilod, és minden beszélgetésnek kell egy, ezért megmarad, amíg nem hozol létre másikat.",
   unsavedProfileEdits: "Még nem mentett módosítások. Megmaradnak, amíg a Profilok nyitva van; a Mentés őrzi meg őket.",
   splitter: "Húzd az átméretezéshez, dupla kattintással visszaáll.",
@@ -317,6 +326,8 @@ export const hints: Messages["hints"] = {
     "Az ágens munkája közben küldött üzeneteid itt várakoznak.\n\nA Claude Code-dal, a pi-vel és a Codexszel egy „a körhöz csatlakozik” címkéjű üzenet csak addig vár itt, amíg az ágens eszközöket futtat: amint végeznek, a futó körbe kerül, így az ágens a következő lépése előtt elolvassa. Egy „a kör után” címkéjű üzenet a kör végéig vár, majd a következő üzenetedként megy ki. Az Enter és az ⌥Enter (Alt+Enter) egy-egy módon küld; a Beállításokban választhatod ki, melyik melyiket. Az opencode nem tud üzenetet fogadni futó körbe, így vele mind várakozik.\n\nA várakozó üzenetek egyenként mennek ki, mindegyik akkor, amikor az előtte lévő kör véget ér, akkor is, ha megnyomod a Leállítás gombot. Egy üzenetet a ⋮⋮ fogójánál húzva változtathatsz a kimenési sorrenden. A Szerkesztés visszateszi az üzenetet az üzenetmezőbe; üres mezőben a ↑ ugyanezt teszi az utolsóval. A sort a host őrzi, így túléli az oldal újratöltését és a host újraindítását.",
   usageLimit:
     "Az ágens elérte a használati korlátját. Ahelyett, hogy a sorba állított üzeneteidet ugyanebbe a falba küldené, a host megtartja őket, és egy perccel a korlát lejárta után megkéri az ágenst, hogy folytassa, ahol abbahagyta; a sorba állított üzeneteid ezt követik. Ezt legfeljebb kétszer egymás után teszi meg magától; ezután, vagy ha az üzenet nem nevez meg lejárati időt, rád vár.\n\nA várakozás túléli a host újraindítását.",
+  continueOnFallback:
+    "Átviszi a beszélgetést erre a profilra, és megkéri az ágenst, hogy most folytassa, ahol abbahagyta. A sorba állított üzenetek ezt követik. A beszélgetés profilja ezt a profilt nevezi meg arra az esetre, ha nem tudja folytatni, a Profilok Alapértékek lapján.",
   continueAfterUsageLimit:
     "Megkéri az ágenst, hogy most folytassa, ahol abbahagyta, például miután olyan profilra váltottál, amely egy másik fiókba jelentkezik be. A sorba állított üzenetek ezt követik.",
   tryAgain: "Megkéri az ágenst, hogy folytassa, ahol abbahagyta. Az az üzenet, amellyel a sikertelen kör kezdődött, még megvan neki.",
@@ -404,7 +415,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "Idézet, vagy kezdj egy sort > jellel és szóközzel",
   formatCodeBlock: "Kódblokk, vagy gépelj ```-t egy sor elején. Az Enter új sort ad hozzá, a végén a ↓ kilép belőle, a ⌘Enter (Ctrl+Enter) elküldi.",
   escStops:
-    "Mit tesz az Esc az üzenetmezőben, amíg az ágens dolgozik: azonnal leállítja a kört, két másodpercen belüli második nyomásra állítja le, vagy nem tesz semmit. A Leállítás gomb mindig azonnal leállít.",
+    "Mit tesz az Esc az üzenetmezőben, amíg az ágens dolgozik: azonnal leállítja a kört, két másodpercen belüli második nyomásra állítja le, vagy nem tesz semmit. A Leállítás gomb azonnal leállít. Ha az ágens munka közben nem fogadja az üzeneteidet, mint az opencode vagy az Antigravity, akkor amíg parancsot futtat, előbb mindkettő rákérdez, mert a leállítás a parancsot is leállítja.",
   enterWhileBusy: "Mit tesz az Enter egy üzenettel, amíg az ágens dolgozik; az ⌥Enter (Alt+Enter) a másikat teszi. Az opencode-dal az üzenetek mindig a kör végéig várnak.",
   openFile:
     "Megnyitja a fájlt abban a programban, amelyet a host rendszere használ hozzá, azon a gépen, amelyen a Mirador fut. Egy szkript szövegként nyílik meg, abban a programban, amelyet a Beállítások › Fájlok és linkek részben választasz. Egy programfájl nem nyílik meg. Másik számítógépen vagy telefonon a fájl ehelyett ott, a vásznon jelenik meg, és letölthető.",

@@ -13,6 +13,7 @@ describe("paths typed by the user", () => {
     expect(expandHome("~")).toBe(homedir());
     expect(expandHome("~/prj", "darwin")).toBe(join(homedir(), "prj"));
     expect(expandHome("~\\prj", "win32")).toBe(join(homedir(), "prj"));
+    expect(expandHome("~/Mirador", "win32")).toBe(join(homedir(), "Mirador"));
     expect(expandHome("~\\prj", "linux")).toBe("~\\prj");
     expect(expandHome("~other/prj", "win32")).toBe("~other/prj");
   });

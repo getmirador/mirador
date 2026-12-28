@@ -94,7 +94,7 @@ test("a browser signs in with a one-time link from mirador sign-in, and the host
 
   const link = /(http:\/\/\S+\/auth\?code=\S+)/.exec(host.mirador("sign-in"))![1]!;
   await page.goto(link);
-  await expect(page.getByText("No conversation selected")).toBeVisible();
+  await expect(page.getByText("What shall we start with?")).toBeVisible();
   expect(page.url()).toBe(`${host.origin}/`);
 
   const usedAgain = await fetch(link, { redirect: "manual" });

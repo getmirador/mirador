@@ -2,6 +2,7 @@ import type { Messages } from "../en/index.ts";
 
 export const problems: Messages["problems"] = {
   fixed: {
+    "free-model-gone": "那个不会保存你所写内容的免费模型现在无法使用。请改为选择一个账号。",
     "sandbox-held-files-unsettled": "一个沙箱中的 Agent 改动了此文件夹中的一个 Agent 配置文件，Mirador 无法将其恢复，因此这个 Agent 没有在这里启动。",
     "sandboxed-room-side-chat": "沙箱房间中不能使用旁聊：它会在这台电脑上运行。",
     "side-chat-access-no-choice": "无法切换这个旁聊可以做什么：它的 Agent 无法限制为只读，或者它的对话在为房间工作。",
@@ -59,6 +60,7 @@ export const problems: Messages["problems"] = {
     "room-agent-turn-not-started": "Agent 无法开始它的轮次。只有房间的所有者能看到原因。",
     "room-approval-not-yours": "只有房间的所有者和批准人才能回应其 Agent 的请求。",
     "only-the-owner": "只有这台机器的所有者才能这样做。",
+    "agents-let-in-from-itself": "电脑不能自己放行它上面的 Agent。请在运行这个 Mirador 的电脑上，或从你的另一台设备上放行。",
     "room-guests-only-write": "房间的访客可以在房间里发言，但不能标记 Agent，也不能在话题中跟进。",
     "room-reader-in-browser": "在浏览器中阅读的人只能阅读获准进入的内容：不能加入其他房间，角色也不能更改。",
     "room-person-unknown": "这台机器不认识此人，或此人是机器的所有者，所有者在每个房间里。",
@@ -166,7 +168,7 @@ export const problems: Messages["problems"] = {
     "voice-not-set-up-here": "这台 Mac 上还没有设置语音。可以在设置 → 语音中设置。",
     "voice-being-removed": "正在从这台 Mac 上移除语音。",
     "voice-engine-model-changed": "这台 Mac 上的模型在加载时更换了。请重试。",
-    "engine-disk-full": "这台 Mac 的磁盘已满，下载已停止。请腾出空间后重试。",
+    "engine-disk-full": "磁盘已满，下载已停止。请腾出空间后重试。",
     "voice-off": "语音已关闭。可以在设置 → 语音中打开。",
     "settings-file-not-json": "设置文件不是 JSON。",
     "settings-file-not-settings": "这不是 Mirador 的设置文件：其中没有 schemaVersion。",
@@ -240,6 +242,7 @@ export const problems: Messages["problems"] = {
     "landing-needs-worktree": "只有在自己的工作树中的对话，才有可以合并到项目文件夹分支的提交。",
   },
   couldNotResume: (cause) => `无法恢复 Agent 之前的会话（${cause}），将开始一个新会话。`,
+  couldNotGoOnWithProfile: (profile, cause) => `无法改用配置“${profile}”继续：${cause}`,
   couldNotSetOption: (option, value, cause) => `无法将 ${option} 设为 ${value}：${cause}`,
   roomAgentModelNotOffered: (agent, model, heldBack) =>
     `${agent} 没有回答：它的模型 ${model} 在这个房间中不可用，而换用其他模型可能会记到另一个账户上。` +

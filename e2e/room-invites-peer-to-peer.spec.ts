@@ -124,7 +124,7 @@ test("a room invite's one link, made before the owner's machine restarted and pa
   const visitor = await browser.newPage();
   await signIn(visitor, visitors);
   await nameOwnProfile(visitor, "Dora");
-  const frame = visitor.frameLocator('iframe[title="Ann\'s Mac"]');
+  const frame = visitor.frameLocator('iframe[aria-label="Ann\'s Mac"]');
   const composer = frame.getByRole("textbox", { name: "Write in Garden, @ tags an agent…" });
 
   await test.step("a link with a wrong code says so through the tunnel and adds nothing, so the person can paste the right one after it", async () => {
@@ -149,7 +149,7 @@ test("a room invite's one link, made before the owner's machine restarted and pa
     await machines.getByRole("button", { name: "Add and join" }).click();
     await expect(machines).toHaveCount(0, { timeout: 60_000 });
     await expect(visitor.getByRole("region", { name: /room, on Ann's Mac$/ })).toBeVisible();
-    await expect(visitor.locator('iframe[title="Ann\'s Mac"]')).toHaveAttribute("sandbox", "allow-scripts allow-forms");
+    await expect(visitor.locator('iframe[aria-label="Ann\'s Mac"]')).toHaveAttribute("sandbox", "allow-scripts allow-forms");
     await expect(frame.getByRole("heading", { name: "# Garden" })).toBeVisible();
   });
 
@@ -266,7 +266,7 @@ test("a used link says the invite is over, and a person taken out of the room or
   await signIn(page, owners);
   const visitor = await browser.newPage();
   await signIn(visitor, visitors);
-  const frame = visitor.frameLocator('iframe[title="Ann\'s Mac"]');
+  const frame = visitor.frameLocator('iframe[aria-label="Ann\'s Mac"]');
   const joinPanel = visitor.getByRole("region", { name: "Join Ann's Mac" });
   const tunnelFiles = () => readdirSync(join(visitors.dataDir, "machine-tunnels"));
 
@@ -355,7 +355,7 @@ test("one link for several people brings each through the tunnel to the room's d
     await expect(settings.getByRole("list", { name: "Waiting invites" }).getByRole("listitem")).toHaveText([/^Member · 2 of 5 joined · expires in /]);
     for (const { visitor, name } of people) {
       await settings.getByRole("button", { name: `Let ${name} in` }).click();
-      await expect(visitor.frameLocator('iframe[title="Ann\'s Mac"]').getByRole("heading", { name: "# Garden" })).toBeVisible({ timeout: 60_000 });
+      await expect(visitor.frameLocator('iframe[aria-label="Ann\'s Mac"]').getByRole("heading", { name: "# Garden" })).toBeVisible({ timeout: 60_000 });
     }
     await settings.getByRole("button", { name: "Close" }).click();
   });

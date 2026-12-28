@@ -62,6 +62,7 @@ const isProfileReference = (value: unknown): value is FileProfileReference => is
 const isEnvironmentValue: Check = (value) => isText(value) || isNeedsValue(value) || (isObject(value) && (isFilledText(value.command) || value.unset === true));
 const isEnvironment: Check = (value) => recordOf(isEnvironmentValue)(value) && Object.keys(value as object).every(isVariableName);
 const isPluginSettingValue: Check = (value) => isText(value) || isNeedsValue(value) || (isObject(value) && isProfileReference(value.profile));
+const isUsageLimitFallback: Check = (value) => isObject(value) && isProfileReference(value.profile) && isFlag(value.withoutAsking);
 
 const profileFields: Fields<FileProfile> = {
   name: isFilledText,
@@ -74,6 +75,7 @@ const profileFields: Fields<FileProfile> = {
   idleCompaction: isFlag,
   keepCacheWarm: isFlag,
   freeModel: isFlag,
+  usageLimitFallback: orNull(isUsageLimitFallback),
   color: orNull(isPastel),
   prelaunch: isText,
   environment: isEnvironment,

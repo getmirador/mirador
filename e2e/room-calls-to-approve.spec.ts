@@ -53,7 +53,7 @@ test("an approver who joined from their own Mirador is told there once that a re
   await nameOwnProfile(visitor, "Dora");
   await addWorkspace(visitor, visitors.projectDir);
   await createRoom(visitor, "Own room", []);
-  const frame = visitor.frameLocator('iframe[title="Ann\'s machine"]');
+  const frame = visitor.frameLocator('iframe[aria-label="Ann\'s machine"]');
   await expect(await joinRoom(visitor, invite)).toHaveCount(0);
   await expect(frame.getByRole("heading", { name: "# Orchard" })).toBeVisible();
   await roomCard(visitor, "Own room").click();

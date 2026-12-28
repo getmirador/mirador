@@ -9,6 +9,16 @@ export const LONGEST_MACHINE_NAME = 40;
 /** A name as this computer keeps it for a machine: one line, trimmed, and no longer than a name may be. */
 export const fittedMachineName = (name: string) => oneLine(name).slice(0, LONGEST_MACHINE_NAME).trim();
 
+/** A name as a command in a shell takes it: as it is, or quoted where it needs it. */
+function commandArgument(name: string) {
+  if (/^[\p{L}\p{N}_.-]+$/u.test(name)) return name;
+  if (!/["$`\\!%]/.test(name)) return `"${name}"`;
+  return `'${name.replaceAll("'", `'\\''`)}'`;
+}
+
+/** The option of `mirador` that names the machine; a name that starts with a dash would read as an option itself. */
+export const machineOption = (name: string) => `--machine${name.startsWith("-") ? "=" : " "}${commandArgument(name)}`;
+
 /**
  * What someone else's machine's pages may do: run scripts and send forms, in an opaque origin of their own, in their
  * frame and anywhere else they open, as their relay serves them sandboxed too.

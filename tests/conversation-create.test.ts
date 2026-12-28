@@ -58,6 +58,20 @@ test("when worktree or session open fails, initial prompt is not run and status 
   expect(conversations.get(created.id).status).toBe("error");
 });
 
+test("a message written while a worktree is being made still goes when it can't be made", async () => {
+  const { store, conversations } = hostWithAWorkspaceOnClaude();
+  const making = Promise.withResolvers<never>();
+  (conversations as any).worktrees = { isMade: async () => false, make: () => making.promise };
+  const { id } = conversations.create("w1", undefined, "First", undefined, {}, worktreeAt("unmade"));
+  await conversations.send(id, "Second");
+  expect(conversations.get(id).queuedMessages.map(({ text }) => text)).toEqual(["Second"]);
+
+  making.reject(new Error("No space left"));
+
+  await until(() => store.listEvents(id).some(({ event }) => event.type === "user-message" && event.text === "Second"));
+  expect(conversations.get(id).queuedMessages).toEqual([]);
+});
+
 const worktreeAt = (id: string) => ({ id, root: join(scratch, id), folder: join(scratch, id), branch: `mirador/${id}` });
 
 test("a workspace loses the uncommitted files of each of its worktrees once, though a fork works in the same one", async () => {

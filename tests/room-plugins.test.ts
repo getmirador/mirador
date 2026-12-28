@@ -24,6 +24,7 @@ import type { AppDocumentState, OpenApp } from "../shared/apps.ts";
 import { ALL_OF_CLAUDE_SETUP, roomSetupFingerprint, type RoomAgentKind } from "../shared/room-agent-setup.ts";
 import { DEFAULT_PERMISSION_PRESET } from "../shared/room-permissions.ts";
 import { NO_SANDBOX, type SandboxSetting } from "../shared/sandbox.ts";
+import type { CanvasHost } from "../shared/canvas-plugins.ts";
 import type { HarnessId, PluginCanvasItem, Profile } from "../shared/model.ts";
 import type { ClientMessage, ServerMessage } from "../shared/protocol.ts";
 import { agentStandIn } from "../shared/rooms.ts";
@@ -53,7 +54,7 @@ const profile: Profile = {
   createdAt: 1,
 };
 
-async function roomPluginHarness(sandbox: SandboxSetting = NO_SANDBOX) {
+async function roomPluginHarness(sandbox: SandboxSetting = NO_SANDBOX, moreTools: CanvasHost["tools"] = {}) {
   const store = storeWithConversation();
   store.saveProfile(profile);
   for (const [id, name] of [["mia", "Mia"], ["ava", "Ava"], ["gus", "Gus"]] as const) {
@@ -95,7 +96,8 @@ async function roomPluginHarness(sandbox: SandboxSetting = NO_SANDBOX) {
 
   const loaded = await loadPlugins(BOARD_FIXTURES);
   expect(loaded.problems).toEqual([]);
-  const plugins = new CanvasPlugins(store, hub, loaded.canvases);
+  const canvases = loaded.canvases.map((canvas) => ({ ...canvas, host: { ...canvas.host, tools: { ...canvas.host.tools, ...moreTools } } }));
+  const plugins = new CanvasPlugins(store, hub, canvases);
   const catalog = {
     all: [],
     notInstalled: () => [{ name: "neo-manuscript", title: "NeoManuscript", description: "LaTeX", recommendWhen: "writing papers", repo: "https://example.invalid/r", release: "1.0.0", commit: "a".repeat(40) }],
@@ -622,6 +624,38 @@ describe("room plugin approver gates (slice 3)", () => {
     } finally {
       rmSync(workspaceDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a plugin stopping what it started from a room", () => {
+  const stopHandedOver: CanvasHost["tools"][string] = {
+    description: "Stop the handed-over conversation, now or a while after this call.",
+    input: { type: "object", properties: { afterMs: { type: "number" } } },
+    async run(input, { stopConversation }) {
+      const { afterMs } = input as { afterMs?: number };
+      if (afterMs === undefined) await stopConversation("child-1");
+      else setTimeout(() => void stopConversation("child-1"), afterMs);
+      return "Stops.";
+    },
+  };
+
+  test("asks an approver while its agent's call goes on, and nobody once the call has returned, as at a time limit", async () => {
+    const { store, plugins, callTool } = await roomPluginHarness(NO_SANDBOX, { stop_handed_over: stopHandedOver });
+    store.setRoomPlugins("r1", ["board"]);
+    const asked: string[] = [];
+    const stopped: string[] = [];
+    plugins.approvesHostActionsWith(async (_conversationId, { title }) => {
+      asked.push(title);
+      return false;
+    });
+    plugins.stopsConversationsWith(async (_callerId, _plugin, conversationId) => void stopped.push(conversationId));
+
+    expect(await callTool("stop_handed_over", {})).toEqual({ isError: true, text: "Whoever approves in the room said no." });
+    expect({ asked, stopped }).toEqual({ asked: ["Board: stop a conversation"], stopped: [] });
+
+    expect((await callTool("stop_handed_over", { afterMs: 20 })).isError).toBe(false);
+    await until(() => stopped.length > 0);
+    expect({ asked, stopped }).toEqual({ asked: ["Board: stop a conversation"], stopped: ["child-1"] });
   });
 });
 

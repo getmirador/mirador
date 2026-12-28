@@ -199,6 +199,7 @@ export function PluginItemView({
   return (
     <CanvasFrame
       frameId={item.id}
+      label={item.title}
       html={page}
       assetsOrigin={assetsOrigin}
       className="plugin"

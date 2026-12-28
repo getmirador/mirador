@@ -1,5 +1,5 @@
 /** A Windows path starts with a drive or a share, and takes \ or / between its folders. */
-const isWindowsPath = (path: string) => /^([A-Za-z]:|\\\\)/.test(path);
+export const isWindowsPath = (path: string) => /^([A-Za-z]:|\\\\)/.test(path);
 
 /** The path with the home directory as ~; as it is outside home, and until the host has said where home is. */
 export function withHomeAsTilde(path: string, homeDir: string): string {

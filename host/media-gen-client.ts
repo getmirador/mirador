@@ -958,7 +958,7 @@ async function resolveOpenAIImageResponse(
       const downloaded = await safeFetchDownload(first.url.trim(), {
         authHeaders: openAIAuthHeaders(endpoint),
         endpointOrigin: new URL(baseUrl).origin,
-        maxBytes: MAX_MEDIA_IMAGE_BYTES,
+        maxBytes: MAX_MEDIA_LIBRARY_IMAGE_REF_BYTES,
         signal: options.signal,
         allowCrossOriginLoopback: options.allowCrossOriginLoopback,
         forbiddenPorts: options.forbiddenPorts,

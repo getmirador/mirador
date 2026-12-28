@@ -236,8 +236,9 @@ export function canvasServerInstructions(
   assetsOrigin: string,
   plugins: CanvasPluginGuidance,
   mediaAvailability?: MediaGuidanceAvailability,
+  controlsComputer = false,
 ) {
-  const parts = [canvasInstructions(assetsOrigin, plugins, mediaAvailability)];
+  const parts = [canvasInstructions(assetsOrigin, plugins, mediaAvailability, controlsComputer)];
   if ((harness === "copilot" || harness === "deepseek") && canvasUse === "often") parts.push(canvasUseGuidance(plugins));
   if (!namesItsOwnConversation(harness)) parts.push(titleGuidance());
   return parts.join("\n\n");
@@ -455,7 +456,7 @@ function registerOwnerTools(
       inputSchema: z.object({
         title: z.string().min(1).describe("A few words saying what this conversation is about, in the language the user writes in."),
       }),
-      _meta: loadedUpFront,
+      ...(!namesItsOwnConversation(harness) && { _meta: loadedUpFront }),
       ...reviewFree,
     },
     async ({ title }, ctx) => {
@@ -477,14 +478,14 @@ function registerOwnerTools(
   if (store) registerPlanUsageAlertTool(server, conversations, callingConversation, reviewFree);
   if (store) registerProfilesTool(server, store, conversations, callingConversation, reviewFree);
   if (includeLand) registerLandTool(server, conversations, callingConversation, loadedUpFront);
-  if (parts.mediaGen) registerMediaTools(server, parts.mediaGen, store, callingConversation, { _meta: loadedUpFront });
-  if (parts.computer?.isOn()) registerComputerTools(server, parts.computer, callingConversation, { _meta: loadedUpFront, limits: { askWaitMs: toolWaitOf(harness, parts) } });
+  if (parts.mediaGen) registerMediaTools(server, parts.mediaGen, store, callingConversation);
+  if (parts.computer?.isOn()) registerComputerTools(server, parts.computer, callingConversation, { askWaitMs: toolWaitOf(harness, parts) });
 }
 
 function buildOpencodeProfileCanvasServer(profileId: string, worktree: boolean, parts: CanvasServerParts, cutInstructionsWarning: CutInstructionsWarning) {
-  const { conversations, assetsOrigin, apps = null, canvasPlugins = null, catalog = null, store = null, mediaGen = null } = parts;
+  const { conversations, assetsOrigin, apps = null, canvasPlugins = null, catalog = null, store = null, mediaGen = null, computer = null } = parts;
   const plugins = canvasPlugins?.guidanceForProfile(profileId) ?? NO_CANVAS_PLUGINS;
-  const instructions = canvasServerInstructions("opencode", store?.canvasUse() ?? "often", assetsOrigin, withAppTools(plugins, apps, catalog), mediaGen?.availability());
+  const instructions = canvasServerInstructions("opencode", store?.canvasUse() ?? "often", assetsOrigin, withAppTools(plugins, apps, catalog), mediaGen?.availability(), computer?.isOn());
   cutInstructionsWarning.check("opencode", instructions);
   const server = new McpServer({ name: CANVAS_SERVER_NAME, version: MIRADOR_VERSION }, { instructions });
 
@@ -572,6 +573,7 @@ function buildCanvasServer(conversationId: string, parts: CanvasServerParts, cut
               assetsOrigin,
               withAppTools(pluginsHere, apps, catalog, workspaceApps),
               parts.mediaGen?.availability(),
+              parts.computer?.isOn(),
             );
   cutInstructionsWarning.check(harness, instructions);
   const server = new McpServer({ name: CANVAS_SERVER_NAME, version: MIRADOR_VERSION }, { instructions });

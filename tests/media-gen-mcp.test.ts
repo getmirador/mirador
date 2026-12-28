@@ -14,6 +14,7 @@ import {
   GENERATE_IMAGE_TOOL,
   GENERATE_VIDEO_TOOL,
   MASK_IMAGE_TOOL,
+  MEDIA_CANVAS_TOOLS,
   PRE_ALLOWED_CANVAS_TOOLS,
   ROOM_CANVAS_TOOLS,
   ROOMS_WORKSPACE_CANVAS_TOOLS,
@@ -220,7 +221,7 @@ function setupMcpEnv(options: { pollIntervalMs?: number } = {}) {
   };
 
   const listTools = async (from: CanvasRequestFrom, conversationId: string) =>
-    (await mcpRequest(from, conversationId, "tools/list", {})).result.tools as { name: string; inputSchema: unknown }[];
+    (await mcpRequest(from, conversationId, "tools/list", {})).result.tools as { name: string; inputSchema: unknown; _meta?: Record<string, unknown> }[];
 
   const initialize = async (from: CanvasRequestFrom, conversationId: string) =>
     (await mcpRequest(from, conversationId, "initialize", {
@@ -291,6 +292,30 @@ describe("media generation MCP tools", () => {
     expect(init.instructions ?? "").not.toMatch(/generate_image|edit_image|generate_video|generate_audio|media server/i);
   });
 
+  test("Claude Code loads each media tool only when it needs it", async () => {
+    const radiance = serve(() =>
+      Response.json({
+        object: "list",
+        data: [
+          { id: "qwen-image-2.1", capabilities: { image_generation: true, image_edit: true } },
+          { id: "ltx-2.5", capabilities: { video_generation: true, video_image_cond: true } },
+          { id: "kandinsky-imagesr", capabilities: { image_generation: false, image_upscale: true, upscale_scales: [1, 2, 4] } },
+          { id: "seedvr", capabilities: { video_upscale: true, video_generation: false } },
+          { id: "u2netp", capabilities: { image_generation: false, image_mask: true } },
+          { id: "hunyuan3d", capabilities: { shape_generation: true } },
+          { id: "moss-tts", capabilities: { speech: true, audio_generation: true } },
+        ],
+      }),
+    );
+    const env = setupMcpEnv();
+    env.mediaGen.saveSettings({ ...defaultMediaGenSettings, server: { provider: "openai", url: `http://127.0.0.1:${radiance.port}`, apiKey: "" } });
+    await env.mediaGen.discoverModels();
+
+    const mediaTools = (await env.listTools("this-computer", env.ownerConvId)).filter(({ name }) => MEDIA_CANVAS_TOOLS.includes(name));
+    expect(mediaTools.map(({ name }) => name).sort()).toEqual([...MEDIA_CANVAS_TOOLS].sort());
+    expect(mediaTools.filter(({ _meta }) => _meta?.["anthropic/alwaysLoad"])).toEqual([]);
+  });
+
   test("dynamic availability: Qwen Image 2.1 -> LTX 2.5 -> cleared, with Gemini-safe schemas", async () => {
     let serveVideoModel = false;
     const radiance = serve((req) => {
@@ -323,6 +348,7 @@ describe("media generation MCP tools", () => {
 
     let init = await env.initialize("this-computer", env.ownerConvId);
     expect(init.instructions).toContain("generate_image / edit_image");
+    expect(init.instructions).toContain("When the user asks for a picture, call generate_image rather than draw one yourself.");
     expect(init.instructions).not.toContain("generate_video");
 
     // LTX 2.5 appears on /v1/models -> generate_video joins tools/list and instructions.

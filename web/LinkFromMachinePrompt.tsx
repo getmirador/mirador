@@ -42,7 +42,7 @@ export function LinkFromMachinePrompt({ ownOrigins }: { ownOrigins: string[] }) 
     const takeLinkAsked = (event: MessageEvent) => {
       const url = linkAskedFor(event.data, ownHosts.split(" "));
       const frame = url && rightAfterAClick() ? frameOfSomeoneElsesInUse(event) : null;
-      if (frame) setAsked((waiting) => waiting ?? { machine: frame.title, url: url!, shownAt: performance.now() });
+      if (frame) setAsked((waiting) => waiting ?? { machine: frame.getAttribute("aria-label") ?? "", url: url!, shownAt: performance.now() });
     };
     window.addEventListener("message", takeLinkAsked);
     return () => window.removeEventListener("message", takeLinkAsked);

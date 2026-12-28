@@ -2,6 +2,7 @@ import type { Messages } from "../en/index.ts";
 
 export const problems: Messages["problems"] = {
   fixed: {
+    "free-model-gone": "Das kostenlose Modell, das nichts von dem speichert, was du schreibst, ist gerade nicht verfügbar. Wähle stattdessen ein Konto.",
     "sandbox-held-files-unsettled": "Ein Agent in einer Sandbox hat in diesem Ordner eine Agenten-Konfigurationsdatei geändert, die Mirador nicht zurücksetzen konnte, daher ist dieser Agent hier nicht gestartet.",
     "sandboxed-room-side-chat": "Nebenchats laufen nicht in einem Raum mit Sandbox: Sie liefen auf diesem Computer.",
     "side-chat-access-no-choice": "Was dieser Nebenchat darf, lässt sich nicht umstellen: Sein Agent lässt sich nicht aufs Lesen beschränken, oder seine Unterhaltung arbeitet für einen Raum.",
@@ -59,6 +60,7 @@ export const problems: Messages["problems"] = {
     "room-agent-turn-not-started": "Der Agent konnte seine Runde nicht beginnen. Warum, sieht nur der Besitzer des Raums.",
     "room-approval-not-yours": "Nur der Besitzer des Raums und seine Genehmiger können die Anfragen seiner Agenten beantworten.",
     "only-the-owner": "Das kann nur der Besitzer dieser Maschine.",
+    "agents-let-in-from-itself": "Ein Computer kann seine eigenen Agenten nicht selbst hereinlassen. Lass sie auf dem Computer herein, auf dem dieser Mirador läuft, oder von einem anderen deiner Geräte aus.",
     "room-guests-only-write": "Ein Gast des Raums schreibt darin, markiert aber keinen Agenten und antwortet in keinem Thread.",
     "room-reader-in-browser": "Wer im Browser liest, liest nur, wozu er hereingelassen wurde: Er kommt in keinen anderen Raum, und seine Rolle bleibt, wie sie ist.",
     "room-person-unknown": "Diese Person kennt die Maschine nicht, oder sie ist ihr Besitzer, der in jedem Raum ist.",
@@ -167,7 +169,7 @@ export const problems: Messages["problems"] = {
     "voice-not-set-up-here": "Die Sprachfunktionen sind auf diesem Mac noch nicht eingerichtet. Unter Einstellungen → Stimme lassen sie sich einrichten.",
     "voice-being-removed": "Die Sprachfunktionen werden gerade von diesem Mac entfernt.",
     "voice-engine-model-changed": "Das Modell auf diesem Mac wurde gewechselt, während es geladen wurde. Versuch es noch einmal.",
-    "engine-disk-full": "Die Festplatte dieses Macs ist voll, deshalb wurde der Download angehalten. Schaff Platz und versuch es noch einmal.",
+    "engine-disk-full": "Die Festplatte ist voll, deshalb wurde der Download angehalten. Schaff Platz und versuch es noch einmal.",
     "voice-off": "Die Sprachfunktionen sind aus. Unter Einstellungen → Stimme lassen sie sich einschalten.",
     "settings-file-not-json": "Die Einstellungsdatei ist kein JSON.",
     "settings-file-not-settings": "Das ist keine Einstellungsdatei von Mirador: Ihr fehlt die schemaVersion.",
@@ -241,6 +243,7 @@ export const problems: Messages["problems"] = {
     "landing-needs-worktree": "Nur eine Unterhaltung in ihrem eigenen Worktree hat Commits, die in den Branch des Projektordners gemergt werden können.",
   },
   couldNotResume: (cause) => `Die vorherige Sitzung des Agenten ließ sich nicht fortsetzen (${cause}); eine neue wird gestartet.`,
+  couldNotGoOnWithProfile: (profile, cause) => `Mit dem Profil „${profile}“ ließ sich nicht weitermachen: ${cause}`,
   couldNotSetOption: (option, value, cause) => `${option} ließ sich nicht auf ${value} setzen: ${cause}`,
   roomAgentModelNotOffered: (agent, model, heldBack) =>
     `Keine Antwort von ${agent}: Sein Modell, ${model}, wird in diesem Raum nicht angeboten, und ein anderes Modell könnte einem anderen Konto berechnet werden.` +

@@ -75,6 +75,8 @@ export const hints: Messages["hints"] = {
     `Pide al agente que detenga su turno, lo que también termina ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nEste agente no recibe tus mensajes mientras trabaja. Detener vuelve a preguntar antes.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Haz clic de nuevo o pulsa Enter para detener al agente y terminar ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nEsc lo deja seguir.`,
+  stopEndsCommandsArmedByEsc: (commands: string[]) =>
+    `Pulsa Esc otra vez o Enter, o haz clic, para detener al agente y terminar ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nSi esperas unos segundos, sigue trabajando.`,
   promptTemplates: "Mensajes que envías a menudo, con los valores que rellenas cada vez. En Configuración se agregan, cambian y eliminan.",
   deleteTemplateArmed: "Haz clic de nuevo para eliminar esta plantilla. Las predeterminadas eliminadas aquí no vuelven.",
   findAddress:
@@ -111,6 +113,9 @@ export const hints: Messages["hints"] = {
   machines: "Otros equipos que ejecutan Mirador, como un servidor cuyos agentes siguen trabajando mientras este equipo duerme.",
   plugins: "Los plugins dan al agente herramientas propias en el lienzo, o traen aplicaciones como un editor de video o de Google Docs. Instálalos, actualízalos y configúralos aquí.",
   revokeDeviceArmed: "Haz clic de nuevo para cerrar la sesión de este dispositivo. Necesita un código de invitación nuevo para unirse otra vez.",
+  letAgentsIn:
+    "Los agentes de ese equipo podrán entonces leer las conversaciones de este Mirador, salvo las de las salas, y dar tareas a sus agentes, con cualquier perfil, incluso uno que se ejecuta sin preguntar. Desactivado, las órdenes de Mirador desde allí se rechazan, pero el equipo en sí conserva el control total que tiene cualquier dispositivo tuyo.",
+  letOwnAgentsInElsewhere: "Un equipo no puede dejar entrar a sus propios agentes. Hazlo en el equipo donde se ejecuta este Mirador o desde otro dispositivo tuyo, como tu teléfono. Si el equipo no tiene pantalla, ejecuta allí mirador let-agents-in en una terminal.",
   officialPlugin: "Uno de los plugins oficiales de Mirador, incluido en el catálogo getmirador/mirador-plugins.",
   installOfficialPlugin: "Clona el repositorio del plugin y muestra qué parte de él se ejecuta. Nada se ejecuta hasta que aceptes.",
   addPlugin: "Clona el repositorio y muestra qué parte de él se ejecuta: su comando de build y el código del host. Nada se ejecuta hasta que aceptes.",
@@ -195,7 +200,7 @@ export const hints: Messages["hints"] = {
   terminalCloseSplit: "Termina este shell y cierra su división.",
   terminalCloseSplitArmed: "Haz clic de nuevo para terminar este shell y lo que esté ejecutando.",
   subagentsRunning:
-    "Subagentes que el agente inició y que siguen trabajando, también enumerados sobre el cuadro de mensaje; haz clic para abrir el primero. Uno iniciado en segundo plano cuenta hasta que termina el turno que lo inició, ya que nada avisa de cuándo acabó antes.",
+    "Subagentes que el agente inició y que siguen trabajando, también enumerados sobre el cuadro de mensaje; haz clic para abrir el primero. Uno iniciado en segundo plano cuenta hasta que avisa de que acabó, o hasta que termina el turno que lo inició cuando nada lo avisa.",
   find: "Busca texto en cualquier parte de esta conversación: en entradas anteriores que aún no se han cargado y en tarjetas contraídas, que se expanden donde se encuentra.",
   findInRoom: "Busca texto en cualquier parte de esta sala, incluidos sus hilos, que se abren donde se encuentra.",
   conversationMore: "Pregunta sobre esta conversación en un chat lateral, haz un fork, pide que se te recuerde más tarde o haz que llene el espacio de trabajo.",
@@ -306,6 +311,10 @@ export const hints: Messages["hints"] = {
     "Mientras no estás, Mirador mantiene caliente la caché del prompt con un mensaje corto cada pocos minutos que la conversación no muestra, hasta una hora y solo mientras cueste menos que volver a leer la conversación sin caché; después compacta una conversación larga cuando el agente ofrece /compact.",
   profileFreeModel:
     "Ignora el costo que estima el agente para este perfil, p. ej. cuando Claude Code habla con un servidor local gratuito: la línea de estado oculta la estimación y el uso de la sala lo cuenta como $0.00.",
+  profileFallback:
+    "Cuando detiene una conversación el límite de uso de este perfil, o un error de su proveedor que suele pasar solo, como un servidor sobrecargado, puedes seguir con el perfil que elijas aquí, con un clic. Tras un error así, Mirador primero lo intenta una vez más por su cuenta. Un agente que no puede ver lo que va de la sesión recibe la conversación como texto.\n\nElige un perfil que inicie sesión en otra cuenta: uno de la misma cuenta tiene el mismo límite.",
+  profileFallsBackWithoutAsking:
+    "Sigue con ese perfil al instante, sin esperarte, y lo dice en la conversación. Lo hace una vez por cada mensaje que envías, así que dos perfiles que no pueden seguir no se pasan la conversación de uno a otro. Las conversaciones que inicia un plugin, como las tareas delegadas, se quedan en este perfil y solo ofrecen el otro. El otro perfil puede costar dinero.",
   onlyProfile: "Este es tu único perfil y toda conversación necesita uno, así que se queda hasta que crees otro.",
   unsavedProfileEdits: "Cambios que aún no se han guardado. Se conservan mientras Perfiles esté abierto; Guardar los mantiene.",
   splitter: "Arrastra para cambiar el tamaño, haz doble clic para restablecerlo.",
@@ -326,6 +335,8 @@ export const hints: Messages["hints"] = {
     "Los mensajes que envías mientras trabaja el agente esperan aquí.\n\nCon Claude Code, pi y Codex, un mensaje con la etiqueta “se une al turno” espera aquí solo mientras el agente ejecuta herramientas: entra en el turno en curso en cuanto terminan, así que el agente lo lee antes de su siguiente paso. Uno con la etiqueta “después del turno” espera hasta que el turno termina y luego sale como tu siguiente mensaje. Enter y ⌥Enter (Alt+Enter) envían de una manera cada uno; Configuración elige cuál. opencode no puede aceptar mensajes en un turno en curso, así que con él todos esperan.\n\nLos mensajes que esperan salen de uno en uno, cada uno cuando termina el turno anterior, también después de pulsar Detener. Arrastra un mensaje por su ⋮⋮ para cambiar el orden en que salen. Editar devuelve un mensaje al cuadro de mensaje; ↑ en un cuadro vacío hace lo mismo con el último. El host guarda la cola, así que sobrevive a una recarga de la página y a un reinicio del host.",
   usageLimit:
     "El agente se detuvo en su límite de uso. En lugar de enviar tus mensajes en cola contra el mismo muro, el host los guarda y, un minuto después de que el límite se restablezca le pide al agente que continúe donde se quedó; tus mensajes en cola salen a continuación. Lo hace por sí solo como máximo dos veces seguidas; después de eso, o cuando el mensaje no indica una hora de restablecimiento, te espera a ti.\n\nLa espera sobrevive a un reinicio del host.",
+  continueOnFallback:
+    "Pasa la conversación a este perfil y pide al agente que continúe ahora donde se quedó. Los mensajes en cola salen a continuación. Es el que el perfil de esta conversación indica para cuando no puede seguir, en Valores iniciales, dentro de Perfiles.",
   continueAfterUsageLimit:
     "Pide al agente que continúe ahora donde se quedó, p. ej. tras cambiar a un perfil que inicia sesión en otra cuenta. Los mensajes en cola salen a continuación.",
   tryAgain: "Pide al agente que continúe donde se quedó. Todavía tiene el mensaje con el que empezó el turno fallido.",
@@ -411,7 +422,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "Cita, o empieza una línea con > y un espacio",
   formatCodeBlock: "Bloque de código, o escribe ``` al principio de una línea. Enter agrega una línea, ↓ al final sale del bloque, ⌘Enter (Ctrl+Enter) envía.",
   escStops:
-    "Qué hace Esc en el cuadro de mensaje mientras el agente trabaja: detiene el turno de inmediato, lo detiene al pulsarlo por segunda vez en dos segundos, o no hace nada. El botón Detener siempre detiene al instante.",
+    "Qué hace Esc en el cuadro de mensaje mientras el agente trabaja: detiene el turno de inmediato, lo detiene al pulsarlo por segunda vez en dos segundos, o no hace nada. El botón Detener detiene al instante. Con un agente que no recibe tus mensajes mientras trabaja, como opencode o Antigravity, los dos preguntan antes mientras ejecuta un comando, ya que detener también termina el comando.",
   enterWhileBusy:
     "Qué hace Enter con un mensaje mientras el agente trabaja; ⌥Enter (Alt+Enter) hace lo otro. Con opencode, los mensajes siempre esperan a que termine el turno.",
   openFile:

@@ -171,6 +171,7 @@ export const devices: Messages["devices"] = {
     personsDevice: (person) => `${person}, csak szobákban`,
     revokeArmed: "Visszavonod?",
     revoke: "Visszavonás",
+    letAgentsIn: "Ágensei beengedése",
     none: "Még egy készülék sem csatlakozott.",
   },
   joinRequest: {

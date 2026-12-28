@@ -8,6 +8,9 @@ import { removeOnceFree } from "./remove-once-free.ts";
 
 type Received = { path: string; contentType: string | null; authorization: string | null; body: string };
 
+/** Retitles the window of a terminal that acts on it. */
+const TERMINAL_ESCAPE = "\u001b]0;owned\u0007";
+
 let received: Received[] = [];
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -17,6 +20,8 @@ const server = Bun.serve({
     if (path.startsWith("/sessions/not-a-session/")) return new Response("No Mirador conversation runs this agent session.", { status: 404 });
     const body = await request.text();
     received.push({ path, contentType: request.headers.get("Content-Type"), authorization: request.headers.get("Authorization"), body });
+    if (path === "/command-line/machines/Attic/conversations") return Response.json({ conversationId: `c1${TERMINAL_ESCAPE}`, after: 0 });
+    if (path.startsWith("/command-line/machines/Attic/")) return Response.json({ working: false, text: `Done${TERMINAL_ESCAPE}`, ended: "finished", problem: null });
     if (path.endsWith("/job-waits")) return Response.json({ wait: { job: JSON.parse(body).job, sshHost: null, message: null, resume: true } });
     if (path.endsWith("/plan-usage-alerts")) return Response.json({ reply: `Armed at ${JSON.parse(body).percent}` });
     return new Response("ok");
@@ -39,6 +44,18 @@ async function run(command: string[], { environment = {}, stdin }: { environment
 
 const mirador = (...args: string[]) => [process.execPath, join(import.meta.dir, "..", "host", "cli.ts"), ...args];
 const bodies = () => received.map(({ body }) => body);
+
+test("mirador ask prints nothing a terminal would act on, though another computer answers with it", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "mirador-ask-elsewhere-"));
+  const { exitCode, stdout, stderr } = await run(mirador("ask", "--machine", "Attic", "--workspace", "w", "Do it"), {
+    environment: { MIRADOR_DATA_DIR: dataDir, MIRADOR_PORT: String(server.port) },
+  });
+  await removeOnceFree(dataDir);
+
+  expect({ exitCode, stdout }).toEqual({ exitCode: 0, stdout: "Done\\u{1b}]0;owned\\u{7}\n" });
+  expect(stderr).toStartWith("Conversation c1\\u{1b}]0;owned\\u{7}. ");
+  expect(`${stdout}${stderr}`).not.toMatch(/[\u001b\u0007]/);
+});
 
 describe("mirador message", () => {
   test("sends the words it is given as the next message of the agent's conversation, or of the session named", async () => {

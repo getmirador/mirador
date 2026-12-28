@@ -5,13 +5,16 @@ import { join } from "node:path";
 import { loadCanvasHost } from "../host/apps/plugins.ts";
 import { applyConfigFile } from "../host/settings-file/config-file.ts";
 import { collectPluginWorkspaceData, exportedSettings, settingsFileText, type PluginWorkspaceExporter } from "../host/settings-file/export-settings.ts";
-import type { PluginWorkspaceTransferHost } from "../host/settings-file/import-plugin-data.ts";
+import { pluginDataSteps, type PluginWorkspaceTransferHost } from "../host/settings-file/import-plugin-data.ts";
+import { PluginHooks } from "../host/settings-file/plugin-hooks.ts";
+import type { ImportContext } from "../host/settings-file/import-step.ts";
 import { readSettingsFile } from "../host/settings-file/read-settings-file.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
 import { itemNeedsOptIn } from "../shared/settings-file.ts";
 import { PLUGIN_TRANSFER_API, type PluginManifest } from "../shared/apps.ts";
 import { addWorkspace, aStore, importInto } from "./settings-move.ts";
 
+const HOOK_LIMIT_MS = 50;
 const tempDirs: string[] = [];
 function tempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -146,6 +149,88 @@ describe("per-workspace plugin data export and import", () => {
     expect(ws1With && "pluginData" in ws1With ? ws1With.pluginData : undefined).toEqual({
       demo: { items: [{ name: "prod", secret: "top-secret" }] },
     });
+  });
+
+  test("a plugin that hangs is asked once in an export, and the others still give their data of every workspace", async () => {
+    const store = aStore();
+    const workspaces = ["/srv/one", "/srv/two", "/srv/three"].map((path) => addWorkspace(store, path));
+    workspaces.forEach(({ id }) => store.saveCanvasPluginStorageItem("demo", `workspace:${id}:demo:v1`, { items: [{ name: "prod" }] }));
+    let timesAsked = 0;
+    const hanging: PluginWorkspaceExporter = {
+      name: "hanging",
+      exportWorkspace() {
+        timesAsked++;
+        return new Promise(() => {});
+      },
+    };
+
+    const exported = await collectPluginWorkspaceData(store, [hanging, makeDemoTransfer()], { includeSecrets: false }, new PluginHooks(HOOK_LIMIT_MS));
+
+    expect(timesAsked).toBe(1);
+    expect(workspaces.map(({ id }) => exported.get(id))).toEqual(workspaces.map(() => ({ demo: { items: [{ name: "prod" }] } })));
+  });
+
+  test("a plugin that fails for one workspace still gives its data of the next", async () => {
+    const store = aStore();
+    const [unreadable, readable] = ["/srv/unreadable", "/srv/readable"].map((path) => addWorkspace(store, path));
+    const failsOnce: PluginWorkspaceExporter = {
+      name: "picky",
+      exportWorkspace({ workspace }) {
+        if (workspace.id === unreadable!.id) throw new Error("boom");
+        return { version: 1 };
+      },
+    };
+
+    const exported = await collectPluginWorkspaceData(store, [failsOnce], { includeSecrets: false });
+
+    expect([...exported]).toEqual([[readable!.id, { picky: { version: 1 } }]]);
+  });
+
+  test("a plugin that hangs is asked once while an import is planned and once while it runs, and each workspace says so", async () => {
+    const store = aStore();
+    const folders = ["a", "b", "c"].map((name) => tempDir(`mirador-ws-hang-${name}-`));
+    folders.forEach((folder) => addWorkspace(store, folder));
+    const fileWorkspaces = folders.map((path) => ({ path, pluginData: { slow: { version: 1 } } }));
+    const asked: string[] = [];
+    const never = (hook: string) => {
+      asked.push(hook);
+      return new Promise<never>(() => {});
+    };
+    const hangsWhilePlanning: PluginWorkspaceTransferHost = { name: "slow", title: "Slow", planImportWorkspace: () => never("plan"), importWorkspace: () => {} };
+    const planning: ImportContext = { store, dataDir: tempDir("mirador-ws-hang-data-"), problems: [] };
+
+    expect(await pluginDataSteps(fileWorkspaces, [hangsWhilePlanning], planning, undefined, [], new PluginHooks(HOOK_LIMIT_MS))).toEqual([]);
+    expect(asked).toEqual(["plan"]);
+    expect(planning.problems).toMatchObject(folders.map(() => ({ code: "settings-item-failed", cause: expect.stringContaining("Planning Slow import timed out") })));
+
+    const hangsWhileImporting: PluginWorkspaceTransferHost = { ...hangsWhilePlanning, planImportWorkspace: () => ({ state: "new" }), importWorkspace: () => never("import") };
+    const steps = await pluginDataSteps(fileWorkspaces, [hangsWhileImporting], { ...planning, problems: [] }, undefined, [], new PluginHooks(HOOK_LIMIT_MS));
+    for (const step of steps) await expect(step.bringIn()).rejects.toThrow("Importing Slow data timed out");
+    expect(asked).toEqual(["plan", "import"]);
+  });
+
+  test("a workspace a plugin planned comes in even when planning another one hung", async () => {
+    const store = aStore();
+    const [planned, hung] = ["planned", "hung"].map((name) => tempDir(`mirador-ws-${name}-`));
+    [planned!, hung!].forEach((folder) => addWorkspace(store, folder));
+    const imported: string[] = [];
+    const slowForOne: PluginWorkspaceTransferHost = {
+      name: "slow",
+      title: "Slow",
+      planImportWorkspace: (data) => (data.hangs ? new Promise(() => {}) : { state: "new" }),
+      importWorkspace: (_data, { workspace }) => void imported.push(workspace.folder),
+    };
+    const fileWorkspaces = [
+      { path: planned!, pluginData: { slow: { version: 1 } } },
+      { path: hung!, pluginData: { slow: { version: 1, hangs: true } } },
+    ];
+    const context: ImportContext = { store, dataDir: tempDir("mirador-ws-planned-data-"), problems: [] };
+
+    const steps = await pluginDataSteps(fileWorkspaces, [slowForOne], context, undefined, [], new PluginHooks(HOOK_LIMIT_MS));
+    expect(steps).toHaveLength(1);
+    await steps[0]!.bringIn();
+
+    expect(imported).toEqual([store.findWorkspaceByPath(planned!)!.path]);
   });
 
   test("imports pluginData for both a brand-new workspace and an existing workspace, preserving local secrets", async () => {

@@ -74,7 +74,9 @@ const TEMPLATES_OFFERED_BEFORE_TRACKING = ["default-deep-pr-review"];
 /** Set once the conversations from before they kept their agent's commands have them filled in from their events. */
 const AGENT_COMMANDS_FILLED = "agent_commands_filled";
 
-const deviceColumns = "id, name, person_id AS personId, joined_at AS joinedAt, last_seen_at AS lastSeenAt";
+const deviceColumns = "id, name, person_id AS personId, joined_at AS joinedAt, last_seen_at AS lastSeenAt, agents_let_in AS agentsLetIn";
+type DeviceRow = Omit<Device, "agentsLetIn"> & { agentsLetIn: number };
+const toDevice = (row: DeviceRow): Device => ({ ...row, agentsLetIn: row.agentsLetIn === 1 });
 const joinRequestColumns = `id, secret_hash AS secretHash, name, from_address AS fromAddress, tailscale_user AS tailscaleUser,
   authority_fingerprint AS authorityFingerprint, commitment, machine_nonce AS machineNonce, requester_nonce AS requesterNonce, answer, device_id AS deviceId, expires_at AS expiresAt`;
 
@@ -379,6 +381,7 @@ const addedColumns = [
   { table: "workspaces", column: "default_profile_id", definition: "TEXT" },
   { table: "machines", column: "relay_port", definition: "INTEGER" },
   { table: "machines", column: "device_token", definition: "TEXT" },
+  { table: "devices", column: "agents_let_in", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "machines", column: "authority", definition: "TEXT" },
   { table: "machines", column: "color", definition: "TEXT" },
   { table: "machines", column: "host_id", definition: "TEXT" },
@@ -405,6 +408,8 @@ const addedColumns = [
   { table: "profiles", column: "idle_compaction", definition: "INTEGER NOT NULL DEFAULT 1" },
   { table: "profiles", column: "keep_cache_warm", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "profiles", column: "free_model", definition: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "profiles", column: "fallback_profile_id", definition: "TEXT" },
+  { table: "profiles", column: "falls_back_without_asking", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "conversations", column: "started_by", definition: "TEXT" },
   { table: "conversations", column: "started_by_plugin", definition: "TEXT" },
   { table: "conversations", column: "delegated_reply", definition: "TEXT" },
@@ -507,6 +512,7 @@ const addedColumns = [
   { table: "rooms", column: "started_from_pages", definition: "TEXT" },
   { table: "conversations", column: "fork_of", definition: "TEXT" },
   { table: "conversations", column: "pending_adoption", definition: "TEXT" },
+  { table: "conversations", column: "lost_session_failed_at", definition: "INTEGER" },
   { table: "room_messages", column: "edited_at", definition: "INTEGER" },
   { table: "conversations", column: "plugin_fold", definition: "TEXT" },
   { table: "conversations", column: "owned_by_plugin", definition: "TEXT" },
@@ -592,6 +598,8 @@ type ProfileRow = {
   idle_compaction: number;
   keep_cache_warm: number;
   free_model: number;
+  fallback_profile_id: string | null;
+  falls_back_without_asking: number;
   color: string | null;
   plugin_settings: string | null;
   plugins_off: string;
@@ -681,6 +689,7 @@ const toProfile = (row: ProfileRow): Profile => ({
   ...(row.idle_compaction === 0 && { idleCompaction: false }),
   ...(row.keep_cache_warm === 1 && { keepCacheWarm: true }),
   ...(row.free_model === 1 && { freeModel: true }),
+  ...(row.fallback_profile_id !== null && { usageLimitFallback: { profileId: row.fallback_profile_id, withoutAsking: row.falls_back_without_asking === 1 } }),
   color: isPastel(row.color) ? row.color : null,
   ...(row.plugin_settings && { pluginSettings: JSON.parse(row.plugin_settings) as Record<string, Record<string, string>> }),
   pluginsOff: JSON.parse(row.plugins_off) as string[],
@@ -2057,6 +2066,16 @@ export class Store {
     this.db.query("UPDATE conversations SET pending_adoption = ? WHERE id = ?").run(adoption ? JSON.stringify(adoption) : null, conversationId);
   }
 
+  /** The seq of the failure that left the session before the current one without a record: the current one began without the conversation up to it. */
+  lostSessionFailedAtOf(conversationId: string): number | null {
+    const row = this.db.query("SELECT lost_session_failed_at FROM conversations WHERE id = ?").get(conversationId) as { lost_session_failed_at: number | null } | null;
+    return row?.lost_session_failed_at ?? null;
+  }
+
+  setLostSessionFailedAt(conversationId: string, seq: number | null) {
+    this.db.query("UPDATE conversations SET lost_session_failed_at = ? WHERE id = ?").run(seq, conversationId);
+  }
+
   /** Whether any conversation already holds `sessionId` for `harness`, either loaded or awaiting its initial load. */
   hasOpenSession(harness: HarnessId, sessionId: string): boolean {
     if (this.db.query("SELECT 1 FROM conversations WHERE harness = ? AND acp_session_id = ? LIMIT 1").get(harness, sessionId)) return true;
@@ -3304,10 +3323,12 @@ export class Store {
   saveProfile(profile: Profile) {
     this.db
       .query(
-        `INSERT INTO profiles (id, name, harness, environment, prelaunch, model, mode, effort, bypass_permissions, ask_mode, idle_compaction, keep_cache_warm, free_model, color, plugin_settings, plugins_off, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO profiles (id, name, harness, environment, prelaunch, model, mode, effort, bypass_permissions, ask_mode, idle_compaction, keep_cache_warm, free_model, fallback_profile_id, falls_back_without_asking, color, plugin_settings, plugins_off, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET name = excluded.name, environment = excluded.environment, prelaunch = excluded.prelaunch,
            model = excluded.model, mode = excluded.mode, effort = excluded.effort, bypass_permissions = excluded.bypass_permissions, ask_mode = excluded.ask_mode,
-           idle_compaction = excluded.idle_compaction, keep_cache_warm = excluded.keep_cache_warm, free_model = excluded.free_model, color = excluded.color, plugin_settings = excluded.plugin_settings, plugins_off = excluded.plugins_off`,
+           idle_compaction = excluded.idle_compaction, keep_cache_warm = excluded.keep_cache_warm, free_model = excluded.free_model,
+           fallback_profile_id = excluded.fallback_profile_id, falls_back_without_asking = excluded.falls_back_without_asking,
+           color = excluded.color, plugin_settings = excluded.plugin_settings, plugins_off = excluded.plugins_off`,
       )
       .run(
         profile.id,
@@ -3323,6 +3344,8 @@ export class Store {
         Number(profile.idleCompaction ?? true),
         Number(profile.keepCacheWarm ?? false),
         Number(profile.freeModel ?? false),
+        profile.usageLimitFallback?.profileId ?? null,
+        Number(profile.usageLimitFallback?.withoutAsking ?? false),
         profile.color,
         profile.pluginSettings ? JSON.stringify(profile.pluginSettings) : null,
         JSON.stringify(profile.pluginsOff),
@@ -3354,6 +3377,7 @@ export class Store {
   deleteProfile(id: string) {
     this.db.query("DELETE FROM profiles WHERE id = ?").run(id);
     this.db.query("UPDATE workspaces SET default_profile_id = NULL WHERE default_profile_id = ?").run(id);
+    this.db.query("UPDATE profiles SET fallback_profile_id = NULL, falls_back_without_asking = 0 WHERE fallback_profile_id = ?").run(id);
     this.deletePlanQuotaSamples(id);
     this.setOfferedOptions(id, null);
   }
@@ -4162,14 +4186,24 @@ export class Store {
   }
 
   listDevices(): Device[] {
-    return this.db.query(`SELECT ${deviceColumns} FROM devices ORDER BY joined_at`).all() as Device[];
+    return (this.db.query(`SELECT ${deviceColumns} FROM devices ORDER BY joined_at`).all() as DeviceRow[]).map(toDevice);
+  }
+
+  findDevice(id: string): Device | undefined {
+    const row = this.db.query(`SELECT ${deviceColumns} FROM devices WHERE id = ?`).get(id) as DeviceRow | null;
+    return row ? toDevice(row) : undefined;
   }
 
   findDeviceByTokenHash(tokenHash: string): Device | undefined {
-    return (this.db.query(`SELECT ${deviceColumns} FROM devices WHERE token_hash = ?`).get(tokenHash) as Device | null) ?? undefined;
+    const row = this.db.query(`SELECT ${deviceColumns} FROM devices WHERE token_hash = ?`).get(tokenHash) as DeviceRow | null;
+    return row ? toDevice(row) : undefined;
   }
 
-  insertDevice({ id, name, personId, joinedAt, lastSeenAt }: Device, tokenHash: string) {
+  setDeviceAgentsLetIn(id: string, letIn: boolean) {
+    this.db.query("UPDATE devices SET agents_let_in = ? WHERE id = ?").run(letIn === true ? 1 : 0, id);
+  }
+
+  insertDevice({ id, name, personId, joinedAt, lastSeenAt }: Omit<Device, "agentsLetIn">, tokenHash: string) {
     this.db
       .query("INSERT INTO devices (id, name, person_id, token_hash, joined_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(id, name, personId, tokenHash, joinedAt, lastSeenAt);
@@ -4288,9 +4322,7 @@ export class Store {
    * restart. Returns the last seq it freed, so a page can tell the events it dropped from any numbered after them.
    */
   deleteEventsFrom(conversationId: string, seq: number): number {
-    const lastSeq = this.lastEventSeq(conversationId);
-    this.nextSeq.set(conversationId, Math.max(this.nextSeq.get(conversationId) ?? 0, lastSeq + 1));
-    this.db.query("UPDATE conversations SET rewound_through_seq = MAX(rewound_through_seq, ?) WHERE id = ?").run(lastSeq, conversationId);
+    const lastSeq = this.keepSeqsFromReuse(conversationId);
     this.db.query("DELETE FROM events WHERE conversation_id = ? AND seq >= ?").run(conversationId, seq);
     this.db
       .query(
@@ -4301,6 +4333,20 @@ export class Store {
          WHERE id = ?`,
       )
       .run(conversationId, conversationId, conversationId);
+    return lastSeq;
+  }
+
+  /** Drops a single event that is neither a message nor a reply, as a move that was taken back; its seq is not handed out again. */
+  deleteEvent(conversationId: string, seq: number) {
+    this.keepSeqsFromReuse(conversationId);
+    this.db.query("DELETE FROM events WHERE conversation_id = ? AND seq = ?").run(conversationId, seq);
+  }
+
+  /** Returns the last seq handed out to an event that is still there. */
+  private keepSeqsFromReuse(conversationId: string): number {
+    const lastSeq = this.lastEventSeq(conversationId);
+    this.nextSeq.set(conversationId, Math.max(this.nextSeq.get(conversationId) ?? 0, lastSeq + 1));
+    this.db.query("UPDATE conversations SET rewound_through_seq = MAX(rewound_through_seq, ?) WHERE id = ?").run(lastSeq, conversationId);
     return lastSeq;
   }
 
@@ -4837,14 +4883,14 @@ export class Store {
   }
 
   /** The newest event that starts or ends a turn, or ends a wait for a usage limit's reset. */
-  latestTurnEvent(conversationId: string): ConversationEvent | null {
+  latestTurnEvent(conversationId: string): Pick<StoredEvent, "seq" | "event"> | null {
     const row = this.db
       .query(
-        `SELECT event FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND ${HOST_EVENT}
+        `SELECT seq, event FROM events INDEXED BY host_events_by_conversation WHERE conversation_id = ? AND ${HOST_EVENT}
          AND json_extract(event, '$.type') IN ('user-message', 'turn-end', 'error', 'usage-limit-wait-stopped') ORDER BY seq DESC LIMIT 1`,
       )
-      .get(conversationId) as { event: string } | null;
-    return row ? JSON.parse(row.event) : null;
+      .get(conversationId) as { seq: number; event: string } | null;
+    return row && { seq: row.seq, event: JSON.parse(row.event) };
   }
 
   /**

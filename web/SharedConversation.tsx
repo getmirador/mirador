@@ -186,6 +186,7 @@ export function SharedPageView({
         <CanvasFrame
           key={shown.item.id}
           frameId={shown.item.id}
+          label={shown.item.title}
           html={shown.item.html ?? ""}
           assetsOrigin={assetsOrigin}
           className="show"

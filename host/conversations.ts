@@ -91,15 +91,15 @@ import { panelCommandRun } from "../shared/panel-commands.ts";
 import { historyEntry } from "../shared/prompt-history.ts";
 import { customOrderAfterDrag } from "../shared/conversation-order.ts";
 import { inSidebarOrder, movedBefore } from "../shared/sidebar-order.ts";
-import { COMPACT_COMMAND, isClearCommand, isReloadCommand, replacesSession, toSlashCommand } from "../shared/slash-commands.ts";
+import { COMPACT_COMMAND, isClearCommand, isReloadCommand, isSlashCommand, replacesSession, toSlashCommand } from "../shared/slash-commands.ts";
 import { parseEnvironment } from "../shared/profile-environment.ts";
 import { isPending, isPutAway, isReminder, reminderCommandIn, reminderFromCommand, type Reminder } from "../shared/reminders.ts";
 import { agentAnsweredIn, lastWordsOf, replyOf } from "../shared/last-words.ts";
 import { isRealModel } from "../shared/claude-models.ts";
 import { cutWithEllipsis, firstGraphemes } from "../shared/text-cut.ts";
-import { antigravitySessionOfCall, isInformational, isSubagentTaskEnd, subagentTaskLeftRunning } from "../shared/timeline.ts";
+import { ANTIGRAVITY_SUBAGENT_META_KEY, antigravitySessionOfCall, isInformational, isSubagentTaskEnd, startsAgentAfresh, subagentTaskLeftRunning } from "../shared/timeline.ts";
 import type { ConversationChoices, ConversationReply, ConversationUsage, ModelRequestSample, RanOn, StartedConversation, WorkspaceConversationStart } from "../shared/canvas-plugins.ts";
-import { canTryAgain, messageLeftForSandboxSignIn } from "../shared/try-again.ts";
+import { canTryAgain, messageLeftForSandboxSignIn, stoppedAtPassingProviderError } from "../shared/try-again.ts";
 import { currentActivity, isAgentsNextStep, OpenToolCalls, toolCallFinishedBy } from "./activity.ts";
 import { editDiffsOf } from "./edit-diff.ts";
 import { askedPermissionOf, pendingAsk, pendingPermission, permissionDetailOf } from "./pending-requests.ts";
@@ -113,7 +113,7 @@ import { mentionSuggestions } from "./mentions.ts";
 import { AntigravityQuotaReader, readAntigravityQuotas, type ModelIdentity } from "./antigravity-quotas.ts";
 import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
 import { finishedReasonOf, turnEndReason, type NotificationReason, type TurnOutcome } from "../shared/system-notifications.ts";
-import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, tookInAMessageSinceItsMove } from "../shared/agent-moves.ts";
+import { conversationSoFar, eventsToHandOver, failureLeavingNoRecord, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, tookInAMessageInItsSession } from "../shared/agent-moves.ts";
 import { hasRestartBackgroundContext, isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, type RestartBackgroundContext, type SurvivingAsyncTask } from "../shared/restart-note.ts";
 import { failedToResume, hasBegun, sessionHasRecord, startsANewSession, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
@@ -155,6 +155,7 @@ import { claudeCommand } from "./acp/claude-program.ts";
 import { backgroundTasksDisabledInSettings, NO_PROTECTIONS, protectionsKept, settingsFiles, userModelKept, type SettingSource } from "./acp/claude-protections.ts";
 import { ALL_OF_CLAUDE_SETUP, environmentInRoom, NO_ENVIRONMENT_CHOICES, NONE_OF_CLAUDE_SETUP, profileVariablesInRoom, roomSetupFingerprint, type EnvironmentChoices } from "../shared/room-agent-setup.ts";
 import { canvasFollowUp, canvasUseOf, isCanvasFollowUp, type TurnToolCall } from "./canvas/reply-check.ts";
+import { ANSWER_SPAN_EVENTS, answerSpan, isAskedFromCommandLine, withoutAskFraming } from "./command-line-asks.ts";
 import { HarnessProcess, type AgentLaunch, type ClassifierNoteRequest, type ConfigValue } from "./acp/harness.ts";
 import type { SessionInSandbox } from "./sandbox/agent-guidance.ts";
 import { repositoryHooksOff } from "./sandbox/hooks-off.ts";
@@ -186,6 +187,7 @@ import { agentEditsIn, Changes } from "./changes.ts";
 import type { Landable, Landed } from "../shared/changes.ts";
 import { Checkpoints, SNAPSHOTS_KEPT } from "./checkpoints.ts";
 import { profileNamed, profileToLaunch } from "./profiles.ts";
+import { isOffFreeModel, withFreeModelAlone } from "./guided-start/starter-profiles.ts";
 import type { ProfileDraft, ProfileTestResult } from "../shared/protocol.ts";
 import type { PendingSessionAdoption, Store, UnseenTurnEnd } from "./store.ts";
 import type { SystemNotifications } from "./system-notifications.ts";
@@ -203,7 +205,7 @@ import { isInWorktreesDirectory, Worktrees, workingCopyOf } from "./worktrees.ts
 import { ConversationSessions } from "./conversation-sessions.ts";
 import { SubagentSessions } from "./subagent-sessions.ts";
 import { SubagentUsageReader } from "./subagent-usage.ts";
-import { AntigravitySubagentLinks, antigravityAppDataDir, readAntigravitySubagentLaunch } from "./antigravity-subagents.ts";
+import { AntigravitySubagentLinks, AntigravitySubagentTracker, antigravityAppDataDir, readAntigravitySubagentLaunch, readAntigravitySubagentSummaries, type AntigravitySubagentStatus, type AntigravitySubagentTransition } from "./antigravity-subagents.ts";
 import { antigravityTranscriptPath } from "./antigravity-cache.ts";
 import { ClaudeRequestLog } from "./claude-requests.ts";
 import { IDLE_COMPACT_MIN_TOKENS, idleCompactionFrom, KEEP_WARM_PROMPT, PromptCacheKeepAlive, type KeepAliveHost, type TurnToKeepWarm } from "./prompt-cache-keep-alive.ts";
@@ -410,6 +412,16 @@ const NO_NETWORK_ASKS: NetworkAsks = { conversationsAsking: () => new Set(), con
 
 type TurnFailure = Extract<TurnOutcome, { error: string }>;
 
+/** Who has a turn that a usage limit stopped, or the error at `errorSeq`, continue: a person, or Mirador by itself. */
+interface StoppedTurnContinued {
+  automatically?: boolean;
+  authorId?: string;
+  errorSeq?: number;
+}
+
+/** What goes on once a profile switch is through: the turn it cut short in that session, or the stopped turn it was asked to continue. */
+type TurnToTakeUp = { cutShortIn: string | null } | { continuing: StoppedTurnContinued };
+
 interface PromptStart {
   imageIds?: string[];
   /** The person who wrote it. */
@@ -427,8 +439,8 @@ interface PromptStart {
   startsTurn?: boolean;
 }
 
-/** Who wrote a new conversation's first message: a person, or a plugin by its title. */
-type WrittenBy = Pick<PromptStart, "authorId" | "fromPlugin">;
+/** Who wrote a new conversation's first message: a person, a script, or a plugin by its title. */
+type WrittenBy = Pick<PromptStart, "authorId" | "fromPlugin" | "fromScript">;
 
 /** Messages that joined a turn together, and what of the user's went to the agent with them. */
 export interface SteeredMessages {
@@ -540,6 +552,9 @@ interface Runtime {
   holdingQueue: boolean;
   /** The latest profile switch; the next one starts after it. */
   profileSwitch?: Promise<void>;
+  profileSwitchesAsked: number;
+  /** Left by a profile switch that a newer one was asked for behind, which takes it up on the profile it ends on. */
+  leftToTakeUp?: TurnToTakeUp;
   pendingPermissions: Map<string, PendingPermission>;
   /** What the room or workspace gave its agents as the session was begun to be opened, which it runs under. */
   openedUnder?: string | null;
@@ -569,7 +584,17 @@ interface Runtime {
   /** Whether each tool call reported in this turn is of a computer tool. */
   computerToolCalls: Map<string, boolean>;
   antigravitySubagents?: AntigravitySubagentLinks;
+  antigravitySubagentTracker?: AntigravitySubagentTracker;
+  antigravitySubagentPollTimer?: ReturnType<typeof setInterval>;
   usageLimit?: { wait: UsageLimitWait; timer?: ReturnType<typeof setTimeout> };
+  /** The error a provider ended the last turn with, of the kind that passes by itself, so its profile's fallback may go on. */
+  providerErrorSeq?: number;
+  /** How the conversation goes on without asking once the stopped turn is over: with another profile, or on its own by trying again after an error. */
+  goesOn?: { onProfile?: string; errorSeq?: number };
+  /** It tried again without asking since the last message that wasn't a continuation, so the next provider error doesn't. */
+  triedAgain?: boolean;
+  /** It fell back without asking since the last message that wasn't a continuation, so the next usage limit or provider error waits. */
+  fellBack?: boolean;
   /** How often in a row the agent continued by itself after a usage limit's reset, without a turn that succeeded. */
   automaticContinues: number;
   /** How many times in a row a script-driven turn that stopped at a step it announced was nudged on; any other turn's end resets it. */
@@ -711,6 +736,8 @@ export class ConversationService {
   private readonly sessionsSlowToAnswer = new Set<string>();
   private readonly startChoicesTimeoutMs = START_CHOICES_TIMEOUT_MS;
   private readonly updatesForUnknownSessions = new UnknownSessionUpdates();
+  /** Until when a profile's usage limit stops it, by profile, as its agent last said. */
+  private readonly limitedUntil = new Map<string, number>();
   /** What each profile's agent last said it offers, and the probe asking one now. */
   private readonly profileChoicesCache = new Map<string, { at: number; model: string | null; options: acp.SessionConfigOption[] }>();
   private readonly profileChoiceProbes = new Map<string, { model: string | null; probe: Promise<acp.SessionConfigOption[] | null> }>();
@@ -886,6 +913,20 @@ export class ConversationService {
   /** Whether the conversation's agent is in a turn now. */
   isAtWork(conversationId: string) {
     return this.runtimes.get(conversationId)?.running === true;
+  }
+
+  /** Whether the conversation's work goes on without the user: a turn, or something that will bring one. */
+  moreIsToCome(conversationId: string): boolean {
+    const runtime = this.runtimes.get(conversationId);
+    const queued = runtime?.queuedMessages ?? this.store.findConversation(conversationId)?.queuedMessages ?? [];
+    return (
+      runtime?.running === true ||
+      queued.length > 0 ||
+      runtime?.waitsForItsWorktree === true ||
+      (runtime !== undefined && this.holdsQueue(runtime)) ||
+      this.resumedByAJob(conversationId) ||
+      this.resumedByADelegation(conversationId)
+    );
   }
 
   /** Active background jobs (`when_done`) and running Claude Code background tasks for this conversation, or null when none. */
@@ -1077,6 +1118,7 @@ export class ConversationService {
           );
         }, stopGraceMs);
       }, answeredWithin);
+      this.assertOnFreeModel(conversationId);
       const response = await harness.prompt(openSession, [{ type: "text", text }]);
       const harnessId = this.store.findConversation(conversationId)?.harness;
       const failedReply =
@@ -1111,7 +1153,7 @@ export class ConversationService {
    * Without a launch, on the workspace's default as the host has it, which a browser may not have heard of yet; with a
    * prompt, working on it at once; with a title that isn't blank, named as if by the user, so neither its first message
    * nor its agent renames it; with `choices`, on that model and effort from its first message on; with a `worktree`,
-   * working there rather than in the workspace's folder; `writtenBy` a person or a plugin, its first message shown as theirs;
+   * working there rather than in the workspace's folder; `writtenBy` a person, a script or a plugin, its first message shown as theirs;
    * `ownedBy` the plugin that starts it of its own, and the sidebar fold it keeps it in, if any.
    */
   create(
@@ -1134,7 +1176,10 @@ export class ConversationService {
     opened.then(() => this.idleUnlessBusyByNow(conversation.id)).catch(() => {});
     if (prompt?.trim()) {
       const startTurn = () => this.prompt(conversation.id, prompt, { startsTurn: true, ...writtenBy });
-      if (worktree) this.startOnceInItsWorktree(conversation.id, opened, startTurn).catch(() => {});
+      const neverStarted = (ended: "stopped" | "failed") => {
+        if (this.store.findConversation(conversation.id)?.ownedByPlugin) this.hearActivity(conversation.id, { kind: "turn-ended", ended });
+      };
+      if (worktree) this.startOnceInItsWorktree(conversation.id, opened, startTurn, neverStarted).catch(() => {});
       else {
         opened.catch(() => {});
         startTurn().catch(() => {});
@@ -1143,15 +1188,24 @@ export class ConversationService {
     return conversation;
   }
 
-  /** The plugin that started it of its own hears its work end when its first turn never begins, as no turn's end tells it. */
-  private async startOnceInItsWorktree(conversationId: string, opened: Promise<unknown>, startTurn: () => Promise<unknown>) {
+  /**
+   * What is written there meanwhile waits in the queue, and goes after the first message, or without it where the first
+   * turn never begins: `neverStarted` then tells whoever waits for its work how that ended, as no turn's end does.
+   */
+  private async startOnceInItsWorktree(
+    conversationId: string,
+    opened: Promise<unknown>,
+    startTurn: () => Promise<unknown>,
+    neverStarted: (ended: "stopped" | "failed", error?: unknown) => void,
+  ) {
     const runtime = this.runtime(conversationId);
     runtime.waitsForItsWorktree = true;
-    const couldOpen = await opened.then(() => true, () => false);
+    const failure = await opened.then(() => null, (error: unknown) => ({ error }));
     runtime.waitsForItsWorktree = false;
-    if (couldOpen && !runtime.stoppedBeforeItsFirstTurn) return void (await startTurn());
-    if (!this.store.findConversation(conversationId)?.ownedByPlugin) return;
-    this.hearActivity(conversationId, { kind: "turn-ended", ended: runtime.stoppedBeforeItsFirstTurn ? "stopped" : "failed" });
+    if (!failure && !runtime.stoppedBeforeItsFirstTurn) return void (await startTurn());
+    if (runtime.stoppedBeforeItsFirstTurn) neverStarted("stopped");
+    else neverStarted("failed", failure?.error);
+    this.sendNextQueuedMessage(conversationId);
   }
 
   /** A new conversation whose session opened goes idle, unless a turn or other work that says so itself began meanwhile. */
@@ -1229,12 +1283,12 @@ export class ConversationService {
     if (this.sandboxOf(caller) !== null) throw new Error("This conversation runs in a sandbox, which sees only the workspace's folder and no worktree: start the conversation beside you instead.");
     const worktree = await this.worktrees.plan(workspace, { from });
     const conversation = this.createFor(caller, plugin, profile, title, choices, worktree);
-    this.ensureSession(conversation.id)
-      .then(
-        () => (this.runtime(conversation.id).stoppedBeforeItsFirstTurn ? this.deliverOwedReply(conversation.id, "stopped") : this.prompt(conversation.id, prompt, { startsTurn: true })),
-        (error: unknown) => this.deliverOwedReply(conversation.id, "failed", error),
-      )
-      .catch(() => {});
+    this.startOnceInItsWorktree(
+      conversation.id,
+      this.ensureSession(conversation.id),
+      () => this.prompt(conversation.id, prompt, { startsTurn: true }),
+      (ended, error) => this.deliverOwedReply(conversation.id, ended, error),
+    ).catch(() => {});
     return this.startedOf(conversation);
   }
 
@@ -1271,6 +1325,12 @@ export class ConversationService {
     return this.startedOf(this.create(workspaceId, { harness: profile.harness, profileId: profile.id }, prompt, title, { model, effort }, worktree, { fromPlugin: pluginTitle }, undefined, ownedBy));
   }
 
+  /** For `mirador ask`: a conversation in the workspace, where the workspace starts its conversations, on `profile` or else its default. */
+  async startFromScript(workspaceId: string, prompt: string, title: string, profile?: Profile): Promise<Conversation> {
+    const worktree = await this.worktreeOfNewConversation(workspaceId);
+    return this.create(workspaceId, profile && { harness: profile.harness, profileId: profile.id }, prompt, title, {}, worktree, { fromScript: true });
+  }
+
   /**
    * For a plugin's own work: moves a conversation it keeps in a sidebar fold of the workspace into the list, and tells
    * the user its last turn ended, as that turn's end would have, when it ended to wait for the user; one still at work, or
@@ -1302,8 +1362,9 @@ export class ConversationService {
    */
   async stopForPlugin(workspaceId: string, plugin: string, conversationId: string): Promise<boolean> {
     if (!this.startedForPlugin(workspaceId, plugin, conversationId)) return false;
-    const { running, waitsForItsWorktree } = this.runtime(conversationId);
+    const { running, waitsForItsWorktree, queuedMessages } = this.runtime(conversationId);
     if (!running && waitsForItsWorktree) {
+      if (queuedMessages.some(isFromUser)) return false;
       this.stopBeforeItsFirstTurn(conversationId);
       return true;
     }
@@ -1320,7 +1381,7 @@ export class ConversationService {
   }
 
   private userWroteIn(conversationId: string): boolean {
-    const queuedByUser = this.runtime(conversationId).queuedMessages.some(({ fromScript, fromMirador, fromPlugin }) => !fromScript && !fromMirador && !fromPlugin);
+    const queuedByUser = this.runtime(conversationId).queuedMessages.some(isFromUser);
     return queuedByUser || !this.lastWrittenInByAPlugin(conversationId);
   }
 
@@ -2190,6 +2251,17 @@ export class ConversationService {
     throw new HostProblemError({ code: "room-agent-model-not-offered", agent: profile.name, model, heldBack: this.valuesHeldBackInRoom(conversation.roomId!, profile) });
   }
 
+  /** The free account's profile sends nothing once its model is gone, where Mirador would go on with the agent's default. */
+  private assertOnFreeModel(conversationId: string) {
+    const conversation = this.get(conversationId);
+    const profile = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId);
+    if (profile && isOffFreeModel(profile, conversation.configOptions)) throw new HostProblemError({ code: "free-model-gone" });
+  }
+
+  private optionsItMayTake({ profileId }: Conversation, configOptions: acp.SessionConfigOption[]) {
+    return withFreeModelAlone(profileId === null ? undefined : this.store.findProfile(profileId), configOptions);
+  }
+
   private valuesHeldBackInRoom(roomId: string, profile: Profile) {
     const { variables } = this.environmentChoicesOf(roomId, profile.id);
     return profileVariablesInRoom(this.roomAgentKindIn(roomId, profile), profile.environment, variables).flatMap(({ name, given }) => (given ? [] : [name]));
@@ -2929,17 +3001,54 @@ export class ConversationService {
    * the agent's sessions in another folder in a fresh session of its own; either hears the conversation so far as text
    * with its next message.
    */
-  setProfile(conversationId: string, profileId: string) {
+  setProfile(conversationId: string, profileId: string, continuing?: StoppedTurnContinued) {
     const runtime = this.runtime(conversationId);
-    const switched = (runtime.profileSwitch ?? Promise.resolve()).then(() => this.switchProfile(conversationId, profileId));
+    if (!continuing) this.dropDecision(runtime);
+    const asked = ++runtime.profileSwitchesAsked;
+    const isLatest = () => runtime.profileSwitchesAsked === asked;
+    const switched = (runtime.profileSwitch ?? Promise.resolve())
+      .then(() => this.switchProfile(conversationId, profileId, isLatest, continuing))
+      .finally(() => {
+        if (isLatest()) this.takeUpWhatIsLeft(conversationId, runtime);
+      });
     runtime.profileSwitch = switched.catch(() => {});
     return switched;
   }
 
-  private async switchProfile(conversationId: string, profileId: string) {
+  private takeUpWhatIsLeft(conversationId: string, runtime: Runtime) {
+    const { leftToTakeUp } = runtime;
+    if (!leftToTakeUp) return;
+    runtime.leftToTakeUp = undefined;
+    this.takeUpTurn(conversationId, leftToTakeUp)?.catch(() => {});
+  }
+
+  /**
+   * Leaves the turn to the switches asked since. They wait for this one's session to open, but one let go of meanwhile,
+   * as a change of the workspace's sandbox does, lets them through first: then nobody is left to take the turn up.
+   */
+  private leaveToLaterSwitches(conversationId: string, runtime: Runtime, turn: TurnToTakeUp) {
+    runtime.leftToTakeUp = turn;
+    const asked = runtime.profileSwitchesAsked;
+    void runtime.profileSwitch?.then(() => {
+      if (runtime.profileSwitchesAsked === asked) this.takeUpWhatIsLeft(conversationId, runtime);
+    });
+  }
+
+  private takeUpTurn(conversationId: string, turn: TurnToTakeUp) {
+    if (!this.store.hasConversation(conversationId)) return;
+    if ("cutShortIn" in turn) return this.resumeStoppedTurn(conversationId, turn.cutShortIn);
+    this.goOnWithStoppedTurn(conversationId, turn.continuing);
+  }
+
+  private async switchProfile(conversationId: string, profileId: string, isLatest: () => boolean, continuing?: StoppedTurnContinued) {
     const runtime = this.runtime(conversationId);
     await runtime.sessionId?.catch(() => {});
-    if (this.get(conversationId).profileId === profileId) return;
+    if (this.get(conversationId).profileId === profileId) {
+      if (!continuing) return;
+      runtime.leftToTakeUp = { continuing };
+      runtime.holdingQueue = true;
+      return;
+    }
     const harness = this.agentToSwitchTo(conversationId, profileId);
     const switching = this.get(conversationId);
     const changesAgent = harness !== switching.harness;
@@ -2954,7 +3063,9 @@ export class ConversationService {
     const handsOver = beginsANewSession && hasBegunSinceCleared(this.store.listOutline(conversationId));
     const interrupted = runtime.running;
     const restartSnapshot = this.snapshotConversationRestart(conversationId, "agent");
-    runtime.holdingQueue = interrupted;
+    const { leftToTakeUp } = runtime;
+    runtime.leftToTakeUp = undefined;
+    runtime.holdingQueue = interrupted || continuing !== undefined || leftToTakeUp !== undefined;
     if (interrupted) {
       await this.stopTurnEvenIfIgnored(conversationId).catch((error: unknown) => {
         runtime.holdingQueue = false;
@@ -2963,6 +3074,7 @@ export class ConversationService {
     }
     if (restartSnapshot) runtime.restartContext = mergeRestartBackgroundContext(runtime.restartContext, restartSnapshot);
     const conversation = this.get(conversationId);
+    const turnToTakeUp = interrupted ? { cutShortIn: conversation.acpSessionId } : continuing ? { continuing } : leftToTakeUp;
     const released = this.releaseSession(conversationId, runtime, conversation.acpSessionId);
     this.stopDedicatedHarness(conversation.profileId, conversationId);
     if (beginsANewSession) {
@@ -2982,13 +3094,15 @@ export class ConversationService {
       configOptions: changesAgent ? [] : conversation.configOptions.filter(({ id }) => id !== "model"),
     });
     const left = conversation.profileId === null ? null : this.store.findProfile(conversation.profileId);
-    this.append(conversationId, {
+    const movedSeq = this.append(conversationId, {
       type: "profile-changed",
       profileName: profile.name,
       ...(changesAgent && { agent: harness }),
       ...(changesSessionFolder && { freshSession: true as const }),
       ...(handsOver && { handsOver: true as const }),
       from: { profileId: conversation.profileId, profileName: left?.name ?? null, harness: conversation.harness },
+      ...(continuing?.automatically && runtime.usageLimit && { atUsageLimit: { resetsAt: runtime.usageLimit.wait.resetsAt } }),
+      ...(continuing?.automatically && continuing.errorSeq !== undefined && { afterProviderError: true as const }),
     });
     this.ensureSession(conversationId, async () => {
       this.setBusy(conversationId, "switching-profile");
@@ -3002,16 +3116,17 @@ export class ConversationService {
           runtime.holdingQueue = false;
           return;
         }
-        if (interrupted) return this.resumeStoppedTurn(conversationId, conversation.acpSessionId);
+        if (turnToTakeUp && isLatest()) return this.takeUpTurn(conversationId, turnToTakeUp);
+        if (turnToTakeUp) return this.leaveToLaterSwitches(conversationId, runtime, turnToTakeUp);
         runtime.holdingQueue = false;
         this.sendNextQueuedMessage(conversationId);
       })
       .catch((error: unknown) => {
         runtime.holdingQueue = false;
-        if (interrupted) {
+        if (turnToTakeUp && "cutShortIn" in turnToTakeUp) {
           this.deliverOwedReply(conversationId, "failed", error);
           this.broughtTasks.settleLost(conversationId);
-        }
+        } else if (continuing) this.returnToLeftProfile(conversation, { profile, movedSeq }, error);
         this.sendNextQueuedMessage(conversationId);
       });
   }
@@ -3237,7 +3352,7 @@ export class ConversationService {
     if (cacheChoiceChanged(conversation.configOptions, configOptions)) {
       this.promptCacheKeepAlive.disarm(conversationId);
     }
-    this.save({ ...conversation, configOptions });
+    this.save({ ...conversation, configOptions: this.optionsItMayTake(conversation, configOptions) });
     this.outdateProfileChoicesListingOtherModels(conversation, configOptions);
   }
 
@@ -3247,7 +3362,7 @@ export class ConversationService {
    */
   private outdateProfileChoicesListingOtherModels(conversation: Conversation, configOptions: acp.SessionConfigOption[]) {
     if (!conversation.profileId || worksForARoom(conversation)) return;
-    const listed = modelsListedIn(configOptions);
+    const listed = modelsListedIn(this.optionsItMayTake(conversation, configOptions));
     const answered = this.store.offeredOptionsOf(conversation.profileId);
     if (!listed || !answered || modelsListedIn(answered) === listed) return;
     this.forgetProfileAnswer(conversation.profileId);
@@ -3318,7 +3433,7 @@ export class ConversationService {
     const profile = this.store.findProfile(profileId);
     if (!profile) return null;
     const probe = await this.probeProfile(profile, profileId, PROFILE_PROBE_TIMEOUT_MS, { logApart: true });
-    return "error" in probe ? null : probe.configOptions;
+    return "error" in probe || !probe.configOptions ? null : withFreeModelAlone(profile, probe.configOptions);
   }
 
   /**
@@ -3411,6 +3526,11 @@ export class ConversationService {
     runtime.running = true;
     this.announceRunningTurnsCount();
     this.endUsageLimitWait(runtime);
+    runtime.providerErrorSeq = undefined;
+    if (!continuesTurn) {
+      runtime.triedAgain = false;
+      runtime.fellBack = false;
+    }
     let endTurn = () => {};
     runtime.turnEnded = new Promise((resolve) => (endTurn = resolve));
     const turn: TurnInProgress = { steered: [], ended: false, beganAt: Date.now(), lastReplyMessageId: null, awaitedUser: false, fromScript, reply: "", lastMessage: "", lastChunk: "", toolCalls: [], ...(broughtTaskId && { broughtTaskId }) };
@@ -3419,7 +3539,7 @@ export class ConversationService {
     this.forgetUnseenTurnEnd(conversationId);
     this.forgetHeldTurnEnd(conversationId);
     this.retitleFromFirstMessage(conversationId, text);
-    const slashCommand = text.trimStart().startsWith("/");
+    const slashCommand = isSlashCommand(text);
     const notes = slashCommand ? NO_NOTES : this.notesForAgent(conversationId, { fromUser: !fromScript && !fromMirador && !fromPlugin && !continuesTurn });
     if (!this.showsSandboxStart(conversationId)) this.setStatus(conversationId, "starting");
     this.store.turnStarted(conversationId);
@@ -3465,6 +3585,7 @@ export class ConversationService {
         const sessionId = await this.ensureSession(conversationId);
         sessionOpened = true;
         this.assertRoomAgentModelOffered(conversationId);
+        this.assertOnFreeModel(conversationId);
         this.setStatus(conversationId, "running");
         const reintroducedToTheRoom = !slashCommand && this.takeRoomContextLost(runtime) && turnSeq !== undefined;
         const sent = reintroducedToTheRoom ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
@@ -3477,7 +3598,7 @@ export class ConversationService {
           ...handover,
           ...(slashCommand ? [] : this.takeRestartWords(conversationId)),
           ...heldAlertWords,
-          ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds)),
+          ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds, isAskedFromCommandLine(text))),
           ...canvasGuidance,
         ];
         const conversationBeforePrompt = this.store.findConversation(conversationId);
@@ -3494,6 +3615,11 @@ export class ConversationService {
         this.showHeldBackReply(conversationId);
         const conversation = this.store.findConversation(conversationId);
         if (conversation) {
+          if (response.stopReason === "cancelled") {
+            this.stopAntigravitySubagentsOnCancel(conversationId);
+          } else {
+            this.pollAntigravitySubagentsIfActive(conversationId, { turnEnded: true });
+          }
           const harnessId = conversation.harness;
           const limitReply = usageLimitReplyIn({ stopReason: response.stopReason, lastMessage: turn.lastMessage, messageId: turn.lastReplyMessageId }, harnessId);
           const errorReply = limitReply === null ? antigravityErrorReplyIn({ stopReason: response.stopReason, lastChunk: turn.lastChunk }, harnessId) : null;
@@ -3503,12 +3629,14 @@ export class ConversationService {
             this.notifyTurnEnded(conversationId, this.recordUsageLimit(conversationId, { message: limitReply }, true, spent));
           } else if (errorReply !== null) {
             const authRequired = isAntigravityAuthError(errorReply);
-            this.append(conversationId, { type: "error", message: errorReply, continuable: true, ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
+            const errorSeq = this.append(conversationId, { type: "error", message: errorReply, continuable: true, ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
+            this.decideAfterProviderError(conversationId, errorSeq);
             this.notifyTurnEnded(conversationId, { error: errorReply });
           } else {
             endedOnItsOwn = response;
             this.append(conversationId, { type: "turn-end", stopReason: response.stopReason, ...spent });
             runtime.automaticContinues = 0;
+            if (conversation.profileId !== null) this.limitedUntil.delete(conversation.profileId);
             this.notifyTurnEnded(conversationId, { stopReason: response.stopReason });
             this.readCreditsAfterTurn(conversationId);
           }
@@ -3518,9 +3646,11 @@ export class ConversationService {
       this.endComputerWork(conversationId);
       this.failOpenToolCalls(conversationId);
       if (runtime.killedOnPurpose) {
+        this.stopAntigravitySubagentPoll(conversationId);
         this.append(conversationId, { type: "turn-end", stopReason: "cancelled", ...this.measuredTurn(conversationId, turn) });
         this.notifyTurnEnded(conversationId, { stopReason: "cancelled" });
       } else {
+        this.pollAntigravitySubagentsIfActive(conversationId, { turnEnded: true });
         if (this.agentProcessDiedWaitingOnAnswer(conversationId, runtime, turn)) this.withdrawQuestions(conversationId);
         this.notifyTurnEnded(conversationId, this.recordTurnFailure(conversationId, error, turn.promptSent !== undefined, this.measuredTurn(conversationId, turn)));
       }
@@ -3542,6 +3672,8 @@ export class ConversationService {
         console.error(`could not tell whether the agent answered the messages that joined the turn of conversation ${conversationId}: ${errorMessage(error)}`),
       );
       runtime.running = false;
+      runtime.antigravitySubagentTracker?.noteTurnEnded();
+      if (runtime.subagentTasksAtWork.size === 0) this.stopAntigravitySubagentPoll(conversationId);
       this.announceRunningTurnsCount();
       this.hearActivity(conversationId, { kind: "turn-ended", ended: turnEndedAs(endedOnItsOwn?.stopReason, runtime.killedOnPurpose === true || turn.stoppedWaitingForSandboxFolders === true) });
       runtime.killedOnPurpose = false;
@@ -3559,7 +3691,7 @@ export class ConversationService {
     if (!this.stopping && !this.runtimes.get(conversationId)?.holdingQueue) this.deliverOwedReply(conversationId);
     if (!this.stopping && turnSeq !== undefined) this.turnsHeard.turnEnded(conversationId, turnSeq);
     this.takeUpFolderChangesAfterTurn(conversationId);
-    this.sendNextQueuedMessage(conversationId);
+    if (!this.goOnAsDecided(conversationId)) this.sendNextQueuedMessage(conversationId);
     if (!this.nudgeAfterStall(conversationId, turn, endedOnItsOwn)) this.followUpOnCanvasUse(conversationId, turn, endedOnItsOwn);
     this.lookAtHeldFilesAgain(conversationId);
     this.leaveSandboxTurnedOff(conversationId);
@@ -3677,7 +3809,7 @@ export class ConversationService {
    * Late in a long turn, or rushing to end one, an agent told to use the canvas often still asks its question in chat,
    * or repeats in chat the page it just showed. Mirador answers such a turn with one follow-up message saying what to do
    * instead; the turn that follow-up starts goes through unchecked. A delegated conversation is left alone: its reply
-   * goes to the conversation that started it.
+   * goes to the conversation that started it. So is one that works for `mirador ask`, whose reply goes to whoever asked.
    */
   private followUpOnCanvasUse(conversationId: string, turn: TurnInProgress, response: acp.PromptResponse | undefined) {
     const conversation = this.store.findConversation(conversationId);
@@ -3690,7 +3822,8 @@ export class ConversationService {
       !isCanvasFollowUp(promptSent.text) &&
       this.store.canvasUse() === "often" &&
       !conversation.startedBy &&
-      !worksForARoom(conversation);
+      !worksForARoom(conversation) &&
+      !this.answersTheCommandLine(conversationId);
     const carriedOnOtherwise = this.stopping || runtime.running || runtime.queuedMessages.length > 0 || (runtime.steerInFlight ?? false);
     if (!checked || carriedOnOtherwise) return;
     const followUp = canvasFollowUp({
@@ -3703,6 +3836,22 @@ export class ConversationService {
       }),
     });
     if (followUp) this.sendFromMirador(conversationId, followUp);
+  }
+
+  /** Why its agent may not have `mirador` ask the user's other computers, or null when it may. */
+  whyAsksNoOtherComputer(conversationId: string): string | null {
+    const conversation = this.get(conversationId);
+    if (worksForARoom(conversation)) return "An agent working for a room doesn't ask the user's other computers.";
+    if (conversation.inSandbox) return "An agent in a sandbox doesn't ask the user's other computers.";
+    if (conversation.sideChatOf) return "A side chat doesn't ask the user's other computers.";
+    if (this.answersTheCommandLine(conversationId)) return "A task of `mirador ask` isn't passed on to the user's other computers. Say in your answer what needs asking there.";
+    const delegatedBy = conversation.startedBy?.conversationId;
+    return delegatedBy !== undefined && this.store.hasConversation(delegatedBy) ? this.whyAsksNoOtherComputer(delegatedBy) : null;
+  }
+
+  /** Whether its latest work is for `mirador ask`, which gives back the last message, one after a job's end or a restart too. */
+  private answersTheCommandLine(conversationId: string) {
+    return answerSpan(this.store.listEventsOfTypes(conversationId, ANSWER_SPAN_EVENTS))?.until === null;
   }
 
   private sendFromMirador(conversationId: string, text: string) {
@@ -3911,25 +4060,54 @@ export class ConversationService {
 
   /**
    * Continues before the usage limit's reset, e.g. after switching to a profile that signs in to another account. Asked
-   * for by a person, the message to continue is theirs; one that continues by itself at the reset is nobody's.
+   * for by a person, the message to continue is theirs; one that continues by itself at the reset is nobody's. Returns
+   * whether a usage limit had stopped it.
    */
-  continueAfterUsageLimit(conversationId: string, { automatically = false, authorId }: { automatically?: boolean; authorId?: string } = {}) {
+  continueAfterUsageLimit(conversationId: string, { automatically = false, authorId }: StoppedTurnContinued = {}) {
     const runtime = this.runtime(conversationId);
-    if (!runtime.usageLimit || this.stopping) return;
+    if (!runtime.usageLimit || this.stopping) return false;
     runtime.automaticContinues = automatically ? runtime.automaticContinues + 1 : 0;
     this.prompt(conversationId, CONTINUE_AFTER_INTERRUPTION, { authorId, continuesTurn: true }).catch(() => {});
+    return true;
   }
 
-  /** The agent still holds the message its failed turn began with, so trying again asks it to continue, as the person who tries again. */
+  /** The stopped turn continues on the profile the conversation is on now, or, where it was left behind meanwhile, the queue moves on. */
+  private goOnWithStoppedTurn(conversationId: string, continuing: StoppedTurnContinued) {
+    this.runtime(conversationId).holdingQueue = false;
+    const { errorSeq, authorId } = continuing;
+    const continues = errorSeq === undefined ? this.continueAfterUsageLimit(conversationId, continuing) : this.tryAgainAfterError(conversationId, errorSeq, authorId);
+    if (!continues) this.sendNextQueuedMessage(conversationId);
+  }
+
+  /** Goes on with another profile instead of waiting for the usage limit's reset, as the person who asks. */
+  async continueOnProfile(conversationId: string, profileId: string, authorId?: string) {
+    if (this.runtime(conversationId).usageLimit) await this.setProfile(conversationId, profileId, { authorId });
+  }
+
+  /**
+   * The agent still holds the message its failed turn began with, so trying again asks it to continue, as the person who
+   * tries again. Returns whether the failed turn is still the latest, so that it does.
+   */
   tryAgainAfterError(conversationId: string, errorSeq: number, authorId?: string) {
-    if (this.runtime(conversationId).running || this.stopping) return;
-    if (!canTryAgain(this.store.listEventsFrom(conversationId, errorSeq), errorSeq)) return;
+    if (!this.stoppedAt(conversationId, errorSeq)) return false;
     this.prompt(conversationId, CONTINUE_AFTER_INTERRUPTION, { authorId, continuesTurn: true }).catch(() => {});
+    return true;
+  }
+
+  /** Tries the failed turn again with another profile, as the person who asks. */
+  async tryAgainOnProfile(conversationId: string, errorSeq: number, profileId: string, authorId?: string) {
+    if (this.stoppedAt(conversationId, errorSeq)) await this.setProfile(conversationId, profileId, { authorId, errorSeq });
+  }
+
+  private stoppedAt(conversationId: string, errorSeq: number) {
+    return !this.runtime(conversationId).running && !this.stopping && canTryAgain(this.store.listEventsFrom(conversationId, errorSeq), errorSeq);
   }
 
   /** The agent does not continue by itself after all; messages queued meanwhile go out now. */
   stopWaitingForUsageLimit(conversationId: string) {
-    if (!this.endUsageLimitWait(this.runtime(conversationId))) return;
+    const runtime = this.runtime(conversationId);
+    if (!this.endUsageLimitWait(runtime)) return;
+    this.dropDecision(runtime);
     this.append(conversationId, { type: "usage-limit-wait-stopped" });
     this.publish(this.get(conversationId));
     this.sendNextQueuedMessage(conversationId);
@@ -4583,6 +4761,7 @@ export class ConversationService {
   restartProfile(profileId: string, { sandboxOnly = false }: { sandboxOnly?: boolean } = {}) {
     if (!sandboxOnly) {
       this.forgetProfileAnswer(profileId);
+      this.limitedUntil.delete(profileId);
       this.planQuotas.forget(profileId);
       this.antigravityQuotas.forget(profileId);
       this.antigravityAccounts.delete(profileId);
@@ -4726,7 +4905,7 @@ export class ConversationService {
       const cutShort = this.turnsCutShortByCrash.has(id);
       this.turnsHeard.turnLost?.(id, cutShort);
       this.deliverOwedReply(id, cutShort ? "failed" : undefined);
-      if (!this.resumeUsageLimitWait(id)) this.sendNextQueuedMessage(id);
+      if (!this.resumeStoppedTurnWait(id)) this.sendNextQueuedMessage(id);
     });
     [...this.heldTurnEnds].forEach((id) => this.settleHeldTurnEnd(id));
     this.announceWaiting();
@@ -4738,6 +4917,7 @@ export class ConversationService {
     clearTimeout(this.reminderTimer);
     this.jobWaits.stopAll();
     this.antigravityQuotas.stopAll();
+    for (const conversationId of this.runtimes.keys()) this.stopAntigravitySubagentPoll(conversationId);
     await Promise.all([this.commands.shutdown(), ...[...this.agentProcesses.values()].map((harness) => harness.stop({ kind: "stopped" }))]);
     await this.turnsOfStoppedAgentsEnded();
   }
@@ -4868,9 +5048,11 @@ export class ConversationService {
 
   private releaseSession(conversationId: string, runtime: Runtime, sessionId: string | null) {
     const harness = runtime.harness;
+    this.stopAntigravitySubagentPoll(conversationId);
     runtime.harness = undefined;
     runtime.sessionId = undefined;
     runtime.antigravitySubagents = undefined;
+    runtime.antigravitySubagentTracker = undefined;
     this.sessions.forget(conversationId);
     if (!harness || !sessionId) return Promise.resolve();
     // Once the session is released, nothing can stop or report its background tasks through this conversation.
@@ -5028,6 +5210,7 @@ export class ConversationService {
           : await this.loadWithoutReplay(harness, conversation.acpSessionId, sessionRequest, replay);
         const resumedOptions = await this.optionsWithRoomsWorkspaceModel(conversation, harness, conversation.acpSessionId, resumed);
         this.bindSession(conversationId, conversation.acpSessionId, resumedOptions);
+        if (conversation.sideChatOf && this.owesSideChatBrief(conversationId)) runtime.sideChatHandover ??= this.sideChatHandoverFor(conversation);
         runtime.owesCanvasGuidance = conversation.harness === "vibe" && !holdsCanvasGuidance(replay);
         replay
           .filter(({ update }) => SESSION_STATE_UPDATES.has(update.sessionUpdate) && (resumedOptions === resumed.configOptions || update.sessionUpdate !== "config_option_update"))
@@ -5062,6 +5245,8 @@ export class ConversationService {
     this.bindSession(conversationId, created.sessionId, createdOptions);
     runtime.owesCanvasGuidance = conversation.harness === "vibe";
     runtime.roomContextLost = Boolean(conversation.roomId) && (!isFirstSession || this.contextClearedBefore(conversationId) || this.startedANewSessionBefore(conversationId));
+    const lostSessionFailedAt = failureLeavingNoRecord(this.store.listOutline(conversationId))?.seq ?? null;
+    this.store.setLostSessionFailedAt(conversationId, runtime.roomContextLost ? null : lostSessionFailedAt);
     if (conversation.sideChatOf && this.owesSideChatBrief(conversationId)) runtime.sideChatHandover = this.sideChatHandoverFor(conversation);
     const applyingProfile = isFirstSession || applyProfile;
     const toRestore = setupKept ? conversation.configOptions : choicesBesideMode(conversation.configOptions);
@@ -5417,7 +5602,7 @@ export class ConversationService {
     this.sessions.bind(conversationId, sessionId);
     runtime.cancelledReply = undefined;
     const conversation = this.get(conversationId);
-    this.save({ ...conversation, acpSessionId: sessionId, configOptions: configOptions ?? [] });
+    this.save({ ...conversation, acpSessionId: sessionId, configOptions: this.optionsItMayTake(conversation, configOptions ?? []) });
     this.outdateProfileChoicesListingOtherModels(conversation, configOptions ?? []);
     this.store.setSetupOfSession(conversationId, runtime.openedUnder ?? null);
     this.updatesForUnknownSessions.take(sessionId).forEach((notification) => this.handleSessionUpdate(notification));
@@ -5741,6 +5926,15 @@ export class ConversationService {
   /** The conversation whose agent runs a session, or one of its subagents. */
   async conversationOfSession(sessionId: string): Promise<string | undefined> {
     return this.sessions.conversationOf(sessionId) ?? this.subagentSessions.conversationOf(sessionId);
+  }
+
+  /** As `conversationOfSession`, without waiting for a session not heard of yet, and also one that is closed now. */
+  knownConversationOfSession(sessionId: string): string | undefined {
+    return (
+      this.sessions.conversationOf(sessionId) ??
+      this.subagentSessions.known(sessionId) ??
+      this.store.listConversations().find(({ acpSessionId }) => acpSessionId === sessionId)?.id
+    );
   }
 
   private isOnSession(conversationId: string, sessionId: string) {
@@ -6115,8 +6309,14 @@ export class ConversationService {
     if (isTurnsOwnToolCall(update)) this.showHeldBackReply(conversationId);
     const activityBefore = this.activity(conversationId);
     this.trackReplyProgress(conversationId, update);
-    const annotated = this.withAntigravitySubagent(conversationId, this.withModeName(conversationId, update));
+    const { update: annotated, managedKills } = this.withAntigravitySubagent(conversationId, this.withModeName(conversationId, update));
     this.append(conversationId, { type: "acp", update: this.withComputerToolMarked(conversationId, annotated) });
+    if (managedKills) {
+      for (const { toolCallId, childSessionId, status } of managedKills) {
+        this.append(conversationId, { type: "subagent-status", toolCallId, ...(childSessionId !== undefined && { childSessionId }), status });
+        this.followSubagentTaskStatus(conversationId, toolCallId, status);
+      }
+    }
     if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") this.runtime(conversationId).toolCallReportsHeard.heard(update.toolCallId);
     this.followToolCalls(conversationId, update, activityBefore);
   }
@@ -6152,13 +6352,17 @@ export class ConversationService {
 
   private followSubagentTask(conversationId: string, update: acp.SessionUpdate) {
     const task = subagentTaskStatusOf(update);
-    if (!task) return;
+    if (task) this.followSubagentTaskStatus(conversationId, task.toolCallId, task.status);
+  }
+
+  private followSubagentTaskStatus(conversationId: string, toolCallId: string, status: string) {
     const runtime = this.runtime(conversationId);
     const { subagentTasksAtWork } = runtime;
-    if (task.status === "running") subagentTasksAtWork.add(task.toolCallId);
-    else if (isSubagentTaskEnd(task.status)) {
-      subagentTasksAtWork.delete(task.toolCallId);
+    if (status === "running") subagentTasksAtWork.add(toolCallId);
+    else if (isSubagentTaskEnd(status)) {
+      subagentTasksAtWork.delete(toolCallId);
       if (subagentTasksAtWork.size > 0 || runtime.running) return;
+      this.stopAntigravitySubagentPoll(conversationId);
       this.stopOwnProcessOnceIdle(conversationId);
       this.restartOutdatedAgentsNowIdle();
     }
@@ -6279,21 +6483,172 @@ export class ConversationService {
   }
 
   /** Pairs Antigravity subagent tool calls (`<childUuid>:call_...`) with the `invoke_subagent` call that started them. */
-  private withAntigravitySubagent(conversationId: string, update: acp.SessionUpdate): acp.SessionUpdate {
-    if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return update;
+  private withAntigravitySubagent(
+    conversationId: string,
+    update: acp.SessionUpdate,
+  ): { update: acp.SessionUpdate; managedKills?: AntigravitySubagentTransition[] } {
+    if (update.sessionUpdate !== "tool_call" && update.sessionUpdate !== "tool_call_update") return { update };
     const conversation = this.get(conversationId);
-    if (conversation.harness !== "antigravity") return update;
+    if (conversation.harness !== "antigravity") return { update };
     const runtime = this.runtime(conversationId);
-    const links = (runtime.antigravitySubagents ??= new AntigravitySubagentLinks((childId) =>
-      readAntigravitySubagentLaunch(this.antigravityAppDataDirOf(conversation), childId),
-    ));
+    const links = this.ensureAntigravitySubagentLinks(conversation);
+    const prevStatus = links.toolCallInfo(update.toolCallId)?.status;
     links.note(update);
-    if (antigravitySessionOfCall(update.toolCallId) !== null && !links.hasInvocations) {
-      this.store.toolCallEventsFrom(conversationId, 0).forEach(({ event }) => {
-        if (event.type === "acp") links.note(event.update);
-      });
+    const isChildCall = antigravitySessionOfCall(update.toolCallId) !== null;
+    const tracksInDb = this.tracksAntigravitySubagentsInDb(conversation);
+    let managedKills: AntigravitySubagentTransition[] | undefined;
+    if (tracksInDb) {
+      const info = links.toolCallInfo(update.toolCallId);
+      if (info?.name === "invoke_subagent") {
+        this.ensureAntigravitySubagentTracker(conversationId).noteInvoked(update.toolCallId);
+        this.ensureAntigravitySubagentPoll(conversationId);
+      } else if (isChildCall) {
+        this.ensureAntigravitySubagentPoll(conversationId);
+      }
+      if (info?.name === "send_message" && update.status === "completed" && prevStatus !== "completed") {
+        const { Recipient } = (info.rawInput ?? {}) as { Recipient?: unknown };
+        if (typeof Recipient === "string") {
+          this.ensureAntigravitySubagentTracker(conversationId).noteSentMessage(Recipient);
+          this.ensureAntigravitySubagentPoll(conversationId);
+        }
+      }
+      if (!isChildCall && info?.name === "manage_subagents" && update.status === "completed" && prevStatus !== "completed") {
+        const action = (info.rawInput as { Action?: unknown } | null | undefined)?.Action;
+        const tracker = action === "kill" ? this.ensureAntigravitySubagentTracker(conversationId) : runtime.antigravitySubagentTracker;
+        managedKills = tracker?.noteManagedKill(info.rawInput);
+      }
     }
-    return links.annotate(update, conversation.acpSessionId);
+    return { update: links.annotate(update, conversation.acpSessionId), managedKills };
+  }
+
+  /** Sandboxed conversations mount their config folder into the VM, so the host must not open their SQLite DB. */
+  private tracksAntigravitySubagentsInDb(conversation: Conversation) {
+    return conversation.harness === "antigravity" && !this.sandboxOf(conversation);
+  }
+
+  private ensureAntigravitySubagentLinks(conversation: Conversation) {
+    const runtime = this.runtime(conversation.id);
+    if (runtime.antigravitySubagents) return runtime.antigravitySubagents;
+    const links = new AntigravitySubagentLinks((childId) =>
+      readAntigravitySubagentLaunch(this.antigravityAppDataDirOf(conversation), childId),
+    );
+    for (const { event } of this.store.toolCallEventsFrom(conversation.id, 0)) {
+      if (event.type !== "acp") continue;
+      links.note(event.update);
+      if (event.update.sessionUpdate !== "tool_call" && event.update.sessionUpdate !== "tool_call_update") continue;
+      const meta = event.update._meta?.[ANTIGRAVITY_SUBAGENT_META_KEY] as { id?: unknown; parentToolCallId?: unknown } | undefined;
+      if (typeof meta?.id === "string" && typeof meta.parentToolCallId === "string") {
+        links.restore(meta.id, meta.parentToolCallId);
+      }
+    }
+    for (const { event } of this.store.listEventsOfTypes(conversation.id, ["subagent-status"])) {
+      if (event.type === "subagent-status" && event.childSessionId) {
+        links.restore(event.childSessionId, event.toolCallId);
+      }
+    }
+    runtime.antigravitySubagents = links;
+    return links;
+  }
+
+  private ensureAntigravitySubagentTracker(conversationId: string): AntigravitySubagentTracker {
+    const runtime = this.runtime(conversationId);
+    if (runtime.antigravitySubagentTracker) return runtime.antigravitySubagentTracker;
+    const tracker = new AntigravitySubagentTracker();
+    const seeded = new Map<string, AntigravitySubagentStatus>();
+    const firstInvokeSeq = new Map<string, number>();
+    for (const { seq, event } of this.store.toolCallEventsFrom(conversationId, 0)) {
+      if (event.type !== "acp" || (event.update.sessionUpdate !== "tool_call" && event.update.sessionUpdate !== "tool_call_update")) continue;
+      if ((event.update as { name?: unknown }).name === "invoke_subagent" && !firstInvokeSeq.has(event.update.toolCallId)) {
+        firstInvokeSeq.set(event.update.toolCallId, seq);
+      }
+    }
+    const hostEvents = this.store.listHostAndSubagentTaskEvents(conversationId);
+    const turnEnders: { seq: number; status: AntigravitySubagentStatus }[] = [];
+    for (const { seq, event } of hostEvents) {
+      if (event.type === "turn-end") {
+        turnEnders.push({ seq, status: event.stopReason === "end_turn" ? "completed" : "stopped" });
+      } else if (event.type === "error" && event.endsTurn) {
+        turnEnders.push({ seq, status: "stopped" });
+      }
+    }
+    for (const [toolCallId, invokeSeq] of firstInvokeSeq) {
+      const ended = turnEnders.find(({ seq }) => seq > invokeSeq);
+      if (ended) seeded.set(toolCallId, ended.status);
+    }
+    for (const { event } of hostEvents) {
+      if (event.type === "subagent-status") seeded.set(event.toolCallId, event.status);
+      else if (startsAgentAfresh(event)) {
+        for (const [id, status] of seeded) {
+          if (status === "running") seeded.set(id, "stopped");
+        }
+      }
+    }
+    tracker.seed(seeded);
+    runtime.antigravitySubagentTracker = tracker;
+    return tracker;
+  }
+
+  private ensureAntigravitySubagentPoll(conversationId: string) {
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation || !this.tracksAntigravitySubagentsInDb(conversation)) return;
+    const runtime = this.runtime(conversationId);
+    this.ensureAntigravitySubagentTracker(conversationId);
+    if (runtime.antigravitySubagentPollTimer) return;
+    const intervalMs = this.config.antigravitySubagentPollMs ?? 1_500;
+    const timer = setInterval(() => this.pollAntigravitySubagents(conversationId, { turnEnded: !this.runtime(conversationId).running }), intervalMs);
+    timer.unref();
+    runtime.antigravitySubagentPollTimer = timer;
+  }
+
+  private stopAntigravitySubagentPoll(conversationId: string) {
+    const runtime = this.runtimes.get(conversationId);
+    if (!runtime?.antigravitySubagentPollTimer) return;
+    clearInterval(runtime.antigravitySubagentPollTimer);
+    runtime.antigravitySubagentPollTimer = undefined;
+  }
+
+  private stopAntigravitySubagentsOnCancel(conversationId: string) {
+    this.stopAntigravitySubagentPoll(conversationId);
+    if (!this.store.hasConversation(conversationId)) return;
+    if (!this.tracksAntigravitySubagentsInDb(this.get(conversationId))) return;
+    const tracker = this.runtime(conversationId).antigravitySubagentTracker;
+    if (!tracker) return;
+    for (const { toolCallId, childSessionId, status } of tracker.noteCancelled()) {
+      this.append(conversationId, { type: "subagent-status", toolCallId, ...(childSessionId !== undefined && { childSessionId }), status });
+      this.followSubagentTaskStatus(conversationId, toolCallId, status);
+    }
+  }
+
+  private pollAntigravitySubagentsIfActive(conversationId: string, opts: { turnEnded: boolean }) {
+    if (!this.runtimes.get(conversationId)?.antigravitySubagentPollTimer) return;
+    this.pollAntigravitySubagents(conversationId, opts);
+  }
+
+  private pollAntigravitySubagents(conversationId: string, opts: { turnEnded: boolean }) {
+    if (this.stopping || !this.store.hasConversation(conversationId)) {
+      this.stopAntigravitySubagentPoll(conversationId);
+      return;
+    }
+    const conversation = this.get(conversationId);
+    const runtime = this.runtime(conversationId);
+    if (!this.tracksAntigravitySubagentsInDb(conversation) || conversation.acpSessionId === null) {
+      this.stopAntigravitySubagentPoll(conversationId);
+      return;
+    }
+    if (runtime.turn?.stopping && !opts.turnEnded) return;
+    const links = this.ensureAntigravitySubagentLinks(conversation);
+    const tracker = this.ensureAntigravitySubagentTracker(conversationId);
+    const rows = readAntigravitySubagentSummaries(this.antigravityAppDataDirOf(conversation), conversation.acpSessionId);
+    if (rows !== null) {
+      const transitions = tracker.reconcile(rows, links, conversation.acpSessionId, opts);
+      for (const { toolCallId, childSessionId, status } of transitions) {
+        this.append(conversationId, { type: "subagent-status", toolCallId, ...(childSessionId !== undefined && { childSessionId }), status });
+        this.followSubagentTaskStatus(conversationId, toolCallId, status);
+      }
+    }
+    if (!runtime.running && runtime.subagentTasksAtWork.size === 0) {
+      this.stopAntigravitySubagentPoll(conversationId);
+    }
   }
 
   /** Where a conversation's Antigravity writes its brain folders: the folder Mirador gives it in a sandbox, a room or a room's workspace, else its profile's. */
@@ -6360,6 +6715,7 @@ export class ConversationService {
       if (runtime.usageLimit) {
         if (runtime.usageLimit.wait.resetsAt === null && resetsAt !== null) {
           this.endUsageLimitWait(runtime);
+          this.rememberLimit(conversationId, resetsAt);
           this.waitForUsageLimitReset(conversationId, resetsAt);
           this.republish(conversationId);
         }
@@ -6368,6 +6724,7 @@ export class ConversationService {
       const failure = this.recordUsageLimit(conversationId, { message: quota.notice }, false, {});
       this.notifyTurnEnded(conversationId, failure);
       this.republish(conversationId);
+      if (!runtime.running) this.goOnAsDecided(conversationId);
       this.refreshAntigravityQuotas(conversationId, true);
       return true;
     }
@@ -6467,7 +6824,7 @@ export class ConversationService {
     if (keptOutBy !== null || !harness || !sessionId || !first) return;
     this.setQueue(conversationId, runtime, runtime.queuedMessages.filter((message) => !messages.includes(message)));
     this.publish(this.get(conversationId));
-    const notes = this.notesForAgent(conversationId);
+    const notes = this.notesForAgent(conversationId, { fromUser: messages.some(isFromUser) });
     const text = messages.map((message) => message.text).join("\n\n");
     const imageIds = messages.flatMap((message) => message.imageIds);
     const steeredAt = Date.now();
@@ -6475,7 +6832,8 @@ export class ConversationService {
     const switchWords = sideChatSwitchWords(runtime);
     this.showHeldBackReply(conversationId);
     runtime.steerInFlight = true;
-    const outcome = await this.promptContent(conversationId, withNotes(notes, text), imageIds)
+    const carriesAnAsk = messages.some((message) => isAskedFromCommandLine(message.text));
+    const outcome = await this.promptContent(conversationId, withNotes(notes, text), imageIds, carriesAnAsk)
       .then((prompt) => (this.oldestOwnToolCall(runtime) ? TOOL_CALL_OPENED_MEANWHILE : harness.steer(sessionId, [...switchWords, ...prompt])))
       .catch((error: unknown) => `failed: ${errorMessage(error)}`);
     runtime.steerInFlight = false;
@@ -6609,7 +6967,7 @@ export class ConversationService {
 
   /** A side chat's agent hears what it is with its first message on a session it began, or moved to, until it took one in. */
   private owesSideChatBrief(conversationId: string) {
-    return !tookInAMessageSinceItsMove(this.store.listEventsOfTypes(conversationId, ["profile-changed", "error", "turn-end"]));
+    return !tookInAMessageInItsSession(this.store.listOutline(conversationId), this.store.lostSessionFailedAtOf(conversationId));
   }
 
   private takeRoomContextLost(runtime: Runtime) {
@@ -6620,7 +6978,7 @@ export class ConversationService {
 
   /** The canvas guidance a Vibe session is owed, which goes with its next message that Vibe won't take for a slash command. */
   private canvasGuidanceOwed(conversationId: string, text: string): acp.ContentBlock[] {
-    if (!this.runtime(conversationId).owesCanvasGuidance || this.get(conversationId).harness !== "vibe" || text.trimStart().startsWith("/")) return [];
+    if (!this.runtime(conversationId).owesCanvasGuidance || this.get(conversationId).harness !== "vibe" || isSlashCommand(text)) return [];
     return [vibeCanvasGuidance(this.store.canvasUse(), this.config.canvasAssetsOrigin, this.canvasPlugins(conversationId))];
   }
 
@@ -6636,12 +6994,17 @@ export class ConversationService {
 
   /**
    * The conversation so far, for the agent it moved to, until that agent has taken in a message; without the message
-   * `sendingSeq`, which goes with it. A room's agent introduced to the room again gets the room's messages so far instead.
+   * `sendingSeq`, which goes with it. Also for an agent whose session was lost before it kept any record of it. A room's
+   * agent introduced to the room again gets the room's messages so far instead.
    */
   private handoverWords(conversationId: string, sendingSeq: number | undefined): acp.ContentBlock[] {
-    const mightOweOne =
-      eventsToHandOver(this.store.listEventsOfTypes(conversationId, ["profile-changed", "context-cleared", "turn-end", "error", "user-message"])) !== null;
-    if (!mightOweOne) return [];
+    const turnsAndMoves = this.store.listEventsOfTypes(conversationId, ["profile-changed", "context-cleared", "turn-end", "error", "user-message"]);
+    const lostSessionFailedAt = this.store.lostSessionFailedAtOf(conversationId);
+    if (lostSessionFailedAt !== null && !tookInAMessageInItsSession(turnsAndMoves, lostSessionFailedAt)) {
+      const lostWithItsSession = conversationSoFar(this.store.listEvents(conversationId), lostSessionFailedAt);
+      if (lostWithItsSession) return [textBlock(handoverBrief(conversationAsText(lostWithItsSession), "session-lost"))];
+    }
+    if (eventsToHandOver(turnsAndMoves) === null) return [];
     const events = this.store.listEvents(conversationId);
     const handedOver = eventsToHandOver(events, sendingSeq);
     if (!handedOver) return [];
@@ -6706,10 +7069,10 @@ export class ConversationService {
     runtime.restartContext = mergeRestartBackgroundContext(runtime.restartContext, context);
   }
 
-  private async promptContent(conversationId: string, text: string, imageIds: string[]): Promise<acp.ContentBlock[]> {
+  private async promptContent(conversationId: string, text: string, imageIds: string[], carriesAnAsk: boolean): Promise<acp.ContentBlock[]> {
     const images = await Promise.all(imageIds.map((imageId) => this.images.contentBlock(conversationId, imageId)));
     const conversation = this.get(conversationId);
-    const endsInMiradorsWords = worksForARoom(conversation) && readsFilesNamedInLastBlock(conversation.harness);
+    const endsInMiradorsWords = (carriesAnAsk || worksForARoom(conversation)) && readsFilesNamedInLastBlock(conversation.harness);
     return [{ type: "text", text }, ...images, ...(endsInMiradorsWords ? [{ type: "text" as const, text: END_OF_OTHERS_WORDS }] : [])];
   }
 
@@ -6908,6 +7271,7 @@ export class ConversationService {
   private whatHoldsQueue(runtime: Runtime, { ignoreSteer = false } = {}) {
     if (runtime.holdingQueue) return "the queue waits for a profile switch or for a stopped turn to go on";
     if (this.stopping) return "the host is stopping";
+    if (runtime.waitsForItsWorktree) return "the queue waits for the first message, which goes once the worktree is made";
     if (runtime.usageLimit?.timer !== undefined) return "the queue waits for the usage limit to reset";
     if (!ignoreSteer && runtime.steerInFlight) return "messages are on their way into the turn";
     if (runtime.forkSummary) return "the queue waits for the fork's summary";
@@ -6921,7 +7285,8 @@ export class ConversationService {
     if (conversation && isUsageLimitError(error, conversation.harness)) return this.recordUsageLimit(conversationId, usageLimitMessage(error), promptSent, spent);
     const failure = { message: errorMessage(error), ...problemOf(error) };
     const authRequired = isAuthRequiredError(error) || (conversation?.harness === "deepseek" && isDeepseekAuthError(failure.message));
-    this.append(conversationId, { type: "error", ...failure, ...(promptSent && { continuable: true as const }), ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
+    const errorSeq = this.append(conversationId, { type: "error", ...failure, ...(promptSent && { continuable: true as const }), ...(authRequired && { authRequired: true as const }), endsTurn: true, ...spent });
+    this.decideAfterProviderError(conversationId, errorSeq);
     return { error: failure.message, ...problemOf(error) };
   }
 
@@ -6929,8 +7294,140 @@ export class ConversationService {
   private recordUsageLimit(conversationId: string, limit: UsageLimitWords, promptSent: boolean, spent: TurnSpend): TurnFailure {
     const resetsAt = usageLimitResetIn(limit.message);
     this.append(conversationId, { type: "error", ...limit, usageLimit: { resetsAt }, ...(promptSent && { continuable: true as const }), endsTurn: true, ...spent });
+    this.rememberLimit(conversationId, resetsAt);
     this.waitForUsageLimitReset(conversationId, resetsAt);
+    this.decideToFallBack(conversationId);
     return { error: limit.message, ...(limit.problem && { problem: limit.problem }) };
+  }
+
+  private rememberLimit(conversationId: string, resetsAt: number | null) {
+    const { profileId } = this.get(conversationId);
+    if (profileId !== null && resetsAt !== null) this.limitedUntil.set(profileId, resetsAt);
+  }
+
+  private decideToFallBack(conversationId: string) {
+    const conversation = this.get(conversationId);
+    const fallback = this.usageLimitWaitOf(conversation)?.fallbackProfileId;
+    if (fallback !== undefined && this.mayFallBackWithoutAsking(conversation)) this.decide(conversationId, { onProfile: fallback });
+  }
+
+  /** Where a fallback could take over, a provider's error that usually passes by itself is worth one more try first. */
+  private decideAfterProviderError(conversationId: string, errorSeq: number | undefined) {
+    if (errorSeq === undefined) return;
+    const [failure] = this.store.listEventsFrom(conversationId, errorSeq);
+    if (!failure || !stoppedAtPassingProviderError(failure.event)) return;
+    const runtime = this.runtime(conversationId);
+    runtime.providerErrorSeq = errorSeq;
+    const conversation = this.get(conversationId);
+    const fallback = this.fallbackAfterErrorOf(conversation);
+    if (!fallback || startedByAPlugin(conversation)) return;
+    if (!runtime.triedAgain) this.decide(conversationId, { errorSeq });
+    else if (this.mayFallBackWithoutAsking(conversation)) this.decide(conversationId, { errorSeq, onProfile: fallback.profileId });
+  }
+
+  private mayFallBackWithoutAsking(conversation: Conversation) {
+    const withoutAsking = conversation.profileId !== null && this.store.findProfile(conversation.profileId)?.usageLimitFallback?.withoutAsking === true;
+    return withoutAsking && !this.runtime(conversation.id).fellBack && !startedByAPlugin(conversation);
+  }
+
+  /** The queue is held from here on, as going on has to wait until the turn is over. */
+  private decide(conversationId: string, goesOn: NonNullable<Runtime["goesOn"]>) {
+    const runtime = this.runtime(conversationId);
+    runtime.goesOn = goesOn;
+    runtime.holdingQueue = true;
+  }
+
+  /** The user decided otherwise before the stopped turn was over. */
+  private dropDecision(runtime: Runtime) {
+    if (runtime.goesOn === undefined) return;
+    runtime.goesOn = undefined;
+    runtime.holdingQueue = false;
+  }
+
+  /** Returns whether it was decided. */
+  private goOnAsDecided(conversationId: string) {
+    const runtime = this.runtimes.get(conversationId);
+    if (!runtime?.goesOn || this.stopping) return false;
+    const { onProfile, errorSeq } = runtime.goesOn;
+    runtime.goesOn = undefined;
+    if (onProfile === undefined) {
+      runtime.triedAgain = true;
+      this.goOnWithStoppedTurn(conversationId, { automatically: true, errorSeq });
+    } else {
+      runtime.fellBack = true;
+      this.setProfile(conversationId, onProfile, { automatically: true, errorSeq }).catch((error: unknown) => this.stayOnItsProfile(conversationId, error));
+    }
+    return true;
+  }
+
+  /** The fallback could not take over, so the conversation waits for the reset or the user after all, and the user hears of it. */
+  private stayOnItsProfile(conversationId: string, error: unknown) {
+    if (!this.store.hasConversation(conversationId)) return;
+    this.runtime(conversationId).holdingQueue = false;
+    this.republish(conversationId);
+    this.notifyTurnEnded(conversationId, { error: errorMessage(error), ...problemOf(error) });
+    this.sendNextQueuedMessage(conversationId);
+  }
+
+  /**
+   * The agent of the profile it moved to can't start, so the move is taken back: the conversation waits on the profile
+   * it left, in the session the limit or the error stopped, unless something else moved it on or began a turn meanwhile.
+   */
+  private returnToLeftProfile(left: Conversation, { profile, movedSeq }: { profile: Profile; movedSeq: number | undefined }, error: unknown) {
+    const moved = this.store.findConversation(left.id);
+    const runtime = this.runtimes.get(left.id);
+    if (moved?.profileId !== profile.id || !runtime || runtime.running || movedSeq === undefined) return;
+    void this.releaseSession(left.id, runtime, moved.acpSessionId);
+    this.stopDedicatedHarness(profile.id, left.id);
+    const { harness, profileId, askMode, bypassPermissions, pluginSettings, acpSessionId, configOptions } = left;
+    this.save({ ...this.get(left.id), harness, profileId, askMode, bypassPermissions, pluginSettings, acpSessionId, configOptions });
+    this.store.deleteEvent(left.id, movedSeq);
+    this.hub.publishToConversation(left.id, { type: "conversation.rewound", conversationId: left.id, fromSeq: movedSeq, throughSeq: movedSeq });
+    const couldNotGoOn = new HostProblemError({ code: "could-not-go-on-with-profile", profile: profile.name, ...causeOf(error, errorMessage(error)) });
+    this.setStatus(left.id, "error", couldNotGoOn.message, couldNotGoOn.problem);
+    this.notifyTurnEnded(left.id, { error: couldNotGoOn.message, problem: couldNotGoOn.problem });
+  }
+
+  /** With the fallback as it is now: the profile's settings, and which other profiles are at their limit, change while it waits. */
+  private usageLimitWaitOf(conversation: Conversation): UsageLimitWait | null {
+    const wait = this.runtimes.get(conversation.id)?.usageLimit?.wait;
+    if (!wait) return null;
+    const fallback = this.usableFallbackOf(conversation, wait.resetsAt);
+    return { ...wait, ...(fallback && { fallbackProfileId: fallback.profileId }) };
+  }
+
+  /** The profile that may go on with the turn a provider's error stopped, while that turn is the latest and nobody moved it since, unless it goes on by itself anyway. */
+  private fallbackAfterErrorOf(conversation: Conversation): Conversation["fallbackAfterError"] {
+    const { providerErrorSeq: errorSeq, goesOn } = this.runtimes.get(conversation.id) ?? {};
+    if (errorSeq === undefined || goesOn) return undefined;
+    const fallback = this.usableFallbackOf(conversation, null);
+    if (!fallback) return undefined;
+    const sinceTheError = this.store.listEventsFrom(conversation.id, errorSeq);
+    const stillStoppedThere = canTryAgain(sinceTheError, errorSeq) && !sinceTheError.some(({ event }) => event.type === "profile-changed");
+    return stillStoppedThere ? { errorSeq, profileId: fallback.profileId } : undefined;
+  }
+
+  /** A fallback chosen or taken away in a profile shows in the conversations its usage limit or its provider's error stopped. */
+  republishStoppedConversations() {
+    [...this.runtimes].filter(([, { usageLimit, providerErrorSeq }]) => usageLimit || providerErrorSeq !== undefined).forEach(([conversationId]) => this.republish(conversationId));
+  }
+
+  /** The fallback of the conversation's profile, where the conversation may move to it and its own usage limit doesn't stop it for as long. */
+  private usableFallbackOf(conversation: Conversation, resetsAt: number | null) {
+    const fallback = conversation.profileId === null ? undefined : this.store.findProfile(conversation.profileId)?.usageLimitFallback;
+    const profile = fallback && this.store.findProfile(fallback.profileId);
+    return profile && this.mayGoOnWith(conversation, profile) && !this.isLimitedAtLeastUntil(profile.id, resetsAt) ? fallback : undefined;
+  }
+
+  private mayGoOnWith(conversation: Conversation, { harness }: Profile) {
+    if (worksForARoom(conversation)) return false;
+    if (harness !== conversation.harness && staysOnItsAgent(conversation)) return false;
+    return this.sandboxOf(conversation) === null || runsInSandbox(harness);
+  }
+
+  private isLimitedAtLeastUntil(profileId: string, resetsAt: number | null) {
+    const until = this.limitedUntil.get(profileId) ?? 0;
+    return until > Date.now() && (resetsAt === null || until >= resetsAt);
   }
 
   private waitForUsageLimitReset(conversationId: string, resetsAt: number | null) {
@@ -6958,13 +7455,16 @@ export class ConversationService {
     return true;
   }
 
-  /** A conversation the previous host left waiting for a usage limit's reset waits for it again. */
-  private resumeUsageLimitWait(conversationId: string) {
+  /** A conversation the previous host left waiting for a usage limit's reset waits for it again, and one left at a provider's error offers its fallback. Returns whether it waits. */
+  private resumeStoppedTurnWait(conversationId: string) {
     const latest = this.store.latestTurnEvent(conversationId);
-    if (latest?.type !== "error" || !latest.usageLimit) return false;
-    this.waitForUsageLimitReset(conversationId, latest.usageLimit.resetsAt);
+    if (latest?.event.type !== "error") return false;
+    const { usageLimit } = latest.event;
+    if (usageLimit) this.waitForUsageLimitReset(conversationId, usageLimit.resetsAt);
+    else if (stoppedAtPassingProviderError(latest.event)) this.runtime(conversationId).providerErrorSeq = latest.seq;
+    else return false;
     this.publish(this.get(conversationId));
-    return true;
+    return usageLimit !== undefined;
   }
 
   private replaceQueue(conversationId: string, change: (queue: QueuedMessage[]) => QueuedMessage[], messageId: string) {
@@ -7027,7 +7527,7 @@ export class ConversationService {
   private retitleFromFirstMessage(conversationId: string, text: string) {
     const conversation = this.get(conversationId);
     if (conversation.title !== UNTITLED || conversation.titleSetByUser) return;
-    const title = titleFrom(text);
+    const title = titleFrom(withoutAskFraming(text));
     if (title) this.save({ ...conversation, title });
   }
 
@@ -7035,7 +7535,7 @@ export class ConversationService {
     let runtime = this.runtimes.get(conversationId);
     if (!runtime) {
       const queuedMessages = this.store.findConversation(conversationId)?.queuedMessages ?? [];
-      runtime = { running: false, holdingQueue: false, pendingPermissions: new Map(), subagentTasksAtWork: new Set(), queuedMessages, openToolCalls: new OpenToolCalls(), toolCallReportsHeard: new ToolCallReportsHeard(), computerToolCalls: new Map(), automaticContinues: 0, stallNudges: 0 };
+      runtime = { running: false, holdingQueue: false, profileSwitchesAsked: 0, pendingPermissions: new Map(), subagentTasksAtWork: new Set(), queuedMessages, openToolCalls: new OpenToolCalls(), toolCallReportsHeard: new ToolCallReportsHeard(), computerToolCalls: new Map(), automaticContinues: 0, stallNudges: 0 };
       this.runtimes.set(conversationId, runtime);
     }
     return runtime;
@@ -7058,6 +7558,7 @@ export class ConversationService {
   private notifyTurnEnded(conversationId: string, outcome: TurnOutcome) {
     if (!this.store.hasConversation(conversationId)) return;
     const runtime = this.runtime(conversationId);
+    if (runtime.goesOn !== undefined) return;
     const reason = turnEndReason(outcome, {
       messagesQueued: runtime.queuedMessages.length > 0,
       resumedByAJob: this.resumedByAJob(conversationId),
@@ -7200,7 +7701,8 @@ export class ConversationService {
       openInTerminal: this.terminalActivity.get(conversation.id) ?? null,
       contextUsage: this.contextUsage.get(conversation.id) ?? null,
       queuedMessages: this.runtimes.get(conversation.id)?.queuedMessages ?? conversation.queuedMessages,
-      usageLimit: this.runtimes.get(conversation.id)?.usageLimit?.wait ?? null,
+      usageLimit: this.usageLimitWaitOf(conversation),
+      fallbackAfterError: this.fallbackAfterErrorOf(conversation),
       jobWaits: this.jobWaits.in(conversation.id),
       planUsageAlerts: this.planUsageAlerts.in(conversation.id),
       asyncTasks: this.asyncTasks.in(conversation.id),
@@ -7225,7 +7727,11 @@ export class ConversationService {
 
   /** The agent's process or session is gone, so its background tasks and the subagents whose tasks ran end with it, and no terminal update can arrive. */
   private endBackgroundWorkOf(conversationId: string) {
-    const { subagentTasksAtWork } = this.runtime(conversationId);
+    this.stopAntigravitySubagentPoll(conversationId);
+    const runtime = this.runtime(conversationId);
+    runtime.antigravitySubagents = undefined;
+    runtime.antigravitySubagentTracker = undefined;
+    const { subagentTasksAtWork } = runtime;
     if (subagentTasksAtWork.size > 0) {
       subagentTasksAtWork.clear();
       this.append(conversationId, { type: "agent-process-ended" });
@@ -7490,6 +7996,8 @@ export const sessionIsSettled = (use: SessionUse) =>
   use.subagentTasks === 0 &&
   !use.watched;
 
+const isFromUser = ({ fromScript, fromMirador, fromPlugin }: QueuedMessage) => !fromScript && !fromMirador && !fromPlugin;
+
 /** Messages queued after a /clear or a /reload wait for it, rather than join the turn in the session it replaces. */
 export const queuedBeforeSessionChange = (queue: QueuedMessage[]) => {
   const changeAt = queue.findIndex(({ text }) => replacesSession(text));
@@ -7508,6 +8016,8 @@ function cacheChoiceChanged(previous: acp.SessionConfigOption[], next: acp.Sessi
 }
 
 const textBlock = (text: string): acp.ContentBlock => ({ type: "text", text });
+
+const startedByAPlugin = ({ startedBy, ownedByPlugin }: Conversation) => startedBy !== undefined || ownedByPlugin !== undefined;
 
 const sideChatSwitchWords = ({ sideChatAccessToTell }: Pick<Runtime, "sideChatAccessToTell">) => (sideChatAccessToTell ? [textBlock(sideChatAccessNote(sideChatAccessToTell))] : []);
 

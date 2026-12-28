@@ -159,6 +159,28 @@ describe("eventSeen allow-list for room collaborators and approvers", () => {
     expect(seenByPeople({ type: "agent-reloaded" })).toEqual({ type: "agent-reloaded" });
     expect(seenByPeople({ type: "agent-process-ended" })).toEqual({ type: "agent-process-ended" });
     expect(seenByPeople({ type: "usage-limit-wait-stopped" })).toEqual({ type: "usage-limit-wait-stopped" });
+    expect(seenByPeople({ type: "subagent-status", toolCallId: "call_1", status: "completed" })).toEqual({
+      type: "subagent-status",
+      toolCallId: "call_1",
+      status: "completed",
+    });
+    expect(seenByPeople({ type: "subagent-status", toolCallId: "call_2", status: "running", childSessionId: "0cdf8688-2808-4832-b8d6-60f43ab88484" })).toEqual({
+      type: "subagent-status",
+      toolCallId: "call_2",
+      status: "running",
+      childSessionId: "0cdf8688-2808-4832-b8d6-60f43ab88484",
+    });
+    expect(seenByPeople({ type: "subagent-status", toolCallId: "call_3", status: "killed" })).toEqual({
+      type: "subagent-status",
+      toolCallId: "call_3",
+      status: "killed",
+    });
+    expect(seenByPeople({ type: "subagent-status", toolCallId: "call_4", status: "killed", childSessionId: "11111111-1111-4111-8111-111111111111" })).toEqual({
+      type: "subagent-status",
+      toolCallId: "call_4",
+      status: "killed",
+      childSessionId: "11111111-1111-4111-8111-111111111111",
+    });
   });
 
   test("passes live agent activity to collaborators and approvers, and hides conversations from members", () => {

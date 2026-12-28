@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConversationReply, StartedConversation } from "../shared/canvas-plugins.ts";
@@ -9,13 +9,14 @@ import { ConversationService } from "../host/conversations.ts";
 import { Hub } from "../host/hub.ts";
 import { SystemNotifications } from "../host/system-notifications.ts";
 import { Store } from "../host/store.ts";
+import { removeOnceFree } from "./remove-once-free.ts";
 
 let scratch: string;
 
 beforeEach(async () => {
   scratch = await realpath(await mkdtemp(join(tmpdir(), "plugin-started-worktree-")));
 });
-afterEach(() => rm(scratch, { recursive: true, force: true }));
+afterEach(() => removeOnceFree(scratch));
 
 async function git(directory: string, args: string[]) {
   const child = Bun.spawn(["git", "-C", directory, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -233,6 +234,23 @@ test("a conversation stopped while its worktree is set up ends its work as stopp
   expect(prompted).toEqual([]);
 });
 
+const messagesIn = (store: Store, conversationId: string) => store.listEvents(conversationId).flatMap(({ event }) => (event.type === "user-message" ? [event.text] : []));
+
+test("a message written while the worktree is set up goes after the conversation's first one", async () => {
+  const { conversations, store, callerId, prompted } = await callerInWorkspace({ inRepository: true });
+  const setupMayEnd = join(scratch, "setup-may-end");
+  store.setWorktreeSettings("w1", "folder", `until [ -e '${setupMayEnd.replaceAll("\\", "/")}' ]; do sleep 0.05; done`);
+
+  const started = await conversations.startInOwnWorktree(callerId, "race", "Helper", "Fix the bug");
+  await setupBegan(store, started.id);
+  await conversations.send(started.id, "And test it");
+  expect(prompted).toEqual([]);
+  writeFileSync(setupMayEnd, "");
+
+  await until(() => prompted.length === 2);
+  expect(messagesIn(store, started.id)).toEqual(["Fix the bug", "And test it"]);
+});
+
 test("a conversation stopped before its worktree's setup begins ends its work as stopped, the setup never run", async () => {
   const { conversations, store, callerId, prompted, replies, replied } = await callerInWorkspace({ inRepository: true });
   store.setWorktreeSettings("w1", "folder", A_SETUP_THAT_NEVER_ENDS);
@@ -280,6 +298,17 @@ test("a plugin's run in a workspace stopped while its worktree is set up ends as
   await until(() => ended.length > 0);
   expect(ended).toEqual([`${run.id} stopped`]);
   expect(prompted).toEqual([]);
+});
+
+test("a plugin can't stop its run once the user wrote there, though its worktree is still being set up", async () => {
+  const { conversations, store, run, ended } = await routineRunInAWorktree(A_SETUP_THAT_NEVER_ENDS);
+  await setupBegan(store, run.id);
+  await conversations.send(run.id, "Check two shops");
+
+  expect(await conversations.stopForPlugin("w1", "routines", run.id)).toBe(false);
+
+  expect(ended).toEqual([]);
+  await conversations.cancel(run.id);
 });
 
 test("a plugin's run in a workspace whose worktree is made starts its turn, which a later stop ends once", async () => {

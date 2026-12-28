@@ -8,6 +8,7 @@ import { Checkpoints, PATHS_LISTED } from "../host/checkpoints.ts";
 import { CheckpointGit } from "../host/checkpoints/git.ts";
 import { openWorkspaceWriter } from "../host/checkpoints/within-folder.ts";
 import { removeOnceFree } from "./remove-once-free.ts";
+import { withoutGit } from "./without-git.ts";
 
 // Each test runs many real git processes; a loaded Windows runner can take more than 20 s.
 setDefaultTimeout(60_000);
@@ -467,6 +468,10 @@ test("a workspace that is not a git repository has no snapshots to restore", asy
 
   expect(await checkpoints.snapshot(elsewhere)).toBeNull();
   expect(await checkpoints.preview(elsewhere, "0".repeat(40))).toBeNull();
+});
+
+test("where git isn't installed, there are no snapshots", async () => {
+  expect(await withoutGit(() => checkpoints.snapshot(workspace))).toBeNull();
 });
 
 test("in a repository with no commit yet, a restore puts back the files and what the user had staged", async () => {

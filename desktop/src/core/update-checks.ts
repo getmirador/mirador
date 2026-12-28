@@ -1,8 +1,7 @@
-import { execFile } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { promisify } from "node:util";
+import { runCommand, type CommandResult } from "./commands.ts";
 import type { HostStatus } from "./host-supervisor.ts";
 import type { Verdict } from "./self-update.ts";
 
@@ -25,13 +24,11 @@ export function bundleIdentifierIn(codesignDetails: string) {
   return identifier && identifier !== "not set" ? identifier : null;
 }
 
-const run = promisify(execFile);
-const succeeds = (command: string, args: string[]) => run(command, args).then(() => true, () => false);
-
 /** Asynchronous, like every check here, as they run in the app's main process, which also answers the tray and the window. */
-async function readCodesignDetails(app: string): Promise<{ ok: true; stderr: string } | { ok: false; why: string }> {
+async function readCodesignDetails(app: string): Promise<{ ok: true; details: string } | { ok: false; why: string }> {
   try {
-    return { ok: true, stderr: (await run("codesign", ["-dv", app])).stderr };
+    const result = await runCommand(["codesign", "-dv", app]);
+    return result.exitCode === 0 ? { ok: true, details: result.output } : { ok: false, why: whyItFailed(result) };
   } catch (error) {
     return { ok: false, why: saidBy(error) };
   }
@@ -39,7 +36,7 @@ async function readCodesignDetails(app: string): Promise<{ ok: true; stderr: str
 
 async function codesignDetails(app: string) {
   const result = await readCodesignDetails(app);
-  return result.ok ? result.stderr : result.why;
+  return result.ok ? result.details : result.why;
 }
 
 export const teamIdentifierOf = async (app: string) => teamIdentifierIn(await codesignDetails(app));
@@ -88,7 +85,7 @@ export function installRecordNamesAnotherApp(channelFolder: string, appPath: str
 /** The helper inside the app records it afresh, as the launcher does on a first start, and replaces the stale copy that applies updates. */
 export async function repairInstallRecord(channelFolder: string, appPath: string) {
   if (!installRecordNamesAnotherApp(channelFolder, appPath)) return;
-  await succeeds(join(appPath, "Contents", "Resources", "uninstall"), ["--bootstrap-install", channelFolder, "--quiet"]);
+  await runCommand([join(appPath, "Contents", "Resources", "uninstall"), "--bootstrap-install", channelFolder, "--quiet"]).catch(() => {});
   if (installRecordNamesAnotherApp(channelFolder, appPath)) console.warn(`Mirador could not record that it now lives in ${appPath}, so it cannot update itself there`);
 }
 
@@ -166,16 +163,18 @@ const TRUSTED: Verdict = { kind: "trusted" };
 const refused = (why: string): Verdict => ({ kind: "refused", why });
 const unchecked = (why: string): Verdict => ({ kind: "unchecked", why });
 
-const saidBy = (error: unknown) => String((error as { stderr?: unknown }).stderr || (error as Error).message || error).trim();
+const whyItFailed = ({ exitCode, output }: CommandResult) => output || `exit code ${exitCode}`;
+const saidBy = (error: unknown) => String((error as Error).message || error).trim();
 
 /** codesign exits 1 when a signature does not verify; any other failure means it could not check. */
 async function verifySignature(app: string): Promise<Verdict> {
   try {
-    await run("codesign", ["--verify", "--strict", "--deep", app]);
-    return TRUSTED;
+    const result = await runCommand(["codesign", "--verify", "--strict", "--deep", app]);
+    if (result.exitCode === 0) return TRUSTED;
+    const verdict = result.exitCode === 1 ? refused : unchecked;
+    return verdict(`codesign --verify says: ${whyItFailed(result)}`);
   } catch (error) {
-    const verdict = (error as { code?: unknown }).code === 1 ? refused : unchecked;
-    return verdict(`codesign --verify says: ${saidBy(error)}`);
+    return unchecked(`codesign --verify could not run: ${saidBy(error)}`);
   }
 }
 
@@ -205,9 +204,9 @@ export async function verifyDownloadedApp(staged: string, runningApp: string, ex
   if (signature.kind !== "trusted") return signature;
   const preparedDetails = await readCodesignDetails(prepared);
   if (!preparedDetails.ok) return unchecked(`codesign -dv could not read its signature: ${preparedDetails.why}`);
-  const team = teamIdentifierIn(preparedDetails.stderr);
+  const team = teamIdentifierIn(preparedDetails.details);
   if (team !== runningTeam) return refused(`it is signed by team ${team ?? "none"}, not ${runningTeam}`);
-  const identifier = bundleIdentifierIn(preparedDetails.stderr);
+  const identifier = bundleIdentifierIn(preparedDetails.details);
   if (identifier !== runningIdentifier) return refused(`its identifier is ${identifier ?? "none"}, not ${runningIdentifier}`);
   const version = expectedVersion === undefined ? null : bundleVersionOf(prepared);
   if (version !== null && version !== expectedVersion) return refused(`it is version ${version}, not ${expectedVersion}`);

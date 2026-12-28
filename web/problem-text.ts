@@ -158,6 +158,8 @@ export function problemText(problem: HostProblem, words: ProblemWords): string {
   switch (problem.code) {
     case "could-not-resume":
       return words.couldNotResume(causeText(problem, words));
+    case "could-not-go-on-with-profile":
+      return words.couldNotGoOnWithProfile(problem.profile, causeText(problem, words));
     case "could-not-set-option":
       return words.couldNotSetOption(problem.option, problem.value, causeText(problem, words));
     case "room-agent-model-not-offered":

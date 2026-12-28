@@ -238,6 +238,7 @@ export function scrubbedRoomEvent(event: ConversationEvent, scrubbing: Scrubbing
 
 function shownAt(event: ConversationEvent, visibility: ShareVisibility) {
   if (event.type === "permission" || event.type === "permission-resolved") return false;
+  if (event.type === "subagent-status") return visibility !== "replies";
   if (event.type !== "acp") return true;
   return UPDATES_SEEN[visibility].has(event.update.sessionUpdate) && (visibility === "everything" || !embedsAFile(event.update));
 }
@@ -429,6 +430,7 @@ const SHOW_FIELDS: { [K in keyof Required<ShowItem>]: FieldChoice } = {
   html: "shown",
   unverified: "left-out",
   errorsForAgent: "left-out",
+  errorsHeard: "left-out",
 };
 
 /** Every field of a question, shown to readers or not; a field added to questions does not compile until it is one or the other. */

@@ -8,6 +8,7 @@ import { locale, t } from "./i18n/index.ts";
 import { RunningTurnProgress } from "./RunningTurn.tsx";
 import { shownTitle } from "./shown-title.ts";
 import { statusDot, WaitingPill } from "./Sidebar.tsx";
+import { StarterTasks, useStarterStart } from "./StarterTasks.tsx";
 import type { AppAction, AppState } from "./state.ts";
 
 const words = t.shell.home;
@@ -97,13 +98,14 @@ function HomeSection({ heading, className, conversations, row }: { heading: stri
 
 export function Home({ state, dispatch }: HomeProps) {
   useRefreshedRelativeTimes();
-  if (state.workspaces.length === 0) {
-    return (
-      <div className="empty-state">
-        <h2>{t.shell.app.noConversation}</h2>
-        <p>{t.shell.app.noConversationHint}</p>
-      </div>
-    );
+  const starter = useStarterStart(state, dispatch);
+  // A start under way or failed stays on the starter tasks, though its folder is a workspace already.
+  if (state.workspaces.length === 0 || starter.start) {
+    const addAnotherFolder = () => {
+      starter.forget();
+      dispatch({ type: "open-overlay", overlay: { kind: "add-workspace" } });
+    };
+    return <StarterTasks start={starter.start} onStart={(prompt) => void starter.startWith(prompt)} onAnotherFolder={addAnotherFolder} />;
   }
   const { waiting, atWork, recent } = homeSections(state);
   const context = { state, dispatch };

@@ -174,6 +174,7 @@ export const devices: Messages["devices"] = {
     personsDevice: (person) => `${person}, solo en salas`,
     revokeArmed: "¿Revocar?",
     revoke: "Revocar",
+    letAgentsIn: "Dejar entrar a sus agentes",
     none: "Aún no se ha unido ningún dispositivo.",
   },
   joinRequest: {

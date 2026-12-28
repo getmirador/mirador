@@ -83,7 +83,7 @@ test("the devices connected now show in the sidebar, in Settings → Devices wit
     await settings.getByRole("button", { name: "Close" }).click();
     await expect(inSidebar).toHaveCount(0);
     await page.reload();
-    await expect(page.getByText("No conversation selected")).toBeVisible();
+    await expect(page.getByText("What shall we start with?")).toBeVisible();
     await expect(inSidebar).toHaveCount(0);
     await (await openSettings(page, "Devices")).getByLabel("Show the connected devices in the sidebar").check();
     await expect(inSidebar).toHaveText("1 device connected");

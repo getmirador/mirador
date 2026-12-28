@@ -10,6 +10,7 @@ import type {
 
 export const problems = {
   fixed: {
+    "free-model-gone": "The free model that keeps nothing you write isn't available now. Choose an account instead.",
     "sandbox-held-files-unsettled": "A sandboxed agent changed an agent config file in this folder that Mirador could not put back, so this agent did not start here.",
     "sandboxed-room-side-chat": "Side chats don't run in a sandboxed room: they would run on this computer.",
     "side-chat-access-no-choice": "What this side chat may do can't be switched: its agent can't be held to reading, or its conversation works for a room.",
@@ -67,6 +68,7 @@ export const problems = {
     "room-agent-turn-not-started": "The agent could not start its turn. Only the room's owner sees why.",
     "room-approval-not-yours": "Only the room's owner and its approvers can answer its agents' requests.",
     "only-the-owner": "Only the machine's owner can do that.",
+    "agents-let-in-from-itself": "A computer can't let its own agents in. Do it on the computer this Mirador runs on, or from another device of yours.",
     "room-guests-only-write": "A guest of the room writes in it, but tags no agent and follows up in no thread.",
     "room-reader-in-browser": "Someone reading in a browser only reads what they were let in to: they join no other room, and their role stays as it is.",
     "room-person-unknown": "That person is not known on this machine, or is its owner, who is in every room.",
@@ -175,7 +177,7 @@ export const problems = {
     "voice-not-set-up-here": "Voice isn't set up on this Mac yet. Settings → Voice can set it up.",
     "voice-being-removed": "Voice is being removed from this Mac.",
     "voice-engine-model-changed": "This Mac's model changed while it was loading. Try again.",
-    "engine-disk-full": "This Mac's disk is full, so the download stopped. Free up space and try again.",
+    "engine-disk-full": "The disk is full, so the download stopped. Free up space and try again.",
     "voice-off": "Voice is off. Settings → Voice can turn it on.",
     "settings-file-not-json": "The settings file is not JSON.",
     "settings-file-not-settings": "That is not a Mirador settings file: it has no schemaVersion.",
@@ -249,6 +251,7 @@ export const problems = {
     "landing-needs-worktree": "Only a conversation in its own worktree has commits to merge into the project folder's branch.",
   },
   couldNotResume: (cause: string) => `Could not resume the previous agent session (${cause}); starting a fresh one.`,
+  couldNotGoOnWithProfile: (profile: string, cause: string) => `Could not go on with the profile “${profile}”: ${cause}`,
   couldNotSetOption: (option: string, value: string, cause: string) => `Could not set ${option} to ${value}: ${cause}`,
   roomAgentModelNotOffered: (agent: string, model: string, heldBack: string[]) =>
     `${agent} did not answer: its model, ${model}, is not offered in this room, and another model could bill another account.` +

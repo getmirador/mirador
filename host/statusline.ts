@@ -1,4 +1,4 @@
-import { GIT_WITHOUT_REPOSITORY_PROGRAMS, gitEnvironmentFor } from "./git-environment.ts";
+import { GIT_WITHOUT_REPOSITORY_PROGRAMS, gitEnvironmentFor, gitIsInstalled } from "./git-environment.ts";
 import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -169,6 +169,7 @@ export async function runStatusLineCommand(
 }
 
 export async function currentGitBranch(directory: string): Promise<string | null> {
+  if (!gitIsInstalled()) return null;
   try {
     const git = Bun.spawn(["git", ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "-C", directory, "branch", "--show-current"], { env: gitEnvironmentFor(directory), stdin: "ignore", stdout: "pipe", stderr: "ignore" });
     const timer = setTimeout(() => git.kill(), GIT_TIMEOUT_MS);

@@ -95,7 +95,7 @@ test("the owner shares one canvas page, which a person reads in their own Mirado
   await signIn(dora, readers);
   await nameOwnProfile(dora, "Dora");
   await addWorkspace(dora, readers.projectDir);
-  const dorasView = dora.frameLocator('iframe[title="Ann\'s machine"]');
+  const dorasView = dora.frameLocator('iframe[aria-label="Ann\'s machine"]');
   const dorasPage = dorasView.locator(".shared-page");
 
   await test.step("the person joins with the invite and reads the page alone in their own Mirador, listed as shared with them and marked as a shared page rather than a room", async () => {
@@ -244,7 +244,7 @@ test("a page share invite asking the owner's OK marks the canvas badge while a r
 
   const dora = await browser.newPage();
   await signIn(dora, readers);
-  const dorasView = dora.frameLocator('iframe[title="Ann\'s machine"]');
+  const dorasView = dora.frameLocator('iframe[aria-label="Ann\'s machine"]');
 
   const join = await joinRoom(dora, invite);
   await expect(join).toHaveCount(0);

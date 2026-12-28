@@ -26,7 +26,7 @@ test("an invited room's pane shows nothing of its machine's own Mirador while th
   const visitor = await browser.newPage();
   await signIn(visitor, visitors);
   await nameOwnProfile(visitor, "Dora");
-  const roomPage = visitor.frameLocator('iframe[title="Ann\'s machine"]');
+  const roomPage = visitor.frameLocator('iframe[aria-label="Ann\'s machine"]');
 
   let sendHeldMessages = () => {};
   let connected = () => {};
@@ -50,7 +50,7 @@ test("an invited room's pane shows nothing of its machine's own Mirador while th
   await roomPageConnected;
   await expect(roomPage.locator(".app")).toBeAttached();
   await expect(roomPage.locator(".sidebar")).toHaveCount(0);
-  await expect(roomPage.getByText("No conversation selected")).toHaveCount(0);
+  await expect(roomPage.getByText("No conversation selected").or(roomPage.locator(".guided"))).toHaveCount(0);
 
   sendHeldMessages();
   await expect(roomPage.getByRole("heading", { name: "# Garden" })).toBeVisible();

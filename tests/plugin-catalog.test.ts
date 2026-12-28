@@ -230,13 +230,12 @@ test("installs only an official plugin that isn't installed yet", async () => {
   expect(() => catalog.installable("media")).toThrow("Media is installed already.");
 });
 
-test("the agent hears of the plugins not installed, a line each, and of the tool that asks before installing", () => {
+test("the agent hears of the plugins not installed, each with only when to recommend it, and of the tool that asks before installing", () => {
   expect(offeredPluginsGuidance([])).toEqual([]);
-  const [tool, line] = offeredPluginsGuidance([media]);
+  const [tool, line] = offeredPluginsGuidance([{ ...media, tagline: "Mark a moment; the agent edits." }]);
+  expect(tool).toContain("each with when to recommend it");
   expect(tool).toContain("call plugin_install, which asks them before installing anything");
-  expect(line).toBe("  - media (Media): Edit a video with the agent. Recommend it when the user wants to edit a video.");
-  const [, shorter] = offeredPluginsGuidance([{ ...media, tagline: "Mark a moment; the agent edits." }]);
-  expect(shorter).toBe("  - media (Media): Mark a moment; the agent edits. Recommend it when the user wants to edit a video.");
+  expect(line).toBe("  - media (Media): when the user wants to edit a video.");
 });
 
 test("the catalog keeps an entry's tagline, kinds and previousRepos when they can be read, and the entry without them when they can't", () => {

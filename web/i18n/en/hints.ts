@@ -70,6 +70,8 @@ export const hints = {
     `Asks the agent to stop its turn, which also ends ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nThis agent can't take your messages while it works. Stop asks again first.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Click again or press Enter to stop the agent and end ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nEsc keeps it running.`,
+  stopEndsCommandsArmedByEsc: (commands: string[]) =>
+    `Press Esc again or Enter, or click, to stop the agent and end ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nWait a few seconds to keep it running.`,
   promptTemplates: "Messages you send often, with the values you fill in each time. Settings adds, changes and deletes them.",
   deleteTemplateArmed: "Click again to delete this template. Defaults deleted here do not come back.",
   findAddress:
@@ -105,6 +107,9 @@ export const hints = {
   machines: "Other computers running Mirador, such as a server whose agents keep working while this one sleeps.",
   plugins: "Plugins give the agent tools of its own on the canvas, or bring apps such as a video or a Google Docs editor. Install, update and set them up here.",
   revokeDeviceArmed: "Click again to sign this device out. It needs a new invite code to join again.",
+  letAgentsIn:
+    "Agents on that computer may then read this Mirador's conversations, except rooms', and give its agents tasks, on any profile, also one that runs without asking. Off, Mirador's commands there are refused, but the computer itself keeps the full control every device of yours has.",
+  letOwnAgentsInElsewhere: "A computer can't let its own agents in. Do it on the computer this Mirador runs on, or from another device of yours, such as your phone. If that computer has no screen, run mirador let-agents-in in a terminal there.",
   officialPlugin: "One of the official Mirador plugins, listed in the getmirador/mirador-plugins catalog.",
   installOfficialPlugin: "Clones the plugin's repo and shows what of it runs. Nothing of it runs until you agree.",
   addPlugin: "Clones the repo and shows what of it runs: its build command and host code. Nothing of it runs until you agree.",
@@ -178,7 +183,7 @@ export const hints = {
   terminalCloseSplit: "End this shell and close its split.",
   terminalCloseSplitArmed: "Click again to end this shell and whatever it is running.",
   subagentsRunning:
-    "Subagents the agent started that are still at work, also listed above the message box; click to open the first one. One started in the background counts until the turn that started it ends, since nothing tells when it finished before that.",
+    "Subagents the agent started that are still at work, also listed above the message box; click to open the first one. One started in the background counts until it reports finishing, or until the turn that started it ends when nothing does.",
   find: "Find text anywhere in this conversation: in earlier entries not loaded yet, and in folded cards, which unfold where it is found.",
   findInRoom: "Find text anywhere in this room, including its threads, which open where it is found.",
   conversationMore: "Ask about this conversation in a side chat, fork it, be reminded of it later, or fill the workspace with it.",
@@ -286,6 +291,10 @@ export const hints = {
     "While you're away, Mirador keeps the prompt cache warm with a short message every few minutes that the conversation doesn't show, for up to an hour and only while that costs less than reading the conversation uncached again; then it compacts a long conversation where the agent offers /compact.",
   profileFreeModel:
     "Ignore the dollar cost the agent estimates for this profile, e.g. when Claude Code talks to a free local server: the statusline hides the estimate and room usage counts it as $0.00.",
+  profileFallback:
+    "When this profile's usage limit stops a conversation, or an error of its provider that usually passes by itself, as when its server is overloaded, you can go on with the profile you pick here, in one click. After such an error Mirador first tries once more on its own. An agent that can't see the session so far gets the conversation as text.\n\nPick a profile that signs in to another account: one on the same account has the same limit.",
+  profileFallsBackWithoutAsking:
+    "Goes on with that profile at once, without waiting for you, and says so in the conversation. It does so once for each message you send, so two profiles that both can't go on don't hand a conversation back and forth. Conversations a plugin starts, such as delegated tasks, stay on this profile and only offer the other. The other profile may cost money.",
   onlyProfile: "This is your only profile, and every conversation needs one, so it stays until you create another.",
   unsavedProfileEdits: "Changes that are not saved yet. They stay while Profiles is open; Save keeps them.",
   splitter: "Drag to resize, double-click to reset.",
@@ -303,6 +312,8 @@ export const hints = {
     "Messages you send while the agent works wait here.\n\nWith Claude Code, pi and Codex, a message tagged \"joins the turn\" waits here only while the agent runs tools: it goes into the running turn as soon as they finish, so the agent reads it before its next step. One tagged \"after the turn\" waits until the turn ends, then goes out as your next message. Enter and ⌥Enter (Alt+Enter) send one way each; Settings picks which. opencode can't take messages into a running turn, so with it they all wait.\n\nMessages that wait go out one at a time, each when the turn before it ends, also after you press Stop. Drag a message by its ⋮⋮ to change the order they go out in. Edit moves a message back into the message box; ↑ in an empty box does the same for the last one. The queue is kept by the host, so it survives a page reload and a host restart.",
   usageLimit:
     "The agent stopped at its usage limit. Instead of sending your queued messages into the same wall, the host keeps them, and asks the agent to continue where it left off a minute after the limit resets; your queued messages follow. It does that at most twice in a row by itself; after that, or when the message names no reset time, it waits for you.\n\nThe wait survives a host restart.",
+  continueOnFallback:
+    "Move the conversation to this profile and ask the agent to continue where it left off, now. Queued messages follow. It is the one this conversation's profile names for when it can't go on, under Defaults in Profiles.",
   continueAfterUsageLimit: "Ask the agent to continue where it left off now, e.g. after switching to a profile that signs in to another account. Queued messages follow.",
   tryAgain: "Ask the agent to continue where it left off. It still has the message the failed turn began with.",
   stopWaitingForUsageLimit: "Stop waiting for the reset: the agent does not continue by itself, and messages you queued go out now.",
@@ -384,7 +395,7 @@ export const hints = {
   formatQuote: "Quote, or start a line with > and a space",
   formatCodeBlock: "Code block, or type ``` at the start of a line. Enter adds a line, ↓ at its end steps out, ⌘Enter (Ctrl+Enter) sends.",
   escStops:
-    "What Esc in the message box does while the agent works: stops the turn right away, stops it when pressed a second time within two seconds, or does nothing. The Stop button always stops at once.",
+    "What Esc in the message box does while the agent works: stops the turn right away, stops it when pressed a second time within two seconds, or does nothing. The Stop button stops at once. With an agent that can't take your messages while it works, such as opencode or Antigravity, both ask first while it runs a command, as stopping ends the command too.",
   enterWhileBusy: "What Enter does with a message while the agent works; ⌥Enter (Alt+Enter) does the other. With opencode, messages always wait for the turn to end.",
   openFile:
     "Opens the file in the program the host's system uses for it, on the machine Mirador runs on. A script opens as text, in the program Settings › Files and links choose. A program does not open. On another computer or a phone, the file shows on the canvas there instead, and can be downloaded.",

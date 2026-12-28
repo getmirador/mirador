@@ -60,6 +60,27 @@ describe("an export of the settings", () => {
     expect(file.profiles!.find(({ name }) => name === "other")!.pluginSettings).toEqual({ delegate: { to: { profile: { name: "work", harness: "codex" } } } });
   });
 
+  test("names the profile to go on with at a usage limit, and has null where there is none or it isn't there", () => {
+    const store = aStore();
+    const spare = aProfile({ name: "spare" });
+    const twin = aProfile({ name: "twin", harness: "codex" });
+    [
+      spare,
+      twin,
+      aProfile({ name: "twin" }),
+      aProfile({ name: "work", usageLimitFallback: { profileId: spare.id, withoutAsking: true } }),
+      aProfile({ name: "other", usageLimitFallback: { profileId: twin.id, withoutAsking: false } }),
+      aProfile({ name: "stale", usageLimitFallback: { profileId: "gone", withoutAsking: true } }),
+    ].forEach((profile) => store.saveProfile(profile));
+
+    const exported = new Map(exportOf(store).profiles!.map(({ name, usageLimitFallback }) => [name, usageLimitFallback]));
+
+    expect(exported.get("work")).toEqual({ profile: "spare", withoutAsking: true });
+    expect(exported.get("other")).toEqual({ profile: { name: "twin", harness: "codex" }, withoutAsking: false });
+    expect(exported.get("spare")).toBeNull();
+    expect(exported.get("stale")).toBeNull();
+  });
+
   test("exports all-profiles choices and legacyId values under the current setting id", () => {
     const store = aStore();
     const self = aProfile({ name: "personal" });

@@ -1,5 +1,6 @@
-import { failedToResume, hasBegun, startsANewSession, updatesTheAgentRecords } from "./conversation-begun.ts";
-import { worksForARoom, type Conversation, type ConversationEvent, type StoredEvent } from "./model.ts";
+import { failedToResume, hasBegun, sessionHasRecord, sinceSessionStartedAfresh, startsANewSession, updatesTheAgentRecords } from "./conversation-begun.ts";
+import { endsTurnWithSpend, worksForARoom, type Conversation, type ConversationEvent, type StoredEvent } from "./model.ts";
+import { isSlashCommand } from "./slash-commands.ts";
 
 /**
  * A side chat, and a conversation that works for a room, stay on the agent they began on: what such a conversation
@@ -12,11 +13,42 @@ export const staysOnItsAgent = (conversation: Pick<Conversation, "roomId" | "bro
 const agentTookInAMessage = ({ event }: StoredEvent) =>
   event.type === "turn-end" || (event.type === "error" && event.continuable === true) || (event.type === "acp" && updatesTheAgentRecords.has(event.update.sessionUpdate));
 
-/** Whether the agent took in a message since the conversation last moved to a session of its own, or since it began. */
-export const tookInAMessageSinceItsMove = (events: StoredEvent[]) => events.slice(events.findLastIndex(({ event }) => startsANewSession(event)) + 1).some(agentTookInAMessage);
+/**
+ * Whether the agent took in a message in the session it works in now: since the conversation last moved to a session of
+ * its own, since the failure at `lostSessionFailedAt` that lost the one before, or since it began. A turn that began with
+ * a slash command doesn't count: it goes out bare, so what the agent is owed waits for the next turn.
+ */
+export function tookInAMessageInItsSession(events: StoredEvent[], lostSessionFailedAt: number | null = null) {
+  const movedAt = events.findLast(({ event }) => startsANewSession(event))?.seq ?? -Infinity;
+  const sessionBeganAfter = Math.max(movedAt, lostSessionFailedAt ?? -Infinity);
+  let inTurn = false;
+  let turnBeganWithACommand = false;
+  return events.some((stored) => {
+    const { event, seq } = stored;
+    if (event.type === "user-message" && !inTurn) {
+      inTurn = true;
+      turnBeganWithACommand = isSlashCommand(event.text);
+    }
+    if (endsTurnWithSpend(event)) inTurn = false;
+    return seq > sessionBeganAfter && !turnBeganWithACommand && agentTookInAMessage(stored);
+  });
+}
+
+/**
+ * The failure after which a session opened in place of the one the agent works in now would hold nothing of the
+ * conversation: it took in messages there but failed on each before it said a word, so Mirador can't resume that session.
+ */
+export const failureLeavingNoRecord = (events: StoredEvent[]) => (sessionHasRecord(events) ? undefined : sinceSessionStartedAfresh(events).findLast(agentTookInAMessage));
 
 /** Whether the conversation has anything for another agent to hear: a /clear with nothing since leaves it nothing. */
 export const hasBegunSinceCleared = (events: StoredEvent[]) => hasBegun(events.slice(events.findLastIndex(({ event }) => event.type === "context-cleared") + 1));
+
+/** What an agent whose session holds none of it hears of the conversation: what came before `beforeSeq` since the context was last cleared, null when nothing had begun. */
+export function conversationSoFar(events: StoredEvent[], beforeSeq = Infinity): StoredEvent[] | null {
+  const clearedAt = events.findLastIndex(({ event }) => event.type === "context-cleared");
+  const soFar = events.slice(clearedAt + 1).filter(({ seq }) => seq < beforeSeq);
+  return hasBegun(soFar) ? soFar : null;
+}
 
 /**
  * The events the agent a begun conversation moved to a session of its own still has to hear of, as text with its next
@@ -29,11 +61,9 @@ export function eventsToHandOver(events: StoredEvent[], sendingSeq = Infinity): 
   const movedAt = events.findLastIndex(({ event }) => startsANewSession(event));
   const move = events[movedAt]?.event;
   if (!handsOverOnTheMove(move)) return null;
-  if (tookInAMessageSinceItsMove(events)) return null;
-  const clearedAt = events.findLastIndex(({ event }) => event.type === "context-cleared");
-  if (clearedAt > movedAt) return null;
-  const handedOver = events.slice(clearedAt + 1, movedAt).filter(({ seq }) => seq < sendingSeq);
-  return hasBegun(handedOver) ? handedOver : null;
+  if (tookInAMessageInItsSession(events)) return null;
+  if (events.slice(movedAt).some(({ event }) => event.type === "context-cleared")) return null;
+  return conversationSoFar(events.slice(0, movedAt), sendingSeq);
 }
 
 const handsOverOnTheMove = (event: ConversationEvent | undefined) =>

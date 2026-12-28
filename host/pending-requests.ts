@@ -59,7 +59,7 @@ export function pendingAsk(item: AskItem): PendingAsk {
     allowOther: first?.allowOther ?? false,
     multiple: first?.multiple ?? false,
     questions: questions.length,
-    previews: questions.some(({ html, options }) => Boolean(html) || options.some((option) => Boolean(option.html))),
+    previews: questions.some(({ html, options }) => Boolean(html) || options.some((option) => Boolean(option.html || option.file))),
     ...(first?.secret && { secret: true as const }),
   };
 }

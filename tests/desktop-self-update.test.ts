@@ -6,6 +6,7 @@ const RUNNING = "0.5.0";
 const RELEASE_060 = { kind: "release", version: "0.6.0", url: "https://github.com/getmirador/mirador/releases/tag/v0.6.0" } as const;
 
 class World {
+  running = RUNNING;
   published: PublishedBuild | null = { version: "0.6.0", hash: "hash060" };
   blockedBy: string | null = null;
   verdict: Verdict | Error = { kind: "trusted" };
@@ -20,7 +21,7 @@ class World {
   selfUpdate(retryUncheckedAfterMs?: number) {
     const world = this;
     const ports: SelfUpdatePorts = {
-      currentVersion: RUNNING,
+      currentVersion: world.running,
       published: async () => {
         world.lookups += 1;
         if (world.lookupFails) throw new Error("offline");
@@ -82,6 +83,24 @@ test("only a newer version is offered: the latest release may be older, or this 
 
     expect(world.events).toEqual([]);
     expect(selfUpdate.offer).toBeNull();
+  }
+});
+
+test("a nightly takes the next nightly, and neither an older one nor a release", async () => {
+  for (const [version, offered] of [
+    ["0.27.0-nightly.11", true],
+    ["0.27.0-nightly.9", false],
+    ["0.27.0", false],
+    ["0.28.0", false],
+  ] as const) {
+    const world = new World();
+    world.running = "0.27.0-nightly.10";
+    world.published = { version, hash: "other" };
+    const selfUpdate = world.selfUpdate();
+
+    await selfUpdate.look();
+
+    expect(selfUpdate.offer).toEqual(offered ? { version, hash: "other", stage: "ready" } : null);
   }
 });
 

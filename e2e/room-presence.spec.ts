@@ -76,7 +76,7 @@ test("the owner and a person in the room see who of them is here and who writes,
   await nameOwnProfile(visitor, "Dora");
   await addWorkspace(visitor, visitors.projectDir);
   await createRoom(visitor, "Own room", []);
-  const frame = visitor.frameLocator('iframe[title="Ann\'s machine"]');
+  const frame = visitor.frameLocator('iframe[aria-label="Ann\'s machine"]');
   const visitorsComposer = frame.getByRole("textbox", { name: "Write in Garden, @ tags an agent…" });
 
   await test.step("the person joins the room from their own Mirador, which opens it", async () => {

@@ -290,6 +290,22 @@ describe("Store", () => {
     reopened.close();
   });
 
+  test("taking back one event leaves those around it, and its number is not handed out again after reopening the database either", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "mirador-store-")), "state.sqlite");
+    const store = new Store(path);
+    store.insertWorkspace({ id: "w1", name: "project", path: "/tmp/project", defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
+    store.insertConversation(seededStore().conversation);
+    ["a", "b", "c"].forEach((text) => store.appendEvent("c1", { type: "user-message", text }));
+    store.deleteEvent("c1", 2);
+    expect(store.listEvents("c1").map(({ seq }) => seq)).toEqual([1, 3]);
+    store.deleteEvent("c1", 3);
+    store.close();
+    const reopened = new Store(path);
+    reopened.appendEvent("c1", { type: "user-message", text: "d" });
+    expect(reopened.listEvents("c1").map(({ seq }) => seq)).toEqual([1, 4]);
+    reopened.close();
+  });
+
   test("a phone whose last event a rewind took away while it was gone gets no continuation, however many events came since", () => {
     const { store } = seededStore();
     ["a", "b", "c", "d"].forEach((text) => store.appendEvent("c1", { type: "user-message", text }));
@@ -399,9 +415,9 @@ describe("Store", () => {
     expect(store.turnEndTimes("c1")).toEqual([ended.at, failed.at]);
     expect(store.turnEndTimes("c1", second.seq)).toEqual([failed.at]);
     expect(store.sentImageIds("c1")).toEqual(["a", "b"]);
-    expect(store.latestTurnEvent("c1")).toEqual({ type: "error", message: "boom", endsTurn: true });
+    expect(store.latestTurnEvent("c1")?.event).toEqual({ type: "error", message: "boom", endsTurn: true });
     store.appendEvent("c1", { type: "usage-limit-wait-stopped" });
-    expect(store.latestTurnEvent("c1")).toEqual({ type: "usage-limit-wait-stopped" });
+    expect(store.latestTurnEvent("c1")?.event).toEqual({ type: "usage-limit-wait-stopped" });
     expect(store.toolCallEventsFrom("c1", 0).map(({ event }) => event.type === "acp" && event.update.sessionUpdate === "tool_call" && event.update.toolCallId)).toEqual(["t1", false, "t2"]);
     expect(store.toolCallEventsFrom("c1", second.seq).map(({ seq }) => seq)).toEqual([second.seq + 1]);
   });

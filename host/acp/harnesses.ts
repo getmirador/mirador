@@ -43,7 +43,12 @@ const piAcpEntry = () => join(dirname(Bun.resolveSync("pi-acp/package.json", imp
 const findPi = (path = currentPath()) => Bun.which("pi", { PATH: path });
 
 /** Where Codex's installers put it, for hosts started without a login shell's PATH (e.g. by launchd). */
-const codexInstallDirectories = ["/opt/homebrew/bin", "/usr/local/bin", join(homedir(), ".local", "bin")];
+const codexInstallDirectories = [
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  join(homedir(), ".local", "bin"),
+  ...(process.platform === "win32" && process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, "Programs", "OpenAI", "Codex", "bin")] : []),
+];
 
 const findCodex = (path = currentPath()) => Bun.which("codex", { PATH: path }) ?? Bun.which("codex", { PATH: codexInstallDirectories.join(delimiter) });
 

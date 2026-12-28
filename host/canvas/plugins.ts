@@ -64,7 +64,7 @@ import type { Hub } from "../hub.ts";
 import { profileNamed } from "../profiles.ts";
 import type { Store } from "../store.ts";
 import type { PluginCatalog } from "../plugin-catalog.ts";
-import { enableablePluginsGuidance, NO_CANVAS_PLUGINS, offeredPluginsGuidance, PLUGIN_ENABLE_TOOL, PLUGIN_INSTALL_TOOL, type CanvasPluginGuidance, type EnableablePlugin } from "./guidance.ts";
+import { enableablePluginsGuidance, NO_CANVAS_PLUGINS, offeredPluginsGuidance, otherComputersGuidance, PLUGIN_ENABLE_TOOL, PLUGIN_INSTALL_TOOL, type CanvasPluginGuidance, type EnableablePlugin } from "./guidance.ts";
 import { BUILT_IN_CANVAS_TOOLS, PLUGIN_GUIDE_TOOL, PLUGIN_LOAD_TOOL, USE_TOOL_TOOL } from "./tool-names.ts";
 import type { CanvasNote } from "./notes.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
@@ -147,6 +147,13 @@ export interface PluginActionActor {
 
 /** `worktree`: "own" starts it in a git worktree of its own, rather than where the caller works; `{ from }` starts its branch at the commit it names. */
 export type StartBeside = (callerId: string, plugin: string, profileName: string, prompt: string, title?: string, choices?: ConversationChoices, worktree?: ConversationStart["worktree"]) => StartedConversation | Promise<StartedConversation>;
+
+/** An agent's call of a plugin's tool, whose context the plugin may still use once the call has returned, as a time limit does. */
+interface AgentCall {
+  signal: AbortSignal | undefined;
+  answeringMessageId?: string;
+  returned: boolean;
+}
 
 export type StopStarted = (callerId: string, plugin: string, conversationId: string) => Promise<void>;
 
@@ -688,11 +695,18 @@ export class CanvasPlugins {
           };
     const finalize = (combined: CanvasPluginGuidance) => (inWorkspaceSandbox ? combined : this.withOfferedPlugins(withEnableable(combined)));
     const added = addedByPlugin.flatMap(({ added }) => added ?? []);
-    return finalize({
+    const finalized = finalize({
       ...guidance,
       instructions: [...added.flatMap(({ instructions }) => instructions ?? []), ...guidance.instructions],
       often: [...guidance.often, ...added.flatMap(({ often }) => often ?? [])],
     });
+    const mayAskOtherComputers = conversation !== undefined && !conversation.inSandbox && !conversation.sideChatOf;
+    return mayAskOtherComputers ? this.withOtherComputers(finalized) : finalized;
+  }
+
+  private withOtherComputers(guidance: CanvasPluginGuidance): CanvasPluginGuidance {
+    const names = this.store.listMachines().flatMap(({ name, joined, asPerson }) => (joined && !asPerson ? [name] : []));
+    return names.length === 0 ? guidance : { ...guidance, sections: [otherComputersGuidance(names)] };
   }
 
   /** Plugins enabled for owner conversations on a profile (outside rooms and sandboxes). */
@@ -739,7 +753,7 @@ export class CanvasPlugins {
       instructions: [...added.flatMap(({ instructions }) => instructions ?? []), ...guidance.instructions, ...enableablePluginsGuidance(enableable)],
       often: [...guidance.often, ...added.flatMap(({ often }) => often ?? [])],
     };
-    return this.withOfferedPlugins(withEnableable);
+    return this.withOtherComputers(this.withOfferedPlugins(withEnableable));
   }
 
   /** The plugins that load on request and the conversation hasn't asked for already: the same for its whole session, as plugin_load is loaded up front. */
@@ -1521,7 +1535,7 @@ export class CanvasPlugins {
               throw new Error(`${plugin.manifest.title} isn't enabled here.`);
             }
             const text = await withProgressHeartbeat(ctx, "Running canvas plugin tool", () =>
-              Promise.resolve(tool.run(input, this.toolContext(plugin, caller, "agent", ctx.mcpReq.signal))),
+              this.runForAgent(plugin, tool, input, caller, ctx.mcpReq.signal),
             );
             return { content: [{ type: "text" as const, text: String(text) }] };
           } catch (error) {
@@ -1568,7 +1582,7 @@ export class CanvasPlugins {
           return toolError([loadText, `The input doesn't fit ${name}'s schema:`, ...parsed.issues.map(({ path, message }) => `- ${path?.length ? `${path.map((segment) => (typeof segment === "object" ? segment.key : segment)).join(".")}: ` : ""}${message}`), schema].filter(Boolean).join("\n"));
         try {
           const text = await withProgressHeartbeat(ctx, "Running canvas plugin tool", () =>
-            Promise.resolve(tool.run(parsed.value, this.toolContext(plugin, caller, "agent", ctx.mcpReq.signal))),
+            this.runForAgent(plugin, tool, parsed.value, caller, ctx.mcpReq.signal),
           );
           return toolText([loadText, String(text)]);
         } catch (error) {
@@ -1761,7 +1775,7 @@ export class CanvasPlugins {
         return { done: false, text: [`The input doesn't fit ${targetName}'s schema:`, ...parsed.issues.map(({ message }) => `- ${message}`), schema].join("\n") };
       }
       try {
-        const text = await tool.run(parsed.value, this.toolContext(plugin, standIn, "agent", signal, answeringMessageId));
+        const text = await this.runForAgent(plugin, tool, parsed.value, standIn, signal, answeringMessageId);
         return { done: true, text: String(text) };
       } catch (error) {
         return { done: false, text: messageOf(error) };
@@ -1775,7 +1789,7 @@ export class CanvasPlugins {
         return { done: false, text: `The input doesn't fit ${toolName}'s schema: ${parsed.issues.map(({ message }) => message).join("; ")}` };
       }
       try {
-        const text = await tool.run(parsed.value, this.toolContext(plugin, standIn, "agent", signal, answeringMessageId));
+        const text = await this.runForAgent(plugin, tool, parsed.value, standIn, signal, answeringMessageId);
         return { done: true, text: String(text) };
       } catch (error) {
         return { done: false, text: messageOf(error) };
@@ -1793,18 +1807,27 @@ export class CanvasPlugins {
     return hasAgent ? { roomId, agentId } : null;
   }
 
-  private toolContext(plugin: CanvasPlugin, conversationId: string, caller: ToolCaller, signal?: AbortSignal, answeringMessageId?: string): CanvasToolContext {
+  private async runForAgent(plugin: CanvasPlugin, tool: CanvasTool, input: unknown, conversationId: string, signal: AbortSignal | undefined, answeringMessageId?: string) {
+    const call: AgentCall = { signal, answeringMessageId, returned: false };
+    try {
+      return await tool.run(input, this.toolContext(plugin, conversationId, "agent", call));
+    } finally {
+      call.returned = true;
+    }
+  }
+
+  private toolContext(plugin: CanvasPlugin, conversationId: string, caller: ToolCaller, call?: AgentCall): CanvasToolContext {
     const brought = this.broughtTarget(conversationId);
     const inRoomAsAgent = caller === "agent" && (brought !== null || this.store.findConversation(conversationId)?.roomId !== undefined);
     const requireRoomApproval = async (title: string, detail: string | null, allowanceKey: string) => {
       if (!inRoomAsAgent) return;
-      const allowed = await this.approveHostAction(conversationId, { title, detail, allowanceKey, signal });
+      const allowed = await this.approveHostAction(conversationId, { title, detail, allowanceKey, signal: call?.signal });
       if (!allowed) throw new Error("Whoever approves in the room said no.");
     };
     return {
       ...this.context(plugin, conversationId, { byAgent: caller === "agent" }),
       caller,
-      publish: ({ type, title, data }) => pluginItemOf(this.publish(plugin, conversationId, type, title, data, answeringMessageId)),
+      publish: ({ type, title, data }) => pluginItemOf(this.publish(plugin, conversationId, type, title, data, call?.answeringMessageId)),
       prompt: brought
         ? async () => {
             throw new Error("Brought agents cannot send direct prompts from plugin tools.");
@@ -1821,7 +1844,8 @@ export class CanvasPlugins {
       },
       stopConversation: async (startedConversationId) => {
         if (brought) throw new Error("Brought agents cannot manage conversations on the room's machine.");
-        await requireRoomApproval(`${plugin.manifest.title}: stop a conversation`, startedConversationId, `plugin:stop:${plugin.manifest.name}`);
+        const isThePluginsOwnStop = call?.returned === true;
+        if (!isThePluginsOwnStop) await requireRoomApproval(`${plugin.manifest.title}: stop a conversation`, startedConversationId, `plugin:stop:${plugin.manifest.name}`);
         return this.stopStarted(conversationId, plugin.manifest.name, startedConversationId);
       },
       deleteStarted: async (startedConversationId) => {

@@ -1,6 +1,6 @@
 import type { ElectrobunConfig } from "electrobun";
 import { join, resolve } from "node:path";
-import { RELEASES_REPOSITORY } from "../shared/newer-version.ts";
+import { updatesUrl } from "../shared/newer-version.ts";
 import { MIRADOR_VERSION } from "../shared/version.ts";
 import { buildMachineBun } from "./scripts/ship-build-bun.ts";
 
@@ -43,7 +43,7 @@ export default {
     win: { icon: "icon.iconset/icon_256x256.png" },
   },
   /** Only a release build updates itself; its patches come from `make update-files`, as Electrobun's would diff the unsigned macOS app. */
-  ...(carriesMirador && { release: { baseUrl: `https://github.com/${RELEASES_REPOSITORY}/releases/latest/download`, generatePatch: false } }),
+  ...(carriesMirador && { release: { baseUrl: updatesUrl(MIRADOR_VERSION), generatePatch: false } }),
   scripts: { postBuild: "scripts/post-build.ts" },
   runtime: { exitOnLastWindowClosed: false },
 } satisfies ElectrobunConfig;

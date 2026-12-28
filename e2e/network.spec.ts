@@ -184,7 +184,7 @@ test("another Mirador joins over HTTPS only with the certificate authority the i
   await test.step("the real link joins, and the host shows in the rail over its pinned certificate authority", async () => {
     await code.fill(link);
     await join.getByRole("button", { name: "Join", exact: true }).click();
-    await expect(page.frameLocator('iframe[title="Network box"]').getByRole("button", { name: "Settings…" })).toBeVisible();
+    await expect(page.frameLocator('iframe[aria-label="Network box"]').getByRole("button", { name: "Settings…" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Machines" }).getByRole("button", { name: "Network box" }), "the laptop keeps up with the host").not.toHaveClass(/away/);
     await expect(settings.locator(".device-name", { hasText: /^Mirador on / })).toBeVisible();
   });

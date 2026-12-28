@@ -143,15 +143,13 @@ function DefaultModelField({
 }) {
   const row = useSettingRow();
   const known = discovered.some((model) => model.id === value);
-  const [customMode, setCustomMode] = useState(() => value !== "" && !known);
+  const [typedValue, setTypedValue] = useState<string | null>(null);
+  const customMode = value === typedValue || (value !== "" && !known);
+  const discoveredIds = discovered.map(({ id }) => id).join("\n");
 
   useEffect(() => {
-    if (value !== "" && !discovered.some((model) => model.id === value)) {
-      setCustomMode(true);
-    } else if (value === "") {
-      setCustomMode(false);
-    }
-  }, [value, discovered]);
+    if (known) setTypedValue(null);
+  }, [discoveredIds]);
 
   const selectValue = customMode ? "__custom__" : value;
 
@@ -164,10 +162,10 @@ function DefaultModelField({
           onChange={(event) => {
             const next = event.target.value;
             if (next === "__custom__") {
-              setCustomMode(true);
+              setTypedValue(known ? "" : value);
               if (known) onChange("");
             } else {
-              setCustomMode(false);
+              setTypedValue(null);
               onChange(next);
             }
           }}
@@ -188,7 +186,10 @@ function DefaultModelField({
           placeholder={words.customModelPlaceholder}
           spellCheck={false}
           autoComplete="off"
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            setTypedValue(event.target.value);
+            onChange(event.target.value);
+          }}
         />
       )}
     </div>

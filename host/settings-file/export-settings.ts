@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import { isProfileSetting, isTextSetting, variableReadBy, type PluginManifest, type PluginProfileSetting, type PluginSource } from "../../shared/apps.ts";
 import type { CanvasPluginStorage, PluginProfile, PluginWorkspaceTransferContext } from "../../shared/canvas-plugins.ts";
-import type { Profile, Workspace } from "../../shared/model.ts";
+import type { Profile, UsageLimitFallback, Workspace } from "../../shared/model.ts";
 import { parseEnvironment } from "../../shared/profile-environment.ts";
 import { imageSetupOf } from "../../shared/sandbox.ts";
 import {
@@ -15,6 +15,7 @@ import {
   type FileProfile,
   type FileProfileReference,
   type FileSidebarEntry,
+  type FileUsageLimitFallback,
   type FileVoiceSettings,
   type FileWorkspace,
   type NeedsValue,
@@ -29,6 +30,7 @@ import { pluginFolders, readManifest } from "../apps/plugins.ts";
 import { errorMessage } from "../conversations.ts";
 import type { Store } from "../store.ts";
 import { homePath } from "./home-path.ts";
+import { PluginHooks } from "./plugin-hooks.ts";
 
 /** A plugin of the plugins folder, read without loading its code. */
 export interface PluginOnDisk {
@@ -79,27 +81,12 @@ function readOnlyPluginStorage(read: (key: string) => unknown): CanvasPluginStor
   };
 }
 
-const PLUGIN_EXPORT_TIMEOUT_MS = 10_000;
-
-async function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${what} timed out after ${Math.round(ms / 1000)}s.`)), ms);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 /** Collects portable per-workspace plugin data across all own workspaces without letting one failing plugin block the export. */
 export async function collectPluginWorkspaceData(
   store: Store,
   exporters: PluginWorkspaceExporter[],
   options: { includeSecrets: boolean },
+  hooks = new PluginHooks(),
 ): Promise<Map<string, Record<string, Record<string, unknown>>>> {
   const byWorkspace = new Map<string, Record<string, Record<string, unknown>>>();
   if (exporters.length === 0) return byWorkspace;
@@ -110,15 +97,11 @@ export async function collectPluginWorkspaceData(
       const sharedStorage = readOnlyPluginStorage((key) => store.canvasPluginStorageItem(exporter.name, key));
       const storage = readOnlyPluginStorage((key) => store.canvasPluginStorageItem(exporter.name, `workspace:${ws.id}:${key}`));
       try {
-        const exported = await withTimeout(
-          Promise.resolve(
-            exporter.exportWorkspace(
-              { workspace: { id: ws.id, name: ws.name, folder: ws.path }, storage, sharedStorage, profiles: () => transferProfilesOf(store) },
-              { includeSecrets: options.includeSecrets },
-            ),
+        const exported = await hooks.run(exporter.name, `Exporting ${exporter.name} data`, () =>
+          exporter.exportWorkspace(
+            { workspace: { id: ws.id, name: ws.name, folder: ws.path }, storage, sharedStorage, profiles: () => transferProfilesOf(store) },
+            { includeSecrets: options.includeSecrets },
           ),
-          PLUGIN_EXPORT_TIMEOUT_MS,
-          `Exporting ${exporter.name} data`,
         );
         if (!isPlainRecord(exported) || Object.keys(exported).length === 0) continue;
         const cloned = JSON.parse(JSON.stringify(exported)) as Record<string, unknown>;
@@ -175,7 +158,7 @@ class SettingsExport {
   private ownWorkspaces = () => this.store.listWorkspaces().filter(({ forBroughtAgents }) => !forBroughtAgents);
 
   private profile(profile: Profile): FileProfile {
-    const { name, harness, model, mode, effort, bypassPermissions, askMode, idleCompaction, keepCacheWarm, freeModel, color, prelaunch, environment, pluginSettings, pluginsOff } = profile;
+    const { name, harness, model, mode, effort, bypassPermissions, askMode, idleCompaction, keepCacheWarm, freeModel, usageLimitFallback, color, prelaunch, environment, pluginSettings, pluginsOff } = profile;
     return {
       name,
       harness,
@@ -187,12 +170,18 @@ class SettingsExport {
       idleCompaction: idleCompaction ?? true,
       keepCacheWarm: keepCacheWarm ?? false,
       ...(freeModel && { freeModel: true }),
+      usageLimitFallback: this.usageLimitFallback(usageLimitFallback),
       color,
       prelaunch,
       environment: this.environment(environment),
       pluginSettings: this.pluginSettings(pluginSettings ?? {}),
       pluginsOff,
     };
+  }
+
+  private usageLimitFallback(fallback: UsageLimitFallback | undefined): FileUsageLimitFallback | null {
+    const reference = fallback && this.reference(fallback.profileId);
+    return reference ? { ...reference, withoutAsking: fallback.withoutAsking } : null;
   }
 
   private environment(text: string): Record<string, FileEnvironmentValue> {

@@ -86,7 +86,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
   await signIn(visitor, visitors);
   await nameOwnProfile(visitor, "Dora");
   await addWorkspace(visitor, visitors.projectDir);
-  const frame = visitor.frameLocator('iframe[title="Ann\'s machine"]');
+  const frame = visitor.frameLocator('iframe[aria-label="Ann\'s machine"]');
   const composer = frame.getByRole("textbox", { name: "Write in Garden, @ tags an agent…" });
 
   await test.step("the person pastes the invite under Rooms → Join a room in their own Mirador, which opens the room", async () => {
@@ -106,7 +106,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     const line = invitedRoomPane(visitor).locator(".invited-room-bar");
     await expect(line.locator(".invited-room-whose")).toHaveText("Ann's room, on Ann's machine");
     const [sidebarBox, lineBox, frameBox, composerBox] = await Promise.all(
-      [visitor.locator(".sidebar"), line, visitor.locator('iframe[title="Ann\'s machine"]'), frame.locator(".room-composer")].map((part) => part.boundingBox()),
+      [visitor.locator(".sidebar"), line, visitor.locator('iframe[aria-label="Ann\'s machine"]'), frame.locator(".room-composer")].map((part) => part.boundingBox()),
     );
     const viewport = visitor.viewportSize()!;
     expect(lineBox!.x).toBeGreaterThanOrEqual(sidebarBox!.x + sidebarBox!.width - 1);
@@ -130,9 +130,10 @@ test("a person joins a room from their own Mirador with an invite, works in it w
   });
 
   await test.step("the owner's machine runs sandboxed in an origin of its own, with no microphone or clipboard of the person's Mirador", async () => {
-    const machineFrame = visitor.locator('iframe[title="Ann\'s machine"]');
+    const machineFrame = visitor.locator('iframe[aria-label="Ann\'s machine"]');
     await expect(machineFrame).toHaveAttribute("sandbox", "allow-scripts allow-forms");
     await expect(machineFrame).not.toHaveAttribute("allow");
+    await expect(machineFrame, "no tooltip over the page").not.toHaveAttribute("title");
     const inside = (await (await machineFrame.elementHandle())!.contentFrame())!;
     const reachedFromInside = await inside.evaluate(() => {
       const refused = (read: () => unknown) => {
@@ -187,7 +188,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
   });
 
   await test.step("the room's people hold the person's own profile on the owner's machine, with no list of rooms there to hold it", async () => {
-    await untilFramePainted(visitor, visitor.locator('iframe[title="Ann\'s machine"]'));
+    await untilFramePainted(visitor, visitor.locator('iframe[aria-label="Ann\'s machine"]'));
     await frame.locator(".room-header .room-here-count").click();
     await frame.getByRole("dialog", { name: "People in the room" }).getByRole("button", { name: "Your profile" }).click();
     const profile = frame.getByRole("dialog", { name: "Your profile" });
@@ -206,8 +207,8 @@ test("a person joins a room from their own Mirador with an invite, works in it w
 
   await test.step("the owner's machine presses no key of the person's Mirador, as a canvas page passes its keys on", async () => {
     await composer.click();
-    const machineFrame = visitor.locator('iframe[title="Ann\'s machine"]');
-    await expect.poll(() => visitor.evaluate(() => document.activeElement?.getAttribute("title"))).toBe("Ann's machine");
+    const machineFrame = visitor.locator('iframe[aria-label="Ann\'s machine"]');
+    await expect.poll(() => visitor.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Ann's machine");
     const mac = (await primaryModifier(visitor)) === "Meta";
     const inside = (await (await machineFrame.elementHandle())!.contentFrame())!;
     await inside.evaluate(
@@ -234,7 +235,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     const prompt = visitor.getByRole("alertdialog", { name: "Open a link from Ann's machine?" });
     const openButton = prompt.getByRole("button", { name: "Open", exact: true });
     await expect(link).toBeVisible();
-    await untilFramePainted(visitor, visitor.locator('iframe[title="Ann\'s machine"]'));
+    await untilFramePainted(visitor, visitor.locator('iframe[aria-label="Ann\'s machine"]'));
     await link.click();
     await expect(prompt.locator(".link-host")).toHaveText("example.com");
     await expect(prompt.locator(".link-address")).toHaveText(address);
@@ -280,7 +281,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
   });
 
   await test.step("the owner's machine's pages run sandboxed even opened outside its frame, so they set no cookie of this computer's", async () => {
-    const machineFrame = visitor.locator('iframe[title="Ann\'s machine"]');
+    const machineFrame = visitor.locator('iframe[aria-label="Ann\'s machine"]');
     const keyed = (await machineFrame.getAttribute("src"))!;
     for (const address of [keyed, `${new URL(keyed).origin}/`]) {
       const tab = await browser.newPage();
@@ -300,7 +301,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
 
   await test.step("the owner's machine's page asks for no link without a click, nor while its frame is not in use", async () => {
     const prompt = visitor.getByRole("alertdialog", { name: "Open a link from Ann's machine?" });
-    const machineFrame = visitor.locator('iframe[title="Ann\'s machine"]');
+    const machineFrame = visitor.locator('iframe[aria-label="Ann\'s machine"]');
     const inside = (await (await machineFrame.elementHandle())!.contentFrame())!;
     const askedUnclicked = (afterMs: number) =>
       inside.evaluate((afterMs) => setTimeout(() => window.parent.postMessage({ type: "mirador:open-link", url: "https://example.com/never-clicked" }, "*"), afterMs), afterMs);
@@ -373,7 +374,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     await join.getByLabel("Paste the invite").fill(comingBack);
     await join.getByRole("button", { name: "Join", exact: true }).click();
     await expect(join).toHaveCount(0);
-    await expect(visitor.locator('iframe[title="Ann\'s machine"]')).toHaveAttribute("sandbox", "allow-scripts allow-forms");
+    await expect(visitor.locator('iframe[aria-label="Ann\'s machine"]')).toHaveAttribute("sandbox", "allow-scripts allow-forms");
     await expect(frame.getByRole("heading", { name: "# Garden" })).toBeVisible();
   });
 
@@ -397,7 +398,7 @@ test("a person joins a room from their own Mirador with an invite, works in it w
     await expect(joinPanel.locator(".join-problem")).toHaveText(
       "This computer joins Ann's machine as a person in its rooms, so only a room invite's code lets it in there, and it does not ask to join. To make this computer one of its owner's own devices, remove Ann's machine under Rooms, and add it again under Machines with the device invite.",
     );
-    await expect(visitor.locator('iframe[title="Ann\'s machine"]')).toHaveCount(0);
+    await expect(visitor.locator('iframe[aria-label="Ann\'s machine"]')).toHaveCount(0);
     await joinPanel.getByLabel("Paste the invite").fill("");
   });
 
@@ -523,16 +524,16 @@ test("switching between rooms on different machines keeps each room filling the 
 
     await signIn(visitor, visitors);
     await expect(await joinRoom(visitor, gardenInvite)).toHaveCount(0);
-    await expect(visitor.frameLocator('iframe[title="Ann\'s machine"]').getByRole("heading", { name: "# Garden" })).toBeVisible();
+    await expect(visitor.frameLocator('iframe[aria-label="Ann\'s machine"]').getByRole("heading", { name: "# Garden" })).toBeVisible();
 
     await expect(await joinRoom(visitor, porchInvite)).toHaveCount(0);
-    await expect(visitor.frameLocator('iframe[title="Ben\'s machine"]').getByRole("heading", { name: "# Porch" })).toBeVisible();
+    await expect(visitor.frameLocator('iframe[aria-label="Ben\'s machine"]').getByRole("heading", { name: "# Porch" })).toBeVisible();
 
     const body = visitor.locator(".invited-room-body");
     await expect(body.locator("iframe.machine-frame")).toHaveCount(2);
 
     const expectFillsBody = async (title: string) => {
-      const [bodyBox, frameBox] = await Promise.all([body.boundingBox(), body.locator(`iframe.machine-frame.shown[title="${title}"]`).boundingBox()]);
+      const [bodyBox, frameBox] = await Promise.all([body.boundingBox(), body.locator(`iframe.machine-frame.shown[aria-label="${title}"]`).boundingBox()]);
       expect(frameBox!.x).toBeCloseTo(bodyBox!.x, 0);
       expect(frameBox!.y).toBeCloseTo(bodyBox!.y, 0);
       expect(frameBox!.width).toBeCloseTo(bodyBox!.width, 0);
@@ -542,7 +543,7 @@ test("switching between rooms on different machines keeps each room filling the 
     await expectFillsBody("Ben's machine");
 
     await roomCard(visitor, "Garden").click();
-    await expect(visitor.frameLocator('iframe[title="Ann\'s machine"]').getByRole("heading", { name: "# Garden" })).toBeVisible();
+    await expect(visitor.frameLocator('iframe[aria-label="Ann\'s machine"]').getByRole("heading", { name: "# Garden" })).toBeVisible();
     await expect(body.locator("iframe.machine-frame")).toHaveCount(2);
     await expectFillsBody("Ann's machine");
   } finally {
@@ -587,7 +588,7 @@ test("shows a loading state while a slow remote room downloads its bundle, compr
 
     releaseBundle();
     await expect(loading).toHaveCount(0);
-    const room = visitor.frameLocator('iframe[title="Ann\'s machine"]').getByRole("heading", { name: "# Garden" });
+    const room = visitor.frameLocator('iframe[aria-label="Ann\'s machine"]').getByRole("heading", { name: "# Garden" });
     await expect(room).toBeVisible();
 
     const relayCache = join(visitors.dataDir, "relay-cache");

@@ -26,6 +26,11 @@ export type FileEnvironmentValue = string | { command: string } | { unset: true 
 
 export type FilePluginSettingValue = string | { profile: FileProfileReference } | NeedsValue;
 
+export interface FileUsageLimitFallback {
+  profile: FileProfileReference;
+  withoutAsking: boolean;
+}
+
 /** A field left out keeps what the profile has, or for a new profile its default. */
 export interface FileProfile {
   name: string;
@@ -38,6 +43,7 @@ export interface FileProfile {
   idleCompaction?: boolean;
   keepCacheWarm?: boolean;
   freeModel?: boolean;
+  usageLimitFallback?: FileUsageLimitFallback | null;
   color?: Pastel | null;
   prelaunch?: string;
   environment?: Record<string, FileEnvironmentValue>;

@@ -82,6 +82,18 @@ describe("what a side chat's agent hears first", () => {
     expect(conversationAsText(events)).toBe("User: first question\n\nAssistant: first answer\n\nUser: second question\n\nAssistant: second answer");
     expect(conversationAsText(events, 50)).toBe("(earlier messages left out)\n\nUser: second question\n\nAssistant: second answer");
   });
+
+  test("the conversation as text keeps the end of a newest message too long by itself, after who said it", () => {
+    const long = `${"x".repeat(100)} the verdict`;
+    expect(conversationAsText([userSaid(1, "first question"), agentSaid(2, long)], 40)).toBe(`(earlier messages left out)\n\nAssistant: …${long.slice(-28)}`);
+    expect(conversationAsText([userSaid(1, long)], 40)).toBe(`User: …${long.slice(-33)}`);
+  });
+
+  test("the conversation as text shows each message as asked before cutting it, so a cut leaves no part of a masked word", () => {
+    const masking = (message: string) => message.replaceAll("hunter2hunter2", "•••");
+    const events = [agentSaid(1, `${"x".repeat(50)} hunter2hunter2 done`)];
+    expect(conversationAsText(events, 26, masking)).toBe("Assistant: …xxxxx ••• done");
+  });
 });
 
 describe("read-only", () => {

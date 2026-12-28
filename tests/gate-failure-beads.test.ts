@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { beadTitleOf, errorCountIn, errorsBetweenTestsIn, errorsOutsideTests, externalRefOf, failedTests, failedUnitTests, keepBeadsFor, stopsTheGate, testFilesOf, unitFilesIn, withoutSecrets, withRunAlone, type Beads, type E2eReport, type FoundBead } from "../scripts/gate-failure-beads.ts";
+import { beadTitleOf, errorCountIn, errorsBetweenTestsIn, errorsOutsideTests, externalRefOf, failedTests, failedUnitTests, keepBeadsFor, stopsTheGate, testFilesOf, unitFilesIn, withoutSecrets, withRunAlone, type Beads, type E2eReport, type FailedTest, type FoundBead } from "../scripts/gate-failure-beads.ts";
 
 const signInTimedOut =
   "Error: \u001b[2mpage.goto: \u001b[22mTimeout 30000ms exceeded.\nCall log:\n  - navigating to \"http://127.0.0.1:26461/auth?token=0123456789abcdef\", waiting until \"load\"\n";
@@ -196,6 +196,38 @@ describe("the release gate's beads for failed tests", () => {
       expect(stopsTheGate(tests)).toBe(false);
       keepBeadsFor(tests, beads, run);
       expect(done[0]).toContain("Failed in the release gate on 2026-11-05, at 61a91fc, then passed when its file ran again alone, so the gate went on. A flake:");
+    });
+
+    describe("a test that waited in vain for the model server", () => {
+      const waitedInVain: FailedTest = {
+        suite: "e2e",
+        file: "real-model.spec.ts",
+        testFile: "e2e/real-model.spec.ts",
+        line: 17,
+        title: "a real model replies",
+        error: "Error: the model server answers\n\nthe model server answers\n\nexpect(received).toBe(expected) // Object.is equality",
+      };
+
+      test("gets no bead once it passed alone, unlike a flake beside it, and the gate goes on", () => {
+        const { beads, done } = beadsHolding();
+        const tests = withRunAlone([waitedInVain, putAway!], []);
+        expect(stopsTheGate(tests)).toBe(false);
+        expect(keepBeadsFor(tests, beads, run)).toMatchObject([{ was: "no bead, as", problem: "the model server didn't answer", test: { file: "real-model.spec.ts" } }, { was: "filed" }]);
+        expect(done).toHaveLength(1);
+      });
+
+      test("is an e2e test: a unit test whose error quotes the same words gets its bead", () => {
+        const quoting: FailedTest = { ...waitedInVain, suite: "unit", file: "tests/quoting.test.ts", testFile: "tests/quoting.test.ts" };
+        expect(keepBeadsFor(withRunAlone([quoting], []), beadsHolding().beads, run).map(({ was }) => was)).toEqual(["filed"]);
+      });
+
+      test("stops the gate and gets its bead when it failed alone too, whatever it failed with then", () => {
+        const { beads, done } = beadsHolding();
+        const tests = withRunAlone([waitedInVain], [{ ...waitedInVain, error: "Error: no permission asked" }]);
+        expect(stopsTheGate(tests)).toBe(true);
+        expect(keepBeadsFor(tests, beads, run).map(({ was }) => was)).toEqual(["filed"]);
+        expect(done).toHaveLength(1);
+      });
     });
 
     test("a test that failed alone too stops the gate, and its bead points at both runs' files", () => {

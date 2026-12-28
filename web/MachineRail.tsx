@@ -431,7 +431,7 @@ function MachineFrame({
         ref={frame}
         className={`machine-frame ${shown ? "shown" : ""}`}
         {...colorAttributes(striped ? machine.color : null)}
-        title={machine.name}
+        aria-label={machine.name}
         src={address}
         {...frameTrust(machine)}
         onLoad={() => {

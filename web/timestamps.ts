@@ -34,5 +34,9 @@ const fullTime = new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle:
 
 export const formatClockTime = (at: number) => clockTime.format(at);
 
+const weekday = new Intl.DateTimeFormat(locale, { weekday: "long" });
+/** When a usage limit resets: the time, with its day unless that is today. */
+export const formatResetTime = (at: number) => (new Date(at).toDateString() === new Date().toDateString() ? formatClockTime(at) : `${weekday.format(at)} ${formatClockTime(at)}`);
+
 export const formatDuration = (milliseconds: number) => formatDurationWith(milliseconds, t.chat.duration);
 export const formatFullTime = (at: number) => fullTime.format(at);

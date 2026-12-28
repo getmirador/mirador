@@ -242,7 +242,15 @@ export class ScriptedModel {
       return { text: firstSubagentMessage ? "DONE" : `Tool result: ${result}` };
     }
     const subagentReply = !isAntigravitySubagent ? antigravitySubagentMessage(last) : null;
-    if (subagentReply) return { text: `Subagent replied: ${subagentReply.content}` };
+    if (subagentReply) {
+      const latestUser = request.messages.findLast((message) => message.role === "user" && !antigravitySubagentMessage(message));
+      const latestLine = latestUser ? withoutAntigravityWrapping(textOf(latestUser)).trim().split("\n").at(-1)!.trim() : "";
+      if (latestLine.startsWith("DELEGATE_THEN ")) {
+        const followup = latestLine.slice("DELEGATE_THEN ".length).split(" || ", 1)[0]!.trim();
+        if (followup.startsWith("RUN ")) return { call: shellCall(tools, followup.slice("RUN ".length)) };
+      }
+      return { text: `Subagent replied: ${subagentReply.content}` };
+    }
     const text = (firstSubagentMessage ? firstSubagentMessage.content : withoutAntigravityWrapping(textOf(last))).trim();
     const canvasCall = (action: string, args: Record<string, unknown>): { call: ToolCall } => {
       const direct = tools.find((name) => name.includes("canvas") && name.endsWith(action));
@@ -254,6 +262,13 @@ export class ScriptedModel {
     const argument = rest.join(" ");
     if (directive === "RUN") return { call: shellCall(tools, argument) };
     if (directive === "QUESTIONS") return { call: { name: "request_user_input", arguments: JSON.parse(argument) } };
+    if (directive === "DELEGATE_THEN") {
+      const [, subagentPrompt = ""] = argument.split(" || ", 2);
+      if (tools.includes("invoke_subagent")) {
+        return { call: { name: "invoke_subagent", arguments: { TypeName: "research", Role: "Scripted subagent", Prompt: subagentPrompt.trim() } } };
+      }
+      return { call: { name: "subagent", arguments: { agent: "general", description: "Scripted subagent", prompt: subagentPrompt.trim() } } };
+    }
     if (directive === "DELEGATE") {
       if (tools.includes("invoke_subagent")) {
         return { call: { name: "invoke_subagent", arguments: { TypeName: "research", Role: "Scripted subagent", Prompt: argument } } };

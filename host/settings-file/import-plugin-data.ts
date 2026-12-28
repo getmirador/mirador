@@ -8,8 +8,7 @@ import type { Store } from "../store.ts";
 import { transferProfilesOf } from "./export-settings.ts";
 import { homePath } from "./home-path.ts";
 import type { ImportContext, ImportStep } from "./import-step.ts";
-
-const PLUGIN_TRANSFER_TIMEOUT_MS = 10_000;
+import { PluginHooks } from "./plugin-hooks.ts";
 
 /** A loaded plugin that participates in Mirador's per-workspace settings import. */
 export interface PluginWorkspaceTransferHost {
@@ -62,20 +61,6 @@ function writableWorkspaceStorage(store: Store, pluginName: string, workspaceId:
   return { storage, sharedStorage };
 }
 
-async function withTimeout<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`${what} timed out after ${Math.round(ms / 1000)}s.`)), ms);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 function normalizedPlan(raw: PluginWorkspaceTransferPlan): {
   state: "new" | "same" | "different";
   differs: string[];
@@ -101,6 +86,7 @@ export async function pluginDataSteps(
   context: ImportContext,
   enableWorkspacePlugin?: (workspaceId: string, pluginName: string) => void,
   fileProfiles: FileProfile[] = [],
+  hooks = new PluginHooks(),
 ): Promise<ImportStep[]> {
   const { store, problems } = context;
   const hostByName = new Map(hosts.map((host) => [host.name, host]));
@@ -133,19 +119,15 @@ export async function pluginDataSteps(
 
       let plan: { state: "new" | "same" | "different"; differs: string[]; needs: string[]; cautions: SettingsCaution[] };
       try {
-        const rawPlan = await withTimeout(
-          Promise.resolve(
-            host.planImportWorkspace(data, {
-              workspace: existing
-                ? { id: existing.id, name: existing.name, folder: existing.path }
-                : { id: "", name: basename(folder), folder },
-              storage: workspaceReader,
-              sharedStorage: sharedReader,
-              profiles: () => plannedProfilesOf(store, fileProfiles),
-            }),
-          ),
-          PLUGIN_TRANSFER_TIMEOUT_MS,
-          `Planning ${host.title} import`,
+        const rawPlan = await hooks.run(pluginName, `Planning ${host.title} import`, () =>
+          host.planImportWorkspace(data, {
+            workspace: existing
+              ? { id: existing.id, name: existing.name, folder: existing.path }
+              : { id: "", name: basename(folder), folder },
+            storage: workspaceReader,
+            sharedStorage: sharedReader,
+            profiles: () => plannedProfilesOf(store, fileProfiles),
+          }),
         );
         plan = normalizedPlan(rawPlan);
       } catch (error) {
@@ -174,18 +156,14 @@ export async function pluginDataSteps(
             notified = true;
             host.notifyWorkspaceChanged?.(target.id);
           };
-          await withTimeout(
-            Promise.resolve(
-              host.importWorkspace(data, {
-                workspace: { id: target.id, name: target.name, folder: target.path },
-                storage,
-                sharedStorage,
-                profiles: () => transferProfilesOf(store),
-                changed: notify,
-              }),
-            ),
-            PLUGIN_TRANSFER_TIMEOUT_MS,
-            `Importing ${host.title} data`,
+          await hooks.run(pluginName, `Importing ${host.title} data`, () =>
+            host.importWorkspace(data, {
+              workspace: { id: target.id, name: target.name, folder: target.path },
+              storage,
+              sharedStorage,
+              profiles: () => transferProfilesOf(store),
+              changed: notify,
+            }),
           );
           enableWorkspacePlugin?.(target.id, pluginName);
           if (!notified) host.notifyWorkspaceChanged?.(target.id);

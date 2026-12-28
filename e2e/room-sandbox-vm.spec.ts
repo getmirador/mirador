@@ -8,8 +8,8 @@ import { homedir, networkInterfaces, release } from "node:os";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, createRoom, openRoomSettings, signIn } from "./helpers.ts";
-import { modelServerStatus, ownersModelServer } from "./model-server.ts";
+import { addWorkspace, createProfile, createRoom, openRoomSettings, signIn, untilTheModelServerAnswers } from "./helpers.ts";
+import { ownersModelServer } from "./model-server.ts";
 import { BUN_IN_VM } from "./sandbox-vm-tools.ts";
 import { TestHost } from "./test-host.ts";
 
@@ -251,7 +251,7 @@ test("a sandboxed room's Claude agent works in the workspace from its VM, reache
   timings.setupSeconds = Math.round((Date.now() - settingUp) / 1000);
   await dialog.getByRole("button", { name: "Close" }).click();
 
-  await expect.poll(modelServerStatus, { message: "the model server answers", timeout: 180_000, intervals: [5_000] }).toBe(200);
+  await untilTheModelServerAnswers();
   const turn = Date.now();
   await roomComposer(page).fill("@Bu");
   await page.getByRole("listbox", { name: "Agents and people of the room" }).getByRole("option", { name: "@Builder" }).click();

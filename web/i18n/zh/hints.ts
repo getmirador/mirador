@@ -68,6 +68,8 @@ export const hints: Messages["hints"] = {
     `请求 Agent 停止它的轮次，这也会结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n这个 Agent 工作时不接收你的消息。“停止”会先再问一次。`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `再次点击或按 Enter，停止 Agent 并结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n按 Esc 让它继续运行。`,
+  stopEndsCommandsArmedByEsc: (commands: string[]) =>
+    `再按一次 Esc、按 Enter 或点击，停止 Agent 并结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n等待几秒则让它继续运行。`,
   promptTemplates: "你经常发送的消息，其中的值每次填写。可在设置中添加、修改和删除。",
   deleteTemplateArmed: "再次点击，将删除这个模板。在这里删除的默认模板不会恢复。",
   findAddress:
@@ -103,6 +105,9 @@ export const hints: Messages["hints"] = {
   machines: "运行 Mirador 的其他电脑，例如在这台电脑休眠时 Agent 仍能继续工作的服务器。",
   plugins: "插件为 Agent 提供画布上的额外工具，或带来视频、Google Docs 编辑器之类的应用。在这里安装、更新和设置它们。",
   revokeDeviceArmed: "再次点击，将让这台设备退出登录。它需要新的邀请码才能再次加入。",
+  letAgentsIn:
+    "开启后，那台电脑上的 Agent 可以读取这个 Mirador 的对话（房间的除外），并用任意配置给这里的 Agent 下达任务，包括不经询问就运行的配置。关闭时，那边的 Mirador 命令会被拒绝，但那台电脑本身仍拥有你每台设备都有的完全控制权。",
+  letOwnAgentsInElsewhere: "电脑不能自己放行它上面的 Agent。请在运行这个 Mirador 的电脑上，或从你的另一台设备（例如手机）上放行。如果那台电脑没有屏幕，请在它的终端里运行 mirador let-agents-in。",
   officialPlugin: "官方 Mirador 插件之一，列在 getmirador/mirador-plugins 目录中。",
   installOfficialPlugin: "克隆插件的仓库，并显示其中会运行的内容。在你同意之前，它的任何内容都不会运行。",
   addPlugin: "克隆仓库，并显示其中会运行的内容：构建命令和 host 代码。在你同意之前，它的任何内容都不会运行。",
@@ -174,7 +179,7 @@ export const hints: Messages["hints"] = {
   terminalCloseSplit: "结束这个 shell 并关闭它的分屏。",
   terminalCloseSplitArmed: "再次点击，将结束这个 shell 以及它正在运行的所有内容。",
   subagentsRunning:
-    "Agent 启动的、仍在工作的子 Agent，也列在消息框上方；点击可打开第一个。在后台启动的子 Agent 会一直计入，直到启动它的轮次结束，因为在此之前没有任何信号表明它何时完成。",
+    "Agent 启动的、仍在工作的子 Agent，也列在消息框上方；点击可打开第一个。在后台启动的子 Agent 会一直计入，直到它报告完成；若没有任何完成信号，则直到启动它的轮次结束。",
   find: "在这个对话的任何位置查找文本：包括尚未加载的较早条目，以及已折叠的卡片，找到时会展开。",
   findInRoom: "在这个房间的任何位置查找文本，包括其中的话题，找到时会打开。",
   conversationMore: "在旁聊中询问这个对话、Fork 它、稍后收到提醒，或让它占满工作区。",
@@ -281,6 +286,10 @@ export const hints: Messages["hints"] = {
     "你离开期间，Mirador 每隔几分钟发一条对话中不显示的简短消息来保持提示缓存预热，最长一小时，且只在这比无缓存重读对话更便宜时才发；之后，如果 Agent 提供 /compact，它会压缩长对话。",
   profileFreeModel:
     "忽略 Agent 为该配置估算的费用，例如 Claude Code 连接免费本地服务器时：状态栏不显示估算费用，房间用量按 $0.00 计入。",
+  profileFallback:
+    "当此配置的用量上限，或其模型提供方通常会自行恢复的错误（例如服务器过载）让对话停下时，你可以一键用这里选的配置继续。遇到这类错误，Mirador 会先自行重试一次。看不到此前会话的 Agent 会以文本形式收到对话内容。\n\n请选择登录另一个账号的配置：同一账号上的配置有相同的上限。",
+  profileFallsBackWithoutAsking:
+    "立即改用该配置继续，不等你操作，并在对话中说明。你每发送一条消息只会这样做一次，因此两个都无法继续的配置不会把对话来回传递。由插件启动的对话（例如委派的任务）会留在此配置上，只提供改用另一个配置的选项。另一个配置可能会产生费用。",
   onlyProfile: "这是你唯一的配置，而每个对话都需要一个配置，所以在你创建另一个之前它会保留。",
   unsavedProfileEdits: "尚未保存的更改。只要“配置”窗口开着，它们就会保留；点“保存”才会存下来。",
   splitter: "拖动调整大小，双击重置。",
@@ -297,6 +306,8 @@ export const hints: Messages["hints"] = {
     "Agent 工作期间你发送的消息会在这里等待。\n\n使用 Claude Code、pi 和 Codex 时，标记为“并入当前轮次”的消息只在 Agent 运行工具期间在这里等待：工具一结束它就进入正在进行的轮次，所以 Agent 在下一步之前就会读到。标记为“轮次结束后”的消息会等到轮次结束，然后作为你的下一条消息发出。Enter 和 ⌥Enter（Alt+Enter）各对应一种发送方式；在设置中选择哪个对应哪种。opencode 无法把消息放进正在进行的轮次，所以用它时消息都会等待。\n\n等待的消息一次发出一条，每条在它前一个轮次结束时发出，按下停止后也是如此。拖动消息的 ⋮⋮ 可以改变发出的顺序。“编辑”会把消息移回消息框；在空消息框中按 ↑ 对最后一条也是同样效果。队列由 host 保存，所以重新加载页面和重启 host 后仍然保留。",
   usageLimit:
     "Agent 因用量上限而停止。host 不会让你排队的消息再去撞同一个上限，而是先留着它们，并在上限重置一分钟后请 Agent 从中断处继续；之后你排队的消息跟上。它最多自动这样做连续两次；之后，或者消息中没有写明重置时间时，就等你处理。\n\n等待状态在 host 重启后仍然保留。",
+  continueOnFallback:
+    "把对话切换到这个配置，并请 Agent 现在就从中断处继续。排队的消息随后发出。它是当前配置在“配置”的默认值中为无法继续时指定的那个配置。",
   continueAfterUsageLimit: "现在就请 Agent 从中断处继续，例如在切换到登录另一个账号的配置之后。排队的消息随后发出。",
   tryAgain: "请 Agent 从中断处继续。它仍保留失败的那一轮开始时的消息。",
   stopWaitingForUsageLimit: "不再等待重置：Agent 不会自行继续，你排队的消息会立即发出。",
@@ -378,7 +389,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "引用，或在行首输入 > 和一个空格",
   formatCodeBlock: "代码块，或在行首输入 ```。按 Enter 添加一行，在末尾按 ↓ 跳出，⌘Enter（Ctrl+Enter）发送。",
   escStops:
-    "Agent 工作时，在消息框中按 Esc 的效果：立即停止轮次、在两秒内再按一次时停止，或什么都不做。“停止”按钮始终立即停止。",
+    "Agent 工作时，在消息框中按 Esc 的效果：立即停止轮次、在两秒内再按一次时停止，或什么都不做。“停止”按钮会立即停止。对于工作时不接收你消息的 Agent（例如 opencode 或 Antigravity），在它运行命令期间，两者都会先询问，因为停止也会结束该命令。",
   enterWhileBusy: "Agent 工作时，Enter 对消息的处理方式；⌥Enter（Alt+Enter）执行另一种。使用 opencode 时，消息始终等到轮次结束。",
   openFile:
     "用 host 的系统为该文件指定的程序打开它，在 Mirador 所运行的机器上。脚本作为文本打开，使用 设置 › 文件和链接 中选定的程序。程序文件不会被打开。在另一台电脑或手机上，文件会改为显示在那里的画布上，并可下载。",

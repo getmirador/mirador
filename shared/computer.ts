@@ -1,5 +1,5 @@
 import type { ToolCallContent, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
-import type { ComputerRequest } from "./model.ts";
+import { worksForARoom, type ComputerRequest, type Conversation } from "./model.ts";
 
 /** How long the user's yes lasts: for one action, until the turn ends, or for the whole conversation. */
 export type ComputerLeave = "once" | "turn" | "conversation";
@@ -12,6 +12,10 @@ export const COMPUTER_LEAVES: Record<ComputerRequest["wants"], ComputerLeave[]> 
 
 /** What the computer YOLO approves without asking; nothing else says which requests those are. */
 export const computerYoloCovers = ({ wants }: ComputerRequest): boolean => wants === "control";
+
+/** Whether the host would let the conversation's agent ask to control the computer, once that is on: it refuses the others. */
+export const mayAskForComputer = ({ sideChatOf, sideChatMayChangeFiles, inSandbox, ...conversation }: Conversation): boolean =>
+  !(sideChatOf !== undefined && !sideChatMayChangeFiles) && !inSandbox && !worksForARoom(conversation);
 
 export const computerShotPath = (conversationId: string, shotId: string): string => `/computer-shots/${conversationId}/${shotId}`;
 

@@ -501,7 +501,9 @@ export interface CanvasToolContext<Data = unknown> extends CanvasPluginContext<D
    * Stops the turn of a conversation this plugin's tool or action started from this conversation, as the user's Stop
    * would; its `replied` then hears it end as "stopped", and no job it left running wakes it any more. Resolves doing
    * nothing for one whose work already ended or that no longer exists. Throws for a conversation this plugin didn't start
-   * from this one. Plugin API 10 brought it.
+   * from this one. Plugin API 10 brought it. In a room it waits for an approver while the agent's call goes on; once the
+   * tool has returned, as at a time limit the plugin keeps, it asks nobody. So a stop the agent asks for goes through the
+   * context of the call it asks in, not one kept from an earlier call.
    */
   stopConversation(conversationId: string): Promise<void>;
   /**

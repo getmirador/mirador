@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { APP_PLUGIN_API, MAX_PLUGIN_ICON_BYTES, isPluginIcon, isPluginVersion, isTagline, type PluginKind, type PluginLook, type PluginManifest, type PluginManifestPicture, type PluginNews, type PluginInfo, type PluginOffer, type PluginSource, type PluginTool, type PluginUpdate, type TakenBackBecause } from "../../shared/apps.ts";
 import { isNewerVersion, newestFirst } from "../../shared/newer-version.ts";
-import { environmentWithoutPrompts, GIT_WITHOUT_REPOSITORY_PROGRAMS, resolvedGit } from "../git-environment.ts";
+import { environmentWithoutPrompts, GIT_WITHOUT_REPOSITORY_PROGRAMS, gitIsInstalled, resolvedGit, WITHOUT_GIT } from "../git-environment.ts";
 import { localImage } from "../local-images.ts";
 import { renameWhenFree } from "../rename-when-free.ts";
 import { parkedFolderOf, swapPlugin } from "./plugin-swaps.ts";
@@ -130,6 +130,7 @@ export async function gitOutput(folder: string, args: string[]): Promise<string 
 type GitAnswer = { output: string } | { output: null; problem: string };
 
 async function gitAnswer(folder: string, args: string[]): Promise<GitAnswer> {
+  if (!gitIsInstalled()) return { output: null, problem: WITHOUT_GIT.said };
   try {
     const env = environmentWithoutPrompts();
     const command = ["git", ...GIT_WITHOUT_REPOSITORY_PROGRAMS, "-C", folder, ...args];
@@ -152,6 +153,7 @@ function parsedOrNull(json: string | null): unknown {
 
 /** Runs a command to its end; its output, stdout and stderr together, never shows credentials. */
 export async function runPluginCommand(command: string[], cwd: string, env: Record<string, string | undefined>, givesUpAfterMs: number): Promise<{ ok: boolean; output: string }> {
+  if (command[0] === "git" && !gitIsInstalled()) return { ok: false, output: WITHOUT_GIT.said };
   let timedOut = false;
   let timer: Timer | undefined;
   try {

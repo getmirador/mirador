@@ -57,6 +57,12 @@ export const DEVICE_ROUTES = {
   "/mirador-ca.pem": "any",
   "/mirador-here": "any",
   "/tunnel": ["POST"],
+  // What `mirador` on another computer of the owner's asks, only of a Mirador that lets that computer's agents in.
+  "/agents/access": ["GET"],
+  "/agents/conversations": ["GET", "POST"],
+  "/agents/conversations/:conversationId": ["GET"],
+  "/agents/conversations/:conversationId/messages": ["POST"],
+  "/agents/conversations/:conversationId/reply": ["GET"],
 } as const satisfies Record<string, RouteMethods>;
 
 /** Only this machine's own browser, agents and scripts sign in with these tokens, so they are served on 127.0.0.1 alone. */
@@ -70,6 +76,15 @@ export const THIS_MACHINE_ROUTES = {
   "/sessions/:sessionId/job-waits": ["POST"],
   "/sessions/:sessionId/plan-usage-alerts": ["POST"],
   "/devices": ["GET"],
+  "/command-line/conversations": ["GET", "POST"],
+  "/command-line/conversations/:conversationId": ["GET"],
+  "/command-line/conversations/:conversationId/messages": ["POST"],
+  "/command-line/conversations/:conversationId/reply": ["GET"],
+  "/command-line/machines": ["GET"],
+  "/command-line/machines/:machine/conversations": ["GET", "POST"],
+  "/command-line/machines/:machine/conversations/:conversationId": ["GET"],
+  "/command-line/machines/:machine/conversations/:conversationId/messages": ["POST"],
+  "/command-line/machines/:machine/conversations/:conversationId/reply": ["GET"],
   "/settings-import/plan": ["POST"],
   "/settings-import": ["POST"],
   "/settings-import/plugins": ["POST"],

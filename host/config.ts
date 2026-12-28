@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "n
 import { homedir, hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { updatableHarnesses, type UpdatableHarness } from "../shared/agent-updates.ts";
+import { harnessOfAccount, type StarterHarness } from "../shared/guided-start.ts";
 import type { PublicAddress } from "../shared/model.ts";
 import { RELEASES_REPOSITORY } from "../shared/newer-version.ts";
 import { relayPorts } from "../shared/relay-ports.ts";
@@ -75,6 +76,8 @@ export interface HostConfig {
   testSkipsUserSettings: boolean;
   /** How long a canvas question waits in an Antigravity tool call; e2e shortens it with MIRADOR_ANTIGRAVITY_ASK_WAIT_MS. */
   antigravityAskWaitMs: number;
+  /** How often to poll Antigravity's local conversation_summaries.db while subagents may be active; tests shorten it. */
+  antigravitySubagentPollMs?: number;
   /** How long a canvas question waits in a DeepSeek Harness tool call; e2e shortens it with MIRADOR_DEEPSEEK_ASK_WAIT_MS. */
   deepseekAskWaitMs: number;
   /** How long a room's agent process stays up idle; tests shorten it with MIRADOR_ROOM_AGENT_IDLE_MS. */
@@ -109,6 +112,11 @@ export interface HostConfig {
    * nowhere; MIRADOR_<AGENT>_RELEASE_URL, e.g. MIRADOR_PI_RELEASE_URL, gives one agent's feed, or turns it off.
    */
   agentReleaseFeeds: Partial<Record<UpdatableHarness, string>>;
+  /**
+   * What runs in place of an agent's official installer: MIRADOR_<AGENT>_INSTALLER, a program, else "off" with
+   * MIRADOR_AGENT_INSTALLERS=off, as test hosts have it, which refuses to install.
+   */
+  agentInstallers: Partial<Record<StarterHarness, string>>;
   /** The relay this Mac pushes through with phones' grants while Settings name no relay of its own; MIRADOR_PUSH_RELAY=off, as test hosts have it unless a spec gives one, pushes with none. */
   pushGrantRelay: string | null;
   /** The plugins Mirador installs once at its start; MIRADOR_DEFAULT_PLUGINS=off, as test hosts have it unless a spec gives a file, installs none. */
@@ -190,6 +198,16 @@ function agentReleaseFeedsIn(env: NodeJS.ProcessEnv): Partial<Record<UpdatableHa
   const feedOf = (harness: UpdatableHarness) =>
     env[`MIRADOR_${harness.toUpperCase()}_RELEASE_URL`] ?? (env.MIRADOR_AGENT_RELEASES === "off" ? "off" : AGENT_RELEASE_FEEDS[harness]);
   return Object.fromEntries(updatableHarnesses.map((harness) => [harness, feedOf(harness)]).filter(([, feed]) => feed !== "off"));
+}
+
+function agentInstallersIn(env: NodeJS.ProcessEnv): Partial<Record<StarterHarness, string>> {
+  const insteadOfOfficial = (harness: StarterHarness) =>
+    env[`MIRADOR_${harness.toUpperCase()}_INSTALLER`] || (env.MIRADOR_AGENT_INSTALLERS === "off" ? "off" : undefined);
+  return Object.fromEntries(
+    Object.values(harnessOfAccount)
+      .map((harness) => [harness, insteadOfOfficial(harness)])
+      .filter(([, installer]) => installer),
+  );
 }
 
 const publicAddressInEnvironment = (env: NodeJS.ProcessEnv) =>
@@ -330,6 +348,7 @@ export function loadConfig(env = process.env, sourceDir = dirname(import.meta.di
     latestReleaseUrl: env.MIRADOR_LATEST_RELEASE_URL ?? `https://api.github.com/repos/${RELEASES_REPOSITORY}/releases/latest`,
     pluginCatalogUrl: env.MIRADOR_PLUGIN_CATALOG === "off" ? null : (env.MIRADOR_PLUGIN_CATALOG ?? PLUGIN_CATALOG_URL),
     agentReleaseFeeds: agentReleaseFeedsIn(env),
+    agentInstallers: agentInstallersIn(env),
     pushGrantRelay: pushRelayInEnvironment(env.MIRADOR_PUSH_RELAY),
     defaultPluginsFile: env.MIRADOR_DEFAULT_PLUGINS === "off" ? null : (env.MIRADOR_DEFAULT_PLUGINS ?? DEFAULT_PLUGINS_FILE),
     voiceModelsUrl: env.MIRADOR_VOICE_MODELS_URL ?? "https://huggingface.co",

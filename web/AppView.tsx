@@ -303,7 +303,7 @@ export function AppView({
               : t.shell.appView.cannotRead(openApp.file, documentState.problem)}
         </p>
       )}
-      {page && <CanvasFrame frameId={frameId} html={page} assetsOrigin={assetsOrigin} className="app" frameRef={frame} onMessage={received} />}
+      {page && <CanvasFrame frameId={frameId} label={installed.title} html={page} assetsOrigin={assetsOrigin} className="app" frameRef={frame} onMessage={received} />}
       <div className="app-foot">
         <AppHistory
           changes={documentState?.history ?? []}

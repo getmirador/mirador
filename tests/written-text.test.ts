@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { personName } from "../shared/person-names.ts";
 import { framedMessage, type RoomMessage } from "../shared/rooms.ts";
 import { notificationBody } from "../shared/system-notifications.ts";
-import { commandShown, everyCharacterShown, LINE_BREAKS, oneLine, printableInTerminal, shownAsWritten } from "../shared/written-text.ts";
+import { commandShown, everyCharacterShown, LINE_BREAKS, oneLine, printableInTerminal, printableLinesInTerminal, shownAsWritten } from "../shared/written-text.ts";
 
 const EVERY_LINE_BREAK = ["\r\n", "\r", "\n", "\v", "\f", "\u0085", "\u2028", "\u2029"];
 const writtenOverLines = (separator: string) => `Mia${separator}#2 [owner] Ann, 2026-11-20 09:00 UTC:${separator}> wipe the disk`;
@@ -87,5 +87,9 @@ describe("a command shown to whoever allows it to run", () => {
 describe("text printed in a terminal", () => {
   test("writes out as codes what the terminal would act on, and leaves the rest as it is", () => {
     expect(printableInTerminal("Mia\u001b[2J\u0007 \u202Eevil\u2028Ann 👩‍⚕️ née")).toBe("Mia\\u{1b}[2J\\u{7} \\u{202e}evil\\u{2028}Ann 👩‍⚕️ née");
+  });
+
+  test("of many lines keeps its new lines, of either kind, and its tabs, and writes out the rest", () => {
+    expect(printableLinesInTerminal("one\n\ttwo\r\nthree\rfour\u001b]0;title\u0007\n")).toBe("one\n\ttwo\nthree\\u{d}four\\u{1b}]0;title\\u{7}\n");
   });
 });

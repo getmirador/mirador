@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { askToJoin as askToJoinThere } from "../shared/join-requests.ts";
 import { isRoomId, joinedMachinePath, SOMEONE_ELSES_MACHINE_SANDBOX } from "../shared/machines.ts";
 import { canvasShellPolicy } from "../shared/canvas-document.ts";
+import { miradorDeviceName } from "../shared/devices.ts";
 import type { Machine } from "../shared/model.ts";
 import { CANVAS_ASSETS_ORIGIN_HEADER, TOKEN_COOKIE, TOKEN_HEADER } from "../shared/protocol.ts";
 import { namesThisComputer } from "../shared/this-computer.ts";
@@ -145,7 +146,7 @@ export function connectingToRelay(page: string, relayOrigin: string) {
     .replace(RELAY_CSP_SELF_DIRECTIVE, `$1 'self' ${relayOrigin}`);
 }
 
-export const thisHostAsDevice = (store: Store) => `Mirador on ${store.machineName()}`;
+export const thisHostAsDevice = (store: Store) => miradorDeviceName(store.machineName());
 
 /** A room message sent by this computer's person through the relay to a machine joined as a person. */
 export interface PersonRoomWrite {

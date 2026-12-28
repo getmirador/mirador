@@ -40,7 +40,8 @@ import { readsAShare } from "./share-reader.ts";
 import { ShareReaderGate, useOpensTheShareRead, useReaderPhase } from "./ShareReaderGate.tsx";
 import { KeptCanvases } from "./KeptCanvases.tsx";
 import { KnownConversations } from "./known-conversations.ts";
-import { ComputerIsOn, isComputerOn } from "./computer-control.ts";
+import { isComputerOn } from "../shared/computer-setup.ts";
+import { ComputerIsOn } from "./computer-control.ts";
 import { FileToOpenPrompt } from "./FileToOpenPrompt.tsx";
 import { DeleteTogetherPrompt, WorkspaceDeletePrompt, WorktreeDeletePrompt, WorktreesDialog } from "./Worktrees.tsx";
 import { onParentFind, shownInAnotherMirador, tellTheRailThePlace } from "./machine-place.ts";
@@ -76,7 +77,8 @@ import { Palette, ShortcutHelp } from "./Palette.tsx";
 import type { PaletteEntry } from "./palette-sections.ts";
 import { DEFAULT_SIDEBAR_WIDTH, inView, sidebarWidthWithinLimits, swapPanes, toggledInView, type PaneId, type PaneLayout } from "./layout.ts";
 import { useConversationLayouts, useSidebarHidden, useSidebarWidth } from "./paneLayouts.ts";
-import { FirstProfile, ProfilesDialog } from "./Profiles.tsx";
+import { FirstSteps } from "./GuidedStart.tsx";
+import { ProfilesDialog } from "./Profiles.tsx";
 import { AskToRevert, RevertDialog } from "./Revert.tsx";
 import { ForkDialog } from "./ForkDialog.tsx";
 import { SessionsDialog } from "./Sessions.tsx";
@@ -84,7 +86,7 @@ import { SettingsDialog } from "./Settings.tsx";
 import { findsInCanvasPage, useShortcutKeys, type ShortcutCommand } from "./shortcuts.ts";
 import { resetTextSize, stepTextSize } from "./text-size.ts";
 import { Sidebar, statusDot } from "./Sidebar.tsx";
-import { LayoutToggles, LayoutToggleState } from "./LayoutToggles.tsx";
+import { LayoutToggles, LayoutToggleState, SidebarToggle } from "./LayoutToggles.tsx";
 import { Splitter } from "./Splitter.tsx";
 import { initialStateFor, reducer, selectedOpen, type AppAction, type AppState, type OpenConversation } from "./state.ts";
 import { useSystemNotifications } from "./system-notifications.ts";
@@ -573,7 +575,7 @@ export function App() {
   noticesThrough(dispatch);
   const showMachine = (machine: Machine) => {
     if (!showsMachinesHere()) return openMachine(machine.origin);
-    if (machine.asPerson) return openJoinedRoom(machine.id, null);
+    if (machine.asPerson) return openSomeoneElsesMachine(machine);
     machines.show(machine.id);
   };
   const railShown = showsMachinesHere() && ownMachines.length > 0;
@@ -592,6 +594,7 @@ export function App() {
   const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
   const [sidebarHidden, setSidebarHidden] = useSidebarHidden();
   const toggleSidebar = () => setSidebarHidden((wasHidden) => !wasHidden);
+  const [setsUpByHand, setSetsUpByHand] = useState(false);
   useSidebarShownForItsFields(state.overlay, () => setSidebarHidden(false));
   const layoutElement = useRef<HTMLDivElement>(null);
   const layoutArea = () => {
@@ -1036,6 +1039,13 @@ export function App() {
     const opened = roomId ?? joinedRoomShown({ machineId, roomId }, joinedRoomsOf(state.machines, state.machineStatuses))?.room.id ?? null;
     dispatch({ type: "select-joined-room", machineId, roomId: opened });
   };
+  /** At a room you are in there, or else at the door you wait at. */
+  const openSomeoneElsesMachine = ({ id, knocks }: Machine) => {
+    const inARoom = joinedRoomsOf(state.machines, state.machineStatuses).some(({ machine }) => machine.id === id);
+    const door = knocks.find(({ turnedAway }) => !turnedAway) ?? knocks[0];
+    if (!inARoom && door) dispatch({ type: "select-knock", machineId: id, roomId: door.roomId });
+    else openJoinedRoom(id, null);
+  };
   useJoinedRoomOpenedTold(status, state);
   useOpenedWhenLetIn(state.machines, state.machineStatuses, openJoinedRoom);
   /** A room joined with an invite opens at once, or, where its owner lets people in, shows its door until they do. */
@@ -1463,7 +1473,12 @@ export function App() {
           (shownKnock ? (
             <KnockView {...shownKnock} />
           ) : state.profiles.length === 0 ? (
-            <FirstProfile installedAgents={state.installedAgents} conversations={state.conversations} />
+            <>
+              <div className="empty-state-bar" data-pane-bar>
+                <SidebarToggle sidebar={{ visible: !sidebarHidden, toggle: toggleSidebar }} />
+              </div>
+              <FirstSteps state={state} byHand={setsUpByHand} onByHand={setSetsUpByHand} />
+            </>
           ) : (
             <>
               <div className="empty-state-bar" data-pane-bar>

@@ -30,7 +30,7 @@ test("an error the page throws goes to the host log", async ({ page }) => {
 
 test("an error while rendering shows a way to reload instead of a blank page, and its stack goes to the host log", async ({ page }) => {
   await signIn(page, host);
-  editSource("web/i18n/en/shell.ts", `noConversation: "No conversation selected"`, `get noConversation(): string { throw new Error("e2e render error"); }`);
+  editSource("web/i18n/en/guided-start.ts", `starterQuestion: "What shall we start with?"`, `get starterQuestion(): string { throw new Error("e2e render error"); }`);
   const brokePage = page.getByRole("alert");
   await expect(async () => {
     await page.reload();
@@ -39,10 +39,10 @@ test("an error while rendering shows a way to reload instead of a blank page, an
   await expect.poll(() => host.log).toContain("page error: Error: e2e render error");
   expect(host.log).toMatch(/page error: Error: e2e render error\n[\s\S]*\n.*component stack:\n/);
 
-  editSource("web/i18n/en/shell.ts", `get noConversation(): string { throw new Error("e2e render error"); }`, `noConversation: "No conversation selected"`);
+  editSource("web/i18n/en/guided-start.ts", `get starterQuestion(): string { throw new Error("e2e render error"); }`, `starterQuestion: "What shall we start with?"`);
   await expect(async () => {
     await brokePage.getByRole("button", { name: "Reload" }).click({ timeout: 2_000 });
-    await expect(page.getByRole("heading", { name: "No conversation selected" })).toBeVisible({ timeout: 2_000 });
+    await expect(page.getByRole("heading", { name: "What shall we start with?" })).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
 });
 
@@ -59,6 +59,6 @@ test("a page that breaks on its first render still loads again by itself once th
 
   editSource("web/i18n/en/shell.ts", `get connecting(): string { throw new Error("e2e initial render error"); }`, `connecting: "Connecting…"`);
   await host.restart();
-  await expect(page.getByRole("heading", { name: "No conversation selected" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "What shall we start with?" })).toBeVisible({ timeout: 30_000 });
   expect(await page.evaluate(() => "loadedBeforeRestart" in window)).toBe(false);
 });

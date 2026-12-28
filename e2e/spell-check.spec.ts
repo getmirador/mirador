@@ -90,6 +90,7 @@ test("in the desktop app, the chosen spelling languages and the switch go to the
 
   await settings.getByRole("button", { name: "Remove Hungarian" }).click();
   await expect(chips).toHaveText(["English (United States)×"]);
+  await expect(settings.getByRole("button", { name: "Remove English (United States)" })).toBeFocused();
   await expect.poll(lastSpellCheck).toMatchObject({ languages: ["en_US"] });
 
   await expect(addButton).toBeDisabled();

@@ -266,6 +266,7 @@ export const media: Messages["media"] = {
     emptySpeechLabel: "生成的语音",
     emptyAudioLabel: "生成的声音",
     emptyShapeLabel: "3D 形状",
+    uploadedImage: "上传的图片",
     shapeFormat: "格式",
     octreeResolution: "分辨率",
     volumeDecoding: "解码方式",

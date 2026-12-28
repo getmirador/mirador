@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { eventsToHandOver, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, withoutHandoverBrief } from "../shared/agent-moves.ts";
+import { conversationSoFar, eventsToHandOver, failureLeavingNoRecord, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, withoutHandoverBrief } from "../shared/agent-moves.ts";
 import { sessionHasRecord } from "../shared/conversation-begun.ts";
 import { forkPointThrough } from "../shared/forks.ts";
 import type { ConversationEvent, StoredEvent } from "../shared/model.ts";
@@ -17,6 +17,28 @@ const resumeFailed: ConversationEvent = { type: "error", message: "Could not res
 const stored = (...events: ConversationEvent[]): StoredEvent[] => events.map((event, index) => ({ seq: index + 1, at: (index + 1) * 10, event }));
 
 const onAntigravity = [userMessage("plan the parser"), said("Here is the plan."), turnEnd];
+
+describe("a session that failed before its agent said a word", () => {
+  const overloaded: ConversationEvent = { type: "error", message: "Overloaded", continuable: true, endsTurn: true };
+  const failedToStart: ConversationEvent = { type: "error", message: "Not signed in", endsTurn: true };
+  const failedAt = (...events: ConversationEvent[]) => failureLeavingNoRecord(stored(...events))?.seq;
+
+  test("holds nothing of the conversation once it has to be opened again", () => {
+    expect(failedAt(userMessage("plan the parser"), overloaded)).toBe(2);
+    expect(failedAt(userMessage("plan the parser"), overloaded, userMessage("go on"), overloaded, userMessage("and now"))).toBe(4);
+    expect(failedAt(...onAntigravity, movedToClaude, userMessage("go on"), overloaded)).toBe(6);
+    expect(failedAt(...onAntigravity, userMessage("go on"), overloaded)).toBeUndefined();
+    expect(failedAt(userMessage("plan the parser"), failedToStart)).toBeUndefined();
+    expect(failedAt(userMessage("plan the parser"), overloaded, movedToClaude)).toBeUndefined();
+    expect(failedAt(userMessage("plan the parser"), overloaded, { type: "context-cleared" })).toBeUndefined();
+  });
+
+  test("leaves the conversation before the failure to be told, since the last /clear", () => {
+    const events = stored(userMessage("old task"), turnEnd, { type: "context-cleared" }, ...onAntigravity, movedToClaude, userMessage("go on"), overloaded, userMessage("and now"));
+    expect(conversationAsText(conversationSoFar(events, failureLeavingNoRecord(events)!.seq)!)).toBe("User: plan the parser\n\nAssistant: Here is the plan.\n\nUser: go on");
+    expect(conversationSoFar(stored(userMessage("hello")), 1)).toBeNull();
+  });
+});
 
 describe("what the agent a conversation moved to still has to hear", () => {
   test("the conversation before the move, until that agent takes in a message", () => {
@@ -58,6 +80,19 @@ describe("what the agent a conversation moved to still has to hear", () => {
       { type: "error", message: "Overloaded", continuable: true, endsTurn: true },
     ];
     tookIn.forEach((event) => expect(eventsToHandOver(stored(...onAntigravity, movedToClaude, userMessage("go on"), event))).toBeNull());
+  });
+
+  test("still owed after a slash command, which goes to the agent without it, and nothing once it took in a message after that", () => {
+    const afterCommand = [...onAntigravity, movedToClaude, userMessage("/review the parser"), said("It holds up."), turnEnd];
+    expect(eventsToHandOver(stored(...afterCommand))).toHaveLength(onAntigravity.length);
+    expect(eventsToHandOver(stored(...onAntigravity, userMessage(" /cost"), resumeFailed, turnEnd))).toHaveLength(onAntigravity.length + 1);
+    expect(eventsToHandOver(stored(...afterCommand, userMessage("go on"), turnEnd))).toBeNull();
+  });
+
+  test("a message that joins a command's turn, or a command that joins a message's, doesn't change what the turn's first message settled", () => {
+    const joinedCommand = [...onAntigravity, movedToClaude, userMessage("/review the parser"), said("Reading."), userMessage("the lexer too"), said("Both hold up."), turnEnd];
+    expect(eventsToHandOver(stored(...joinedCommand))).toHaveLength(onAntigravity.length);
+    expect(eventsToHandOver(stored(...onAntigravity, movedToClaude, userMessage("go on"), userMessage("/cost"), turnEnd))).toBeNull();
   });
 
   test("still owed when the first message after the move never reached the agent", () => {
@@ -133,6 +168,9 @@ test("the notice of a move that hands over says so", () => {
     "Now using the profile “Other”, in a fresh session that gets the conversation so far as text.",
   );
   expect(englishNoticeText({ kind: "profile-changed", profileName: "Other" })).toBe("Now using the profile “Other”");
+  expect(englishNoticeText({ kind: "profile-changed", profileName: "Other", afterProviderError: { profileName: "Work" } })).toBe(
+    "The profile “Work” stopped at an error of its provider. Now using the profile “Other”",
+  );
 });
 
 test("side chats and conversations that work for a room stay on their agent", () => {

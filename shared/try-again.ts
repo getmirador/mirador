@@ -1,8 +1,12 @@
+import { isPassingProviderError } from "./provider-error.ts";
 import { wantsSandboxSignIn } from "./sandbox.ts";
 import type { ConversationEvent, StoredEvent } from "./model.ts";
 
 /** A turn an error ended after its message went to the agent can be tried again, unless a usage limit or a sign-in stopped it: those have their own ways on. */
 export const offersTryAgain = (event: ConversationEvent) => event.type === "error" && event.continuable === true && !event.usageLimit && !event.authRequired;
+
+/** Such a turn whose error usually passes by itself, so that trying again, or another provider, may well help. */
+export const stoppedAtPassingProviderError = (event: ConversationEvent) => event.type === "error" && offersTryAgain(event) && isPassingProviderError(event.message);
 
 /** A new message, or a fresh context, leaves a failed turn behind. */
 export const leavesFailedTurnBehind = (event: ConversationEvent) => event.type === "user-message" || event.type === "context-cleared";

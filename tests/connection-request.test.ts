@@ -237,6 +237,20 @@ describe("Connection.sendAndAwait", () => {
     expect(connection.listenerCount).toEqual({ messages: 0, statuses: 0 });
   });
 
+  test("gives up on an answer that doesn't come in time, and cleans up listeners", async () => {
+    const { connection } = openConnection();
+
+    const pending = connection.sendAndAwait(
+      (requestId) => ({ type: "devices.invite", requestId }),
+      (message, id) => (message.type === "devices.invited" && message.requestId === id ? message : undefined),
+      { timeoutMs: 10 },
+    );
+    expect(connection.listenerCount).toEqual({ messages: 1, statuses: 1 });
+
+    await expect(pending).rejects.toThrow("The host did not answer in time.");
+    expect(connection.listenerCount).toEqual({ messages: 0, statuses: 0 });
+  });
+
   test("rejects when connection drops in flight and cleans up listeners", async () => {
     const { connection } = openConnection();
 

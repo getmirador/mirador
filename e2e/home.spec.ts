@@ -1,7 +1,7 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, callCanvasTool, createProfile, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { callCanvasTool, createProfile, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -34,7 +34,7 @@ const openedConversation = (conversationId: string) => new RegExp(`#/c/${convers
 test("with no conversation open, the home page lists what waits for you, what is at work and the recent conversations", async ({ page }) => {
   const home = page.locator(".home");
   const heading = page.getByRole("heading", { name: "No conversation selected" });
-  const hint = page.getByText("Add a workspace (a project directory) on the left");
+  const starters = page.getByRole("heading", { name: "What shall we start with?" });
   const nothingWaits = home.getByText("Nothing waits for you.");
   const section = (name: string) => home.getByRole("region", { name });
   const rows = (name: string) => section(name).locator("li");
@@ -45,17 +45,20 @@ test("with no conversation open, the home page lists what waits for you, what is
   };
 
   await signIn(page, host);
-  await test.step("without a workspace it says how to begin", async () => {
-    await expect(heading).toBeVisible();
-    await expect(hint).toBeVisible();
+  await test.step("without a workspace it offers things to start with", async () => {
+    await expect(starters).toBeVisible();
+    await expect(page.getByRole("button", { name: "Make a weekly meal plan with a shopping list" })).toBeVisible();
     await expect(home).toHaveCount(0);
   });
 
   await test.step("with a workspace and no conversations it says that nothing waits", async () => {
-    await addWorkspace(page, host.projectDir);
+    await page.getByRole("button", { name: "Another folder…" }).click();
+    const directory = page.getByLabel("Workspace directory");
+    await directory.fill(host.projectDir);
+    await directory.press("Enter");
     await expect(nothingWaits).toBeVisible();
     await expect(heading).toBeVisible();
-    await expect(hint).toHaveCount(0);
+    await expect(starters).toHaveCount(0);
     await expect(home.locator("section")).toHaveCount(0);
   });
 

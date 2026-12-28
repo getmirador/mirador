@@ -10,6 +10,7 @@ import { DEFAULT_GIF_SEARCH_SETTING, type GifSearchSetting } from "../shared/roo
 import type { NewerVersion } from "../shared/newer-version.ts";
 import { appKey, type AppDocumentState, type AppliedPluginUpdate, type InstalledApp, type OpenApp, type PluginUpdate, type PluginUpdateMode, type RevokedPlugin } from "../shared/apps.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
+import type { AccountState, GuidedStart } from "../shared/guided-start.ts";
 import type { Turn } from "../shared/reverts.ts";
 import { CUSTOM_ORDER, type ConversationOrder } from "../shared/conversation-order.ts";
 import type { ConfigFileStatus } from "../shared/settings-file.ts";
@@ -273,6 +274,9 @@ export interface AppState {
   mediaPreviews: Record<string, string>;
   /** The agents the host's machine has a program for, which a new profile can run. */
   installedAgents: HarnessId[];
+  /** What the first screen offers, and how setting up the account chosen there goes. */
+  guidedAccounts: AccountState[];
+  guidedStart: GuidedStart | null;
   /** The version of the host serving this page. */
   version: string;
   canvasAssetsOrigin: string;
@@ -447,6 +451,8 @@ export const initialState: AppState = {
   mediaGenerations: [],
   mediaPreviews: {},
   installedAgents: [],
+  guidedAccounts: [],
+  guidedStart: null,
   version: "",
   canvasAssetsOrigin: "",
   agentsCanvasAssetsOrigin: "",
@@ -1276,6 +1282,10 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
         ...state,
         mediaGenerations: state.mediaGenerations.map((gen) => (gen.id === message.id ? { ...gen, savedPaths: message.savedPaths } : gen)),
       };
+    case "guided-start.accounts":
+      return { ...state, guidedAccounts: message.accounts };
+    case "guided-start.changed":
+      return { ...state, guidedStart: message.guidedStart };
     case "brought-agents.listed":
       return { ...state, broughtAgents: message.agents, broughtTasks: message.tasks };
     default: {

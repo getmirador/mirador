@@ -1,0 +1,227 @@
+name: Nightly
+
+# Builds the desktop app from main on GitHub's runners and publishes it on the prerelease `nightly` (docs/releasing.md).
+on:
+  # Off the hour, when GitHub is less busy. The later runs build only what the first could not, such as macOS when GitHub
+  # had no runner to give, or what main gained since.
+  schedule:
+    - cron: "23 0,3,6 * * *"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Sign the macOS app and publish what was built
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # A scheduled run has no inputs, and publishes.
+      PUBLISH: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+    outputs:
+      publish: ${{ env.PUBLISH }}
+      version: ${{ steps.plan.outputs.version }}
+      macos: ${{ steps.plan.outputs.macos }}
+      windows: ${{ steps.plan.outputs.windows }}
+      linux: ${{ steps.plan.outputs.linux }}
+      any: ${{ steps.plan.outputs.any }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - id: plan
+        run: |
+          if [ "$PUBLISH" = true ]; then
+            bun scripts/nightly.ts plan
+          else
+            bun scripts/nightly.ts plan --all
+          fi
+
+  linux:
+    needs: plan
+    if: needs.plan.outputs.linux != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.linux) }}
+    # Electrobun does not cross-compile, so each app is built on its own system and architecture.
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - working-directory: desktop
+        run: bun install --frozen-lockfile
+      - run: bun scripts/nightly.ts stamp "$VERSION"
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+      - working-directory: desktop
+        run: bun run build:release
+      - name: Name the files as the release does
+        run: |
+          mkdir release-files
+          cp "desktop/artifacts/linux-$ARCH-Mirador-Setup.tar.gz" "release-files/Mirador-linux-$ARCH-Setup.tar.gz"
+          cp desktop/artifacts/stable-linux-"$ARCH"-{update.json,checksum.json,Mirador.tar.zst} release-files/
+        env:
+          ARCH: ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nightly-linux-${{ matrix.arch }}
+          path: release-files/
+          if-no-files-found: error
+
+  windows:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - working-directory: desktop
+        run: bun install --frozen-lockfile
+      - shell: bash
+        run: bun scripts/nightly.ts stamp "$VERSION"
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+      - working-directory: desktop
+        run: bun run build:release
+      - name: Name the files as the release does
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory release-files | Out-Null
+          Copy-Item desktop/artifacts/win-x64-Mirador-Setup.zip release-files/Mirador-windows-x64-Setup.zip
+          Copy-Item desktop/artifacts/stable-win-x64-update.json, desktop/artifacts/stable-win-x64-checksum.json, desktop/artifacts/stable-win-x64-Mirador.tar.zst release-files/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nightly-win-x64
+          path: release-files/
+          if-no-files-found: error
+
+  # Nothing waits for this job but publishing, as GitHub often has no macOS runner to give.
+  macos:
+    needs: plan
+    if: needs.plan.outputs.macos == 'true'
+    runs-on: macos-latest
+    environment: nightly
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      # Pinned to a commit, as this job holds the signing secrets.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun scripts/nightly.ts stamp "$VERSION"
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+      # Before the secrets arrive, so no dependency's code runs beside them.
+      - run: make macos
+      - name: Put the certificate and the notary key in a keychain of this run
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          KEYCHAIN: ${{ runner.temp }}/nightly.keychain-db
+        run: |
+          for secret in MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            if [ -z "${!secret}" ]; then
+              echo "::error::The secret $secret is missing from the nightly environment."
+              exit 1
+            fi
+          done
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary-key.p8"' EXIT
+          keychain_password=$(openssl rand -hex 24)
+          security create-keychain -p "$keychain_password" "$KEYCHAIN"
+          # A new keychain locks itself after a few minutes, long before the build is ready to be signed.
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$keychain_password" "$KEYCHAIN"
+          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -f pkcs12 -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user | xargs security list-keychains -d user -s "$KEYCHAIN"
+          if ! security find-identity -v -p codesigning "$KEYCHAIN" | grep -q "Developer ID Application"; then
+            echo "::error::MACOS_CERTIFICATE_P12 holds no valid Developer ID Application certificate with its key."
+            exit 1
+          fi
+          printf '%s\n' "$NOTARY_KEY_P8" > "$RUNNER_TEMP/notary-key.p8"
+          xcrun notarytool store-credentials mirador-notary --key "$RUNNER_TEMP/notary-key.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --keychain "$KEYCHAIN"
+      - name: Sign, notarize and pack
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          MIRADOR_NOTARY_KEYCHAIN: ${{ runner.temp }}/nightly.keychain-db
+        run: |
+          make macos-sign
+          bun scripts/nightly.ts pack-macos dist
+      - name: Take the unsigned update files
+        if: needs.plan.outputs.publish != 'true'
+        run: cp desktop/artifacts/stable-macos-arm64-{update.json,checksum.json,Mirador.app.tar.zst} dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nightly-macos-arm64
+          path: |
+            dist/Mirador-macos-arm64.zip
+            dist/stable-macos-arm64-*
+          if-no-files-found: error
+      - name: Delete the keychain
+        if: always() && needs.plan.outputs.publish == 'true'
+        env:
+          KEYCHAIN: ${{ runner.temp }}/nightly.keychain-db
+        run: security delete-keychain "$KEYCHAIN" || true
+
+  publish:
+    needs: [plan, linux, windows, macos]
+    # A matrix fails or is cancelled as a whole when one architecture is, and the other's files are still worth publishing.
+    if: >-
+      always() && github.ref == 'refs/heads/main' && needs.plan.result == 'success' && needs.plan.outputs.publish == 'true' && needs.plan.outputs.any == 'true'
+      && (needs.linux.result != 'skipped' || needs.windows.result == 'success' || needs.macos.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: nightly-*
+          path: nightly-files
+          merge-multiple: true
+      - run: bun scripts/nightly.ts publish nightly-files "$VERSION" "$COMMIT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          COMMIT: ${{ github.sha }}

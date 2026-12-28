@@ -4,6 +4,7 @@ import type { CommittedFiles, ListedPaths, RestoreFiles, RestorePlan, Workspace 
 import { CheckpointGit, changesIn, NO_FILE_MODE, type Location } from "./checkpoints/git.ts";
 import { OwnBytesStaging, type Staged } from "./checkpoints/own-bytes.ts";
 import { PutBack, type PutBackPlan } from "./checkpoints/put-back.ts";
+import { gitIsInstalled } from "./git-environment.ts";
 import { MAX_FILE_BYTES, treeChangesIn, type TreeChange } from "./working-tree.ts";
 import type { FileBefore } from "./edit-diff.ts";
 import { HostProblemError } from "../shared/host-problems.ts";
@@ -354,6 +355,7 @@ export class Checkpoints {
    * git repository's working tree. Before the first commit, rev-parse still prints the rest.
    */
   private async locate(workspace: Workspace): Promise<Location | null> {
+    if (!gitIsInstalled()) return null;
     const located = await this.git.run(workspace, ["rev-parse", "--show-toplevel", "--show-prefix", "--git-dir", "--verify", "--quiet", "HEAD"]);
     if (located.exitCode !== 0 && located.exitCode !== NO_COMMIT_YET) return null;
     const [top = "", prefix = "", gitDir = "", head = ""] = located.stdout.split("\n");

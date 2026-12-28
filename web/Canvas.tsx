@@ -157,6 +157,7 @@ export const CanvasShown = createContext(true);
 
 export function CanvasFrame({
   frameId,
+  label,
   html,
   assetsOrigin,
   className,
@@ -168,13 +169,15 @@ export function CanvasFrame({
   followsTextSize = false,
   listsErrors = true,
   allow,
-  onRendered,
+  onReport,
   onContentWidth,
   onEnlargePicture,
   onMessage,
   frameRef,
 }: {
   frameId: string;
+  /** What screen readers call the page. A title would also show as a tooltip wherever the mouse rests on it. */
+  label: string;
   html: string;
   assetsOrigin: string;
   className?: string;
@@ -192,7 +195,7 @@ export function CanvasFrame({
   listsErrors?: boolean;
   /** Browser features the page may use, as the iframe's allow attribute names them. */
   allow?: string;
-  onRendered?: (errors: string[], spills: PageSpills | null) => void;
+  onReport?: (report: PageReport) => void;
   onContentWidth?: (width: number) => void;
   /** Shows a picture of the page larger than its frame can; without it, clicking one does nothing. Whether it is given is fixed for the frame's life. */
   onEnlargePicture?: (src: string) => void;
@@ -219,7 +222,7 @@ export function CanvasFrame({
   // Neither the theme nor the zoom is a dependency: changing one would reload the page, so it reaches a shown page by message instead.
   const imagesFromOtherSites = policy?.imagesFromOtherSites ?? false;
   const measuresNaturalWidth = onContentWidth !== undefined;
-  const findsSpills = onRendered !== undefined;
+  const findsSpills = onReport !== undefined;
   const enlargesPictures = onEnlargePicture !== undefined;
   const document = useMemo(
     () => buildCanvasDocument(html, frameId, assetsOrigin, shownTheme(), {
@@ -240,8 +243,8 @@ export function CanvasFrame({
   const shown = useContext(CanvasShown);
   const shownRef = useRef(shown);
   shownRef.current = shown;
-  const onRenderedRef = useRef(onRendered);
-  onRenderedRef.current = onRendered;
+  const onReportRef = useRef(onReport);
+  onReportRef.current = onReport;
   const onContentWidthRef = useRef(onContentWidth);
   onContentWidthRef.current = onContentWidth;
   const onEnlargePictureRef = useRef(onEnlargePicture);
@@ -269,7 +272,8 @@ export function CanvasFrame({
       const message = event.data;
       if (message.kind === "shell-ready") sendPage();
       if (message.kind === "error") setErrors((current) => [...current, message.message]);
-      if (message.kind === "rendered") onRenderedRef.current?.(message.errors, pageSpillsOf(message.spills));
+      if (message.kind === "error" && message.late) onReportRef.current?.({ errors: [message.message], late: true });
+      if (message.kind === "rendered") onReportRef.current?.({ errors: message.errors, spills: pageSpillsOf(message.spills) ?? undefined });
       if (message.kind === "size") {
         const neededWidth = message.overflowWidth && Math.min(message.overflowWidth, MAX_CONTENT_WIDTH);
         setContentSize({ height: message.height, width: neededWidth });
@@ -327,7 +331,7 @@ export function CanvasFrame({
         sandbox="allow-scripts"
         allow={allow}
         src={canvasShellUrl(assetsOrigin, { imagesFromOtherSites })}
-        title={frameId}
+        aria-label={label}
         style={fitted.frame}
         onLoad={() => {
           shellLoaded.current = frame.current?.contentWindow ?? null;
@@ -360,8 +364,15 @@ function postShortcutsTo(frame: RefObject<HTMLIFrameElement | null>, shortcuts: 
   frame.current?.contentWindow?.postMessage(canvasShortcutsMessage(shortcuts), "*");
 }
 
-function reportRender(itemId: string, askPage?: AskPage) {
-  return (errors: string[], spills: PageSpills | null) => connection.send({ type: "canvas.report", itemId, errors, ...(spills && { spills }), ...(askPage && { askPage }) });
+/** How a page rendered, or, `late`, an error it threw after that. */
+interface PageReport {
+  errors: string[];
+  spills?: PageSpills;
+  late?: true;
+}
+
+function reportPageOf(itemId: string, askPage?: AskPage) {
+  return ({ errors, spills, late }: PageReport) => connection.send({ type: "canvas.report", itemId, errors, ...(spills && { spills }), ...(askPage && { askPage }), ...(late && { late }) });
 }
 
 const SOMETHING_ELSE = Symbol("something else");
@@ -447,7 +458,7 @@ function AskQuestionFields({
   fileUrl?: (option: number) => string;
   onEnlargePicture: (src: string) => void;
   /** How a page of the question rendered: an option's, or with null the one above the options. */
-  reportPage?: (option: number | null) => (errors: string[], spills: PageSpills | null) => void;
+  reportPage?: (option: number | null) => (report: PageReport) => void;
 }) {
   const typingAidAttributes = useTypingAidAttributes();
   const [previewWidths, setPreviewWidths] = useState<Record<string, number>>({});
@@ -476,7 +487,7 @@ function AskQuestionFields({
 
   return (
     <>
-      {question.html && <CanvasFrame frameId={`${idPrefix}-context`} html={question.html} assetsOrigin={assetsOrigin} className="ask-context" panelFinds fitsContent followsTextSize onRendered={reportPage?.(null)} onEnlargePicture={onEnlargePicture} />}
+      {question.html && <CanvasFrame frameId={`${idPrefix}-context`} label={question.question} html={question.html} assetsOrigin={assetsOrigin} className="ask-context" panelFinds fitsContent followsTextSize onReport={reportPage?.(null)} onEnlargePicture={onEnlargePicture} />}
       <div className="ask-options" role={multiple ? "group" : "radiogroup"} aria-label={question.question} style={optionsStyle}>
         {question.options.map((option, index) => (
           <label key={option.label} className={`ask-option ${isChosen(option.label) ? "chosen" : ""}`}>
@@ -507,13 +518,14 @@ function AskQuestionFields({
             {option.html && (
               <CanvasFrame
                 frameId={`${idPrefix}-option-${index}`}
+                label={option.label}
                 html={option.html}
                 assetsOrigin={assetsOrigin}
                 className="ask-preview"
                 panelFinds
                 fitsContent
                 followsTextSize
-                onRendered={reportPage?.(index)}
+                onReport={reportPage?.(index)}
                 onEnlargePicture={onEnlargePicture}
                 onContentWidth={(width) => setPreviewWidths((current) => ({ ...current, [option.label]: width }))}
               />
@@ -710,13 +722,14 @@ function AskView({
             </div>
             <CanvasFrame
               frameId={`${item.id}-before-${before.id}`}
+              label={before.title}
               html={before.html ?? ""}
               assetsOrigin={assetsOrigin}
               className="ask-context"
               panelFinds
               fitsContent
               followsTextSize
-              onRendered={readOnly ? undefined : reportRender(before.id)}
+              onReport={readOnly ? undefined : reportPageOf(before.id)}
               onEnlargePicture={enlargePicture}
             />
           </section>
@@ -747,7 +760,7 @@ function AskView({
             assetsOrigin={assetsOrigin}
             fileUrl={fileUrlOf(questionIndex)}
             onEnlargePicture={enlargePicture}
-            reportPage={readOnly ? undefined : (option) => reportRender(item.id, { question: questionIndex, option })}
+            reportPage={readOnly ? undefined : (option) => reportPageOf(item.id, { question: questionIndex, option })}
           />
         )}
         {several &&
@@ -1777,6 +1790,7 @@ export function CanvasPanel({
           <CanvasFrame
             key={selected.id}
             frameId={selected.id}
+            label={selected.title}
             html={selected.html ?? ""}
             assetsOrigin={assetsOrigin}
             className="show"
@@ -1784,7 +1798,7 @@ export function CanvasPanel({
             panelFinds
             followsTextSize
             frameRef={shownPageFrame}
-            onRendered={readOnly ? undefined : reportRender(selected.id)}
+            onReport={readOnly ? undefined : reportPageOf(selected.id)}
             onMessage={receiveShownPageMessage}
           />
         )}

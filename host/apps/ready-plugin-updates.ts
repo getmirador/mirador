@@ -224,12 +224,14 @@ async function stillAt(plugin: string, commit: string | null) {
 
 const isTemporaryHold = (heldBack: PluginUpdateHeldBack | null) => heldBack === "build-failed" || heldBack === "uncommitted-changes";
 
+const ALL_BUT_FINDER_FILES = ":(exclude,glob)**/.DS_Store";
+
 /**
- * Whether a plugin checkout has uncommitted changes (modified, deleted, staged or untracked non-ignored files);
- * null when git couldn't tell.
+ * Whether a plugin checkout has uncommitted changes (modified, deleted, staged or untracked non-ignored files) other
+ * than what Finder leaves in the folders it opens; null when git couldn't tell.
  */
 async function uncommittedChangesIn(plugin: string): Promise<boolean | null> {
-  const status = await gitOutput(plugin, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]);
+  const status = await gitOutput(plugin, ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal", "--", ALL_BUT_FINDER_FILES]);
   return status === null ? null : status !== "";
 }
 

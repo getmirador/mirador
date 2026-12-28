@@ -90,3 +90,29 @@ test("a queued message waits for a tool call the agent opened while it was made 
   endTurn();
   await turn;
 });
+
+test("a message the user sends into a running turn takes the plugins' reminders along, and a script's doesn't", async () => {
+  const { conversations, conversation, steered, running, emit, answerCanSteer, endTurn } = turnHeldOpen();
+  conversations.hearCanvasNotesFrom((_conversationId, { fromUser }) => (fromUser ? [{ text: "Hand broad reading to a scout.", heard: () => {} }] : []));
+  answerCanSteer(true);
+  const turn = conversations.send(conversation.id, "Fix the build");
+  await until(running);
+
+  await conversations.send(conversation.id, "and the docs");
+  await until(() => steered.length === 1);
+  await conversations.send(conversation.id, "the build ended", [], { fromScript: true });
+  await until(() => steered.length === 2);
+  emit({ sessionUpdate: "tool_call", toolCallId: "toolu_main", title: "Bash", kind: "execute", status: "pending" });
+  await conversations.send(conversation.id, "the tests ended", [], { fromScript: true });
+  await conversations.send(conversation.id, "and the changelog");
+  emit({ sessionUpdate: "tool_call_update", toolCallId: "toolu_main", status: "completed" });
+  await until(() => steered.length === 3);
+
+  expect(steered).toEqual([
+    [{ type: "text", text: "Hand broad reading to a scout.\n\nand the docs" }],
+    [{ type: "text", text: "the build ended" }],
+    [{ type: "text", text: "Hand broad reading to a scout.\n\nthe tests ended\n\nand the changelog" }],
+  ]);
+  endTurn();
+  await turn;
+});

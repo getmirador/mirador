@@ -2,6 +2,7 @@ import type { Messages } from "../en/index.ts";
 
 export const problems: Messages["problems"] = {
   fixed: {
+    "free-model-gone": "El modelo gratuito que no guarda nada de lo que escribes no está disponible ahora. Elige mejor una cuenta.",
     "sandbox-held-files-unsettled": "Un agente con sandbox cambió en esta carpeta un archivo de configuración de agentes que Mirador no pudo restaurar, así que este agente no arrancó aquí.",
     "sandboxed-room-side-chat": "Los chats laterales no funcionan en una sala con sandbox: se ejecutarían en este equipo.",
     "side-chat-access-no-choice": "No se puede cambiar lo que este chat lateral puede hacer: a su agente no se le puede limitar a leer, o su conversación trabaja para una sala.",
@@ -59,6 +60,7 @@ export const problems: Messages["problems"] = {
     "room-agent-turn-not-started": "El agente no pudo empezar su turno. Solo el propietario de la sala ve por qué.",
     "room-approval-not-yours": "Solo el propietario de la sala y sus aprobadores pueden responder a las solicitudes de sus agentes.",
     "only-the-owner": "Solo el propietario de la máquina puede hacer eso.",
+    "agents-let-in-from-itself": "Un equipo no puede dejar entrar a sus propios agentes. Hazlo en el equipo donde se ejecuta este Mirador o desde otro dispositivo tuyo.",
     "room-guests-only-write": "Un invitado de la sala escribe en ella, pero no etiqueta agentes ni responde en hilos.",
     "room-reader-in-browser": "Quien lee en un navegador solo lee aquello a lo que se le dejó entrar: no entra en otra sala y su papel no cambia.",
     "room-person-unknown": "Esta máquina no conoce a esa persona, o es su propietario, que está en todas las salas.",
@@ -167,7 +169,7 @@ export const problems: Messages["problems"] = {
     "voice-not-set-up-here": "La voz aún no está configurada en este Mac. Puedes configurarla en Configuración → Voz.",
     "voice-being-removed": "Se está quitando la voz de este Mac.",
     "voice-engine-model-changed": "El modelo de este Mac cambió mientras se cargaba. Inténtalo de nuevo.",
-    "engine-disk-full": "El disco de este Mac está lleno, así que la descarga se detuvo. Libera espacio e inténtalo de nuevo.",
+    "engine-disk-full": "El disco está lleno, así que la descarga se detuvo. Libera espacio e inténtalo de nuevo.",
     "voice-off": "La voz está desactivada. Puedes activarla en Configuración → Voz.",
     "settings-file-not-json": "El archivo de configuración no es JSON.",
     "settings-file-not-settings": "Eso no es un archivo de configuración de Mirador: no tiene schemaVersion.",
@@ -241,6 +243,7 @@ export const problems: Messages["problems"] = {
     "landing-needs-worktree": "Solo una conversación en su propio worktree tiene commits para fusionar en la rama de la carpeta del proyecto.",
   },
   couldNotResume: (cause) => `No se pudo reanudar la sesión anterior del agente (${cause}); se empieza una nueva.`,
+  couldNotGoOnWithProfile: (profile, cause) => `No se pudo continuar con el perfil “${profile}”: ${cause}`,
   couldNotSetOption: (option, value, cause) => `No se pudo cambiar ${option} a ${value}: ${cause}`,
   roomAgentModelNotOffered: (agent, model, heldBack) =>
     `No respondió: ${agent}. Su modelo, ${model}, no se ofrece en esta sala, y otro modelo podría cobrarse a otra cuenta.` +

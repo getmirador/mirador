@@ -48,6 +48,7 @@ async function startConversation(page: Page, firstMessage: string) {
 }
 
 let firstConversationId = "";
+let firstPageId = "";
 let secondConversationId = "";
 
 test("moving the canvas to its own window hides the docked pane, follows conversation switches, stays live, and docks back", async ({ page }) => {
@@ -58,8 +59,12 @@ test("moving the canvas to its own window hides the docked pane, follows convers
   await page.getByLabel("Agent", { exact: true }).selectOption({ label: `${profileName} · opencode` });
 
   firstConversationId = await startConversation(page, "Alpha conversation");
-  await callCanvasTool(host, firstConversationId, "show", { title: "Alpha diagram", html: "<h1 id='page'>Alpha view</h1>" });
+  const shown = await callCanvasTool(host, firstConversationId, "show", { title: "Alpha diagram", html: "<h1 id='page'>Alpha view</h1>" });
+  firstPageId = shown.match(/canvas item ([\w-]+)/)![1]!;
   await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
+  const alphaFrame = page.locator(".canvas-panel:visible .canvas-body > .canvas-frame.show iframe");
+  await expect(alphaFrame).toHaveAccessibleName("Alpha diagram");
+  await expect(alphaFrame, "no tooltip over the page").not.toHaveAttribute("title");
 
   secondConversationId = await startConversation(page, "Beta conversation");
   await callCanvasTool(host, secondConversationId, "show", { title: "Beta diagram", html: "<h1 id='page'>Beta view</h1>" });
@@ -485,7 +490,6 @@ test("inside the desktop app, what the canvas window asked while the main window
   await signIn(page, host);
   await page.goto(`${host.origin}/#/c/${firstConversationId}`);
   await expect(dockedShowView(page).locator("#page")).toHaveText("Alpha view");
-  const itemId = (await page.locator(".canvas-panel:visible .canvas-body > .canvas-frame.show iframe").getAttribute("title"))!;
 
   const reopened = await page.context().newPage();
   await reopened.addInitScript(
@@ -499,7 +503,7 @@ test("inside the desktop app, what the canvas window asked while the main window
         });
       };
     },
-    { stateEvent: DESKTOP_CANVAS_WINDOW_EVENT, syncEvent: DESKTOP_CANVAS_SYNC_EVENT, asked: { kind: "share-page", conversationId: firstConversationId, itemId } },
+    { stateEvent: DESKTOP_CANVAS_WINDOW_EVENT, syncEvent: DESKTOP_CANVAS_SYNC_EVENT, asked: { kind: "share-page", conversationId: firstConversationId, itemId: firstPageId } },
   );
   await reopened.goto(`${host.origin}/#/c/${firstConversationId}`);
   await expect(reopened.getByRole("dialog", { name: "Share this page" })).toBeVisible();

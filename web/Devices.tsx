@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { connectedFirst, joinedOn } from "../shared/devices.ts";
+import { connectedFirst, isMiradorDevice, joinedOn } from "../shared/devices.ts";
 import { askToJoin, spacedNumber } from "../shared/join-requests.ts";
 import { isRoomInviteLink, joinCodeIn } from "../shared/machines.ts";
 import { personGoesBy } from "../shared/people.ts";
@@ -170,6 +170,22 @@ const deviceStatus = ({ connection, lastSeenAt }: ListedDevice) =>
 
 const connectedFrom = ({ fromAddress, tailscaleUser }: DeviceConnection) => words.list.from(tailscaleUser ? `${fromAddress} (${tailscaleUser})` : fromAddress);
 
+/** For a computer of the owner's running Mirador, which can't let its own agents in, though it can keep them out. */
+function LetAgentsIn({ device, isThisDevice }: { device: ListedDevice; isThisDevice: boolean }) {
+  const cannotBeTicked = isThisDevice && !device.agentsLetIn;
+  return (
+    <label className="device-agents" data-hint={cannotBeTicked ? hints.letOwnAgentsInElsewhere : hints.letAgentsIn}>
+      <input
+        type="checkbox"
+        checked={device.agentsLetIn}
+        disabled={cannotBeTicked}
+        onChange={(event) => connection.send({ type: "device.set-agents-let-in", deviceId: device.id, letIn: event.target.checked })}
+      />
+      {words.list.letAgentsIn}
+    </label>
+  );
+}
+
 function DeviceRow({ device, isThisDevice, whose }: { device: ListedDevice; isThisDevice: boolean; whose: string | null }) {
   return (
     <li className={device.connection ? "connected" : undefined}>
@@ -182,6 +198,7 @@ function DeviceRow({ device, isThisDevice, whose }: { device: ListedDevice; isTh
         {device.connection && ` · ${connectedFrom(device.connection)}`}
         {words.list.joined(joinedOn(device.joinedAt, locale))}
       </span>
+      {whose === null && isMiradorDevice(device.name) && <LetAgentsIn device={device} isThisDevice={isThisDevice} />}
       <ConfirmButton
         className="device-revoke"
         label={words.list.revokeLabel(device.name)}
@@ -211,7 +228,7 @@ export function DeviceSettings({ listed, people, ownerId }: { listed: DevicesLis
         title={words.list.title}
         scope="host"
         hint={words.list.intro}
-        foundAlsoBy={[words.invite.button, hints.inviteDevice]}
+        foundAlsoBy={[words.invite.button, hints.inviteDevice, words.list.letAgentsIn, hints.letAgentsIn]}
         heading={
           <div className="devices-heading">
             <h3>

@@ -146,6 +146,7 @@ export async function versionOf(program: string, timeout = VERSION_TIMEOUT_MS): 
       stdin: "ignore",
       // A wrapper script that runs claude without exec leaves it running when the wrapper alone is killed; detached on Windows would open a console window.
       detached: process.platform !== "win32",
+      windowsHide: true,
     });
     const givingUp = setTimeout(() => endStuckRun(run), timeout);
     if ((await run.exited.finally(() => clearTimeout(givingUp))) !== 0) return null;

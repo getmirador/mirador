@@ -48,6 +48,16 @@ describe("a settings file", () => {
     ]);
   });
 
+  test("a usage limit fallback is null, or a profile and whether to go on without asking", () => {
+    const profile = (name: string, usageLimitFallback: unknown) => ({ name, harness: "claude", usageLimitFallback });
+    const read = [profile("named", { profile: "b", withoutAsking: false }), profile("twin", { profile: { name: "b", harness: "pi" }, withoutAsking: true }), profile("none", null)];
+    const { file, problems } = readSettingsFile(
+      textOf({ profiles: [...read, profile("bare", "b"), profile("unsaid", { profile: "b" }), profile("nameless", { withoutAsking: true }), profile("worded", { profile: "b", withoutAsking: "yes" })] } as never),
+    );
+    expect(file.profiles).toEqual(read as never);
+    expect(problems).toEqual(["bare", "unsaid", "nameless", "worded"].map((name) => ({ code: "settings-entry-invalid", kind: "profile", name, field: "usageLimitFallback" })));
+  });
+
   test("what it has that this Mirador doesn't know is passed over", () => {
     const { file, problems } = readSettingsFile(textOf({ themes: ["dark"], profiles: [{ name: "work", harness: "claude", avatar: "cat.png" }], preferences: { fontSize: 14 } } as never));
     expect(file.profiles).toEqual([{ name: "work", harness: "claude" }]);

@@ -169,6 +169,7 @@ export const devices = {
     personsDevice: (person: string) => `${person}, in rooms only`,
     revokeArmed: "Revoke?",
     revoke: "Revoke",
+    letAgentsIn: "Let its agents in",
     none: "No device has joined yet.",
   },
   joinRequest: {

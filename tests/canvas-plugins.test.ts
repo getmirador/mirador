@@ -323,7 +323,7 @@ describe("CanvasPlugins", () => {
     const { instructions } = plugins.guidanceFor("c1");
     expect(instructions.slice(0, 2)).toEqual(["- hand_over: hand tasks to Qwen 27b without asking.", "- show_card: show a card the user can press."]);
     expect(instructions.at(-2)).toStartWith("- plugin_install: official Mirador plugins");
-    expect(instructions.at(-1)).toBe("  - media (Media): Edit a video. Recommend it when the user edits a video.");
+    expect(instructions.at(-1)).toBe("  - media (Media): when the user edits a video.");
   });
 
   test("how pages render comes before the plugins' lines, inside what Claude Code keeps of a server's instructions however many plugins there are", () => {

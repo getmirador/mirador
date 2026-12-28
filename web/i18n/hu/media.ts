@@ -266,6 +266,7 @@ export const media: Messages["media"] = {
     emptySpeechLabel: "Generált beszéd",
     emptyAudioLabel: "Generált hang",
     emptyShapeLabel: "3D forma",
+    uploadedImage: "Feltöltött kép",
     shapeFormat: "Formátum",
     octreeResolution: "Felbontás",
     volumeDecoding: "Dekódolás",

@@ -75,6 +75,8 @@ export const hints: Messages["hints"] = {
     `Bittet den Agenten, seine Runde zu stoppen, was auch ${commands.length === 1 ? "den Befehl beendet, den er ausführt" : "die Befehle beendet, die er ausführt"}:\n${commands.join("\n")}\n\nDieser Agent nimmt deine Nachrichten nicht an, während er arbeitet. Stoppen fragt vorher noch einmal nach.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Klicke erneut oder drücke Enter, um den Agenten zu stoppen und ${commands.length === 1 ? "den Befehl zu beenden, den er ausführt" : "die Befehle zu beenden, die er ausführt"}:\n${commands.join("\n")}\n\nEsc lässt ihn weiterlaufen.`,
+  stopEndsCommandsArmedByEsc: (commands: string[]) =>
+    `Drücke noch einmal Esc oder Enter, oder klicke, um den Agenten zu stoppen und ${commands.length === 1 ? "den Befehl zu beenden, den er ausführt" : "die Befehle zu beenden, die er ausführt"}:\n${commands.join("\n")}\n\nWenn du ein paar Sekunden wartest, läuft er weiter.`,
   promptTemplates: "Nachrichten, die du oft sendest, mit den Werten, die du jedes Mal ausfüllst. In den Einstellungen kannst du sie hinzufügen, ändern und löschen.",
   deleteTemplateArmed: "Klicke erneut, um diese Vorlage zu löschen. Hier gelöschte Standardvorlagen kommen nicht zurück.",
   findAddress:
@@ -111,6 +113,9 @@ export const hints: Messages["hints"] = {
   machines: "Andere Computer, auf denen Mirador läuft, etwa ein Server, dessen Agenten weiterarbeiten, während dieser hier schläft.",
   plugins: "Plugins geben dem Agenten eigene Tools auf dem Canvas oder bringen Apps mit, etwa einen Video- oder Google-Docs-Editor. Installiere, aktualisiere und richte sie hier ein.",
   revokeDeviceArmed: "Klicke erneut, um dieses Gerät abzumelden. Es braucht einen neuen Einladungscode, um wieder beizutreten.",
+  letAgentsIn:
+    "Agenten auf jenem Computer dürfen dann die Unterhaltungen dieses Mirador lesen, außer denen von Räumen, und seinen Agenten Aufgaben geben, mit jedem Profil, auch mit einem, das ohne Nachfrage läuft. Ausgeschaltet werden Mirador-Befehle von dort abgewiesen, doch der Computer selbst behält die volle Kontrolle, die jedes deiner Geräte hat.",
+  letOwnAgentsInElsewhere: "Ein Computer kann seine eigenen Agenten nicht selbst hereinlassen. Lass sie auf dem Computer herein, auf dem dieser Mirador läuft, oder von einem anderen deiner Geräte aus, etwa deinem Handy. Hat der Computer keinen Bildschirm, führe dort in einem Terminal mirador let-agents-in aus.",
   officialPlugin: "Eines der offiziellen Mirador-Plugins, aufgeführt im Katalog getmirador/mirador-plugins.",
   installOfficialPlugin: "Klont das Repo des Plugins und zeigt, was davon ausgeführt wird. Nichts davon läuft, bevor du zustimmst.",
   addPlugin: "Klont das Repo und zeigt, was davon ausgeführt wird: seinen Build-Befehl und Host-Code. Nichts davon läuft, bevor du zustimmst.",
@@ -195,7 +200,7 @@ export const hints: Messages["hints"] = {
   terminalCloseSplit: "Beendet diese Shell und schließt ihren Split.",
   terminalCloseSplitArmed: "Klicke erneut, um diese Shell zu beenden, samt allem, was darin läuft.",
   subagentsRunning:
-    "Subagenten, die der Agent gestartet hat und die noch arbeiten, auch über dem Nachrichtenfeld aufgelistet; klicke, um den ersten zu öffnen. Einer, der im Hintergrund gestartet wurde, zählt, bis die Runde endet, die ihn gestartet hat, weil vorher nichts meldet, wann er fertig war.",
+    "Subagenten, die der Agent gestartet hat und die noch arbeiten, auch über dem Nachrichtenfeld aufgelistet; klicke, um den ersten zu öffnen. Einer, der im Hintergrund gestartet wurde, zählt, bis er meldet, dass er fertig ist, oder bis die Runde endet, die ihn gestartet hat, wenn nichts das meldet.",
   find: "Sucht Text überall in dieser Unterhaltung: in früheren Einträgen, die noch nicht geladen sind, und in eingeklappten Karten, die sich dort aufklappen, wo er gefunden wird.",
   findInRoom: "Sucht Text überall in diesem Raum, auch in seinen Threads, die sich dort öffnen, wo er gefunden wird.",
   conversationMore: "Frag in einem Nebenchat zu dieser Unterhaltung, forke sie, lass dich später an sie erinnern oder lass sie den ganzen Platz einnehmen.",
@@ -306,6 +311,10 @@ export const hints: Messages["hints"] = {
     "Während du weg bist, hält Mirador den Prompt-Cache alle paar Minuten mit einer kurzen Nachricht warm, die die Unterhaltung nicht zeigt, höchstens eine Stunde lang und nur, solange das weniger kostet, als die Unterhaltung wieder ohne Cache zu lesen; danach verdichtet es eine lange Unterhaltung, wenn der Agent /compact anbietet.",
   profileFreeModel:
     "Ignoriert die vom Agenten geschätzten Kosten für dieses Profil, z. B. wenn Claude Code mit einem kostenlosen lokalen Server spricht: Die Statuszeile blendet die Schätzung aus und die Raumnutzung zählt sie als $0.00.",
+  profileFallback:
+    "Wenn das Nutzungslimit dieses Profils eine Unterhaltung stoppt oder ein Fehler seines Anbieters, der meist von selbst vergeht, etwa bei einem überlasteten Server, kannst du mit einem Klick mit dem hier gewählten Profil weitermachen. Nach einem solchen Fehler versucht Mirador es zuerst selbst noch einmal. Ein Agent, der die bisherige Sitzung nicht sehen kann, bekommt die Unterhaltung als Text.\n\nWähle ein Profil, das sich bei einem anderen Konto anmeldet: Eines auf demselben Konto hat dasselbe Limit.",
+  profileFallsBackWithoutAsking:
+    "Macht sofort mit diesem Profil weiter, ohne auf dich zu warten, und sagt das in der Unterhaltung. Das geschieht einmal für jede Nachricht, die du sendest, damit zwei Profile, die beide nicht weiterkönnen, eine Unterhaltung nicht hin- und herreichen. Unterhaltungen, die ein Plugin startet, etwa delegierte Aufgaben, bleiben bei diesem Profil und bieten das andere nur an. Das andere Profil kann Geld kosten.",
   onlyProfile: "Das ist dein einziges Profil, und jede Unterhaltung braucht eines, also bleibt es, bis du ein weiteres erstellst.",
   unsavedProfileEdits: "Noch nicht gespeicherte Änderungen. Sie bleiben, solange Profile geöffnet ist; Speichern behält sie.",
   splitter: "Ziehen zum Ändern der Größe, Doppelklick zum Zurücksetzen.",
@@ -326,6 +335,8 @@ export const hints: Messages["hints"] = {
     "Nachrichten, die du sendest, während der Agent arbeitet, warten hier.\n\nMit Claude Code, pi und Codex wartet eine Nachricht mit der Markierung „schließt sich der Runde an“ hier nur, solange der Agent Tools ausführt: Sie kommt in die laufende Runde, sobald diese fertig sind, sodass der Agent sie vor seinem nächsten Schritt liest. Eine mit der Markierung „nach der Runde“ wartet, bis die Runde endet, und geht dann als deine nächste Nachricht raus. Enter und ⌥Enter (Alt+Enter) senden jeweils auf eine Art; in den Einstellungen wählst du, welche. opencode kann keine Nachrichten in eine laufende Runde aufnehmen, daher warten bei ihm alle.\n\nWartende Nachrichten gehen einzeln raus, jede, wenn die Runde davor endet, auch nachdem du Stoppen gedrückt hast. Ziehe eine Nachricht an ihrem ⋮⋮, um die Reihenfolge zu ändern, in der sie rausgehen. Bearbeiten holt eine Nachricht zurück ins Nachrichtenfeld; ↑ in einem leeren Feld tut dasselbe mit der letzten. Die Warteschlange liegt beim Host, sodass sie ein Neuladen der Seite und einen Neustart des Hosts übersteht.",
   usageLimit:
     "Der Agent hat an seinem Nutzungslimit gestoppt. Statt deine Nachrichten aus der Warteschlange gegen dieselbe Wand laufen zu lassen, behält der Host sie und bittet den Agenten eine Minute nach dem Zurücksetzen des Limits, dort weiterzumachen, wo er aufgehört hat; deine Nachrichten aus der Warteschlange folgen. Das tut er von selbst höchstens zweimal hintereinander; danach, oder wenn die Meldung keine Zeit für das Zurücksetzen nennt, wartet er auf dich.\n\nDas Warten übersteht einen Neustart des Hosts.",
+  continueOnFallback:
+    "Wechselt mit der Unterhaltung zu diesem Profil und bittet den Agenten, jetzt dort weiterzumachen, wo er aufgehört hat. Nachrichten aus der Warteschlange folgen. Das Profil dieser Unterhaltung nennt es für den Fall, dass es nicht weiterkann, unter Startwerte in Profile.",
   continueAfterUsageLimit:
     "Bitte den Agenten, jetzt dort weiterzumachen, wo er aufgehört hat, z. B. nach dem Wechsel zu einem Profil, das sich bei einem anderen Konto anmeldet. Nachrichten aus der Warteschlange folgen.",
   tryAgain: "Bitte den Agenten, dort weiterzumachen, wo er aufgehört hat. Er hat die Nachricht, mit der die fehlgeschlagene Runde begann, noch.",
@@ -413,7 +424,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "Zitat, oder beginne eine Zeile mit > und einem Leerzeichen",
   formatCodeBlock: "Codeblock, oder tippe ``` am Anfang einer Zeile. Enter fügt eine Zeile hinzu, ↓ an seinem Ende verlässt ihn, ⌘Enter (Ctrl+Enter) sendet.",
   escStops:
-    "Was Esc im Nachrichtenfeld macht, während der Agent arbeitet: stoppt die Runde sofort, stoppt sie beim zweiten Drücken innerhalb von zwei Sekunden oder tut nichts. Die Schaltfläche Stoppen stoppt immer sofort.",
+    "Was Esc im Nachrichtenfeld macht, während der Agent arbeitet: stoppt die Runde sofort, stoppt sie beim zweiten Drücken innerhalb von zwei Sekunden oder tut nichts. Die Schaltfläche Stoppen stoppt sofort. Bei einem Agenten, der deine Nachrichten nicht annimmt, während er arbeitet, etwa opencode oder Antigravity, fragen beide zuerst nach, solange er einen Befehl ausführt, weil das Stoppen auch den Befehl beendet.",
   enterWhileBusy:
     "Was Enter mit einer Nachricht macht, während der Agent arbeitet; ⌥Enter (Alt+Enter) macht das andere. Mit opencode warten Nachrichten immer auf das Ende der Runde.",
   openFile:

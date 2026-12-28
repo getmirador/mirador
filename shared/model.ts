@@ -172,6 +172,8 @@ export interface Device {
   joinedAt: number;
   /** When it last connected or left. */
   lastSeenAt: number;
+  /** Whether `mirador` commands of that computer may read this Mirador's conversations and give its agents tasks. */
+  agentsLetIn: boolean;
 }
 
 /** Where a device reaches the host from: its address, and its Tailscale login when it comes through `tailscale serve`. */
@@ -250,6 +252,12 @@ export interface PromptTemplate {
   createdAt: number;
 }
 
+/** The profile a conversation goes on with once its own reached its usage limit: offered there, or, `withoutAsking`, at once. */
+export interface UsageLimitFallback {
+  profileId: string;
+  withoutAsking: boolean;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -277,6 +285,8 @@ export interface Profile {
   keepCacheWarm?: boolean;
   /** True when the profile runs a free or local model: Mirador ignores agent-reported cost in the statusline and counts room usage as $0.00. */
   freeModel?: boolean;
+  /** Where a conversation its usage limit stopped can go on; unset where it waits for the reset. */
+  usageLimitFallback?: UsageLimitFallback;
   /** Shown as a dot wherever the profile is named, so a workspace on the wrong one stands out. */
   color: Pastel | null;
   /** What it set for plugins' profile settings, by plugin and setting id; a setting it didn't set has its default. */
@@ -713,7 +723,7 @@ export interface PendingAsk {
   multiple: boolean;
   /** How many questions it asks; the ones after the first show only in the conversation. */
   questions: number;
-  /** It shows a page or previews, which only the conversation shows. */
+  /** It shows a page, previews or files, which only the conversation shows. */
   previews: boolean;
   /** The first question's answer is typed out of sight, which only the conversation does. */
   secret?: true;
@@ -726,6 +736,8 @@ export type PendingRequest = PendingPermissionRequest | PendingAsk;
 export interface UsageLimitWait {
   resetsAt: number | null;
   continuesAt: number | null;
+  /** The profile its own falls back to, where the conversation can go on with that one now. */
+  fallbackProfileId?: string;
 }
 
 /** A job an agent left running: a process, or a Docker or Podman container. */
@@ -878,6 +890,8 @@ export interface Conversation {
   /** Messages sent while the agent was busy, oldest first: each joins the running turn at the agent's next step, or waits for the turn to end. */
   queuedMessages: QueuedMessage[];
   usageLimit: UsageLimitWait | null;
+  /** The profile its own falls back to, where the conversation can go on with that one after its provider's error at `errorSeq`. */
+  fallbackAfterError?: { errorSeq: number; profileId: string };
   jobWaits: JobWait[];
   /** Plan usage alerts the agent armed, and fired ones waiting for its next message. */
   planUsageAlerts: PlanUsageAlert[];
@@ -1041,7 +1055,9 @@ export type ConversationEvent =
    * `agent`: the conversation moved to another agent. `freshSession`: it moved to a profile that keeps the agent's
    * sessions in another folder, so the agent starts a fresh session of its own. `handsOver`: it had begun, so the agent
    * at the move hears the conversation so far as text with its next message.
-   * `from`: the profile it left; a profile id without a name is one deleted by then.
+   * `from`: the profile it left; a profile id without a name is one deleted by then. `atUsageLimit`: that one reached
+   * its usage limit, and the conversation went on with its fallback without asking; `afterProviderError`: likewise after
+   * its provider failed twice.
    */
   | {
       type: "profile-changed";
@@ -1050,6 +1066,8 @@ export type ConversationEvent =
       freshSession?: true;
       handsOver?: true;
       from?: { profileId: string | null; profileName: string | null; harness: HarnessId };
+      atUsageLimit?: { resetsAt: number | null };
+      afterProviderError?: true;
     }
   /** From here on the agent works in a fresh session, with nothing of the conversation before in its context. */
   | { type: "context-cleared" }
@@ -1057,6 +1075,8 @@ export type ConversationEvent =
   | { type: "agent-reloaded" }
   /** The agent's process or session ended, and took the background work it had started with it, such as a subagent whose task ran. */
   | { type: "agent-process-ended" }
+  /** A subagent's run state observed by the host (e.g. Antigravity's local summary DB), persisted so mid-turn completion survives reload. */
+  | { type: "subagent-status"; toolCallId: string; status: "running" | "completed" | "stopped" | "killed"; childSessionId?: string }
   /** A newer release of the agent is out; `command` runs its updater on the program the agent runs, as a `!` command. */
   | { type: "update-available"; harness: HarnessId; installed: string; latest: string; command: string }
   /**
@@ -1211,8 +1231,10 @@ export interface ShowItem extends CanvasItemBase {
   html?: string;
   /** Shown while nobody viewed the conversation, so what its first view reports goes to the agent. */
   unverified?: boolean;
-  /** Errors its first view reported, which the agent hears of with the user's next message. */
+  /** Errors its first view reported, or it threw after it had drawn, which the agent hears of with the user's next message. */
   errorsForAgent?: string[];
+  /** Errors the agent has heard of, as each view of the page can throw them again. */
+  errorsHeard?: string[];
 }
 
 /** A question the user answers from options: the one question in the item's own fields, or several in `questions`. */

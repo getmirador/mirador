@@ -18,6 +18,29 @@ export function isNewerVersion(candidate: string, current: string): boolean {
 
 export const newestFirst = (one: string, other: string) => (isNewerVersion(one, other) ? -1 : isNewerVersion(other, one) ? 1 : 0);
 
+/** The one release the nightly builds are published to, its files replaced every night. */
+export const NIGHTLY_TAG = "nightly";
+
+/** A nightly names the release main is working towards, then the number of commits it was built from. */
+export function nightlyNumber(version: string) {
+  const number = version.match(/^\d+(?:\.\d+)*-nightly\.(\d+)$/)?.[1];
+  return number === undefined ? null : Number(number);
+}
+
+export const isNightly = (version: string) => nightlyNumber(version) !== null;
+
+export const RELEASE_DOWNLOADS = `https://github.com/${RELEASES_REPOSITORY}/releases/latest/download`;
+export const NIGHTLY_DOWNLOADS = `https://github.com/${RELEASES_REPOSITORY}/releases/download/${NIGHTLY_TAG}`;
+
+/** Where a build of this version finds what it updates to: nightlies have an address of their own, which a release never asks. */
+export const updatesUrl = (version: string) => (isNightly(version) ? NIGHTLY_DOWNLOADS : RELEASE_DOWNLOADS);
+
+/** A nightly is only ever followed by a later nightly, and a release by a newer release. */
+export function isNewerBuild(candidate: string, current: string): boolean {
+  const [newer, now] = [nightlyNumber(candidate), nightlyNumber(current)];
+  return newer !== null && now !== null ? newer > now : isNewerVersion(candidate, current);
+}
+
 /** Made from the tag, never taken from the response, so a link the user clicks always leads to the repository's own release page. */
 export const releasePage = (tag: string) => `https://github.com/${RELEASES_REPOSITORY}/releases/tag/${encodeURIComponent(tag)}`;
 

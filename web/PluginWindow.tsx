@@ -25,7 +25,7 @@ import { useFontScale } from "./font-scale.ts";
 import { initialStateFor, reducer } from "./state.ts";
 import { useShownTheme } from "./theme.ts";
 import { keptTools, useToolsPrefs } from "./tools-sidebar.ts";
-import { ensureWorkspaceAtPath, latestConversationIn, requestMainTabToOpenWorkspace } from "./workspace-tabs.ts";
+import { ensureWorkspaceAtPath, latestConversationIn, newConversationIn, requestMainTabToOpenWorkspace } from "./workspace-tabs.ts";
 
 interface WindowState {
   state: unknown;
@@ -58,7 +58,7 @@ async function actInWindow(plugin: string, action: unknown): Promise<unknown> {
 }
 
 /** The plugin's canvas view, drawing its window: the window's state reaches it, and its actions reach the plugin. */
-export function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plugin: string; state: unknown; viewUrl: string; assetsOrigin: string }) {
+export function PluginWindowView({ plugin, title, state, viewUrl, assetsOrigin }: { plugin: string; title: string; state: unknown; viewUrl: string; assetsOrigin: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const latest = useRef(state);
   latest.current = state;
@@ -107,7 +107,7 @@ export function PluginWindowView({ plugin, state, viewUrl, assetsOrigin }: { plu
     if (message.kind === "item-hint-gone") showFramedHint(null);
   };
   return (
-    <CanvasFrame frameId={plugin} html={page} assetsOrigin={assetsOrigin} className="plugin" padded={false} allow="clipboard-write" frameRef={frame} onMessage={received} />
+    <CanvasFrame frameId={plugin} label={title} html={page} assetsOrigin={assetsOrigin} className="plugin" padded={false} allow="clipboard-write" frameRef={frame} onMessage={received} />
   );
 }
 
@@ -154,7 +154,7 @@ function PluginToolPane({
         {viewPath !== undefined && windowState === undefined && <div className="empty-state">{t.canvas.itemWindow.loading}</div>}
         {viewPath !== undefined && windowState?.problem && <div className="empty-state plugin-window-problem">{windowState.problem}</div>}
         {viewPath !== undefined && windowState && !windowState.problem && (
-          <PluginWindowView plugin={plugin} state={windowState.state} viewUrl={`${assetsOrigin}${viewPath}`} assetsOrigin={assetsOrigin} />
+          <PluginWindowView plugin={plugin} title={title} state={windowState.state} viewUrl={`${assetsOrigin}${viewPath}`} assetsOrigin={assetsOrigin} />
         )}
       </div>
     </div>
@@ -255,33 +255,7 @@ export function PluginWindow({ plugin }: { plugin: string }) {
         const existing = latestConversationIn(latestState.current.conversations, workspace.id);
         let conversationId = existing?.id ?? null;
         if (!conversationId && !workspace.sandbox.on && workspace.defaultLaunch.profileId !== null) {
-          const knownIds = new Set(latestState.current.conversations.map(({ id }) => id));
-          conversationId = await new Promise<string | null>((resolve) => {
-            const timer = window.setTimeout(() => {
-              off();
-              resolve(null);
-            }, 5_000);
-            const off = connection.onMessage((msg) => {
-              if (
-                msg.type === "conversation.upserted" &&
-                msg.conversation.workspaceId === workspace.id &&
-                !msg.conversation.roomId &&
-                !msg.conversation.startedBy &&
-                !msg.conversation.sideChatOf &&
-                !msg.conversation.broughtIntoRoom &&
-                !knownIds.has(msg.conversation.id)
-              ) {
-                window.clearTimeout(timer);
-                off();
-                resolve(msg.conversation.id);
-              }
-            });
-            if (!connection.send({ type: "conversation.create", workspaceId: workspace.id })) {
-              window.clearTimeout(timer);
-              off();
-              resolve(null);
-            }
-          });
+          conversationId = await newConversationIn(workspace.id);
         }
         const url = `${location.origin}/${conversationId ? `#/c/${conversationId}` : ""}`;
         try {
@@ -311,7 +285,7 @@ export function PluginWindow({ plugin }: { plugin: string }) {
         {known && !hasWindow && <div className="empty-state plugin-window-missing">{words.missing(plugin)}</div>}
         {hasWindow && windowState?.problem && <div className="empty-state plugin-window-problem">{windowState.problem}</div>}
         {hasWindow && windowState && !windowState.problem && (
-          <PluginWindowView plugin={plugin} state={windowState.state} viewUrl={`${state.canvasAssetsOrigin}${viewPath}`} assetsOrigin={state.canvasAssetsOrigin} />
+          <PluginWindowView plugin={plugin} title={state.pluginWindows[plugin] ?? plugin} state={windowState.state} viewUrl={`${state.canvasAssetsOrigin}${viewPath}`} assetsOrigin={state.canvasAssetsOrigin} />
         )}
       </div>
       <HintLayer />

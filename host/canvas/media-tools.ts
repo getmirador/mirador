@@ -80,9 +80,7 @@ export function registerMediaTools(
   mediaGen: MediaGenService,
   store: Store | null,
   callingConversation: (ctx: ServerContext) => Promise<string>,
-  toolConfig: { _meta: Record<string, unknown> },
 ): void {
-  const registeredToolConfig = { _meta: toolConfig._meta, annotations: MEDIA_TOOL_ANNOTATIONS };
   const availability = mediaGen.availability();
   if (
     !availability.configured ||
@@ -162,7 +160,7 @@ export function registerMediaTools(
           save_to: z.string().optional().describe("Relative workspace path to save the generated image; will not overwrite existing files."),
           title: z.string().optional().describe("Optional short title for the canvas preview."),
         }),
-        ...registeredToolConfig,
+        annotations: MEDIA_TOOL_ANNOTATIONS,
       },
       async (input, ctx) => {
         const { conversationId, conversation, workspace } = await resolveCaller(ctx);
@@ -218,7 +216,7 @@ export function registerMediaTools(
           save_to: z.string().optional().describe("Relative workspace path to save the edited image; will not overwrite existing files."),
           title: z.string().optional().describe("Optional short title for the canvas preview."),
         }),
-        ...registeredToolConfig,
+        annotations: MEDIA_TOOL_ANNOTATIONS,
       },
       async (input, ctx) => {
         const { conversationId, conversation, workspace } = await resolveCaller(ctx);
@@ -286,7 +284,7 @@ export function registerMediaTools(
           save_to: z.string().optional().describe("Relative workspace path to save the upscaled image; will not overwrite existing files."),
           title: z.string().optional().describe("Optional short title for the canvas preview."),
         }),
-        ...registeredToolConfig,
+        annotations: MEDIA_TOOL_ANNOTATIONS,
       },
       async (input, ctx) => {
         const { conversationId, conversation, workspace } = await resolveCaller(ctx);
@@ -344,7 +342,7 @@ export function registerMediaTools(
           save_to: z.string().optional().describe("Relative workspace path to save the result; will not overwrite existing files."),
           title: z.string().optional().describe("Optional short title for the canvas preview."),
         }),
-        ...registeredToolConfig,
+        annotations: MEDIA_TOOL_ANNOTATIONS,
       },
       async (input, ctx) => {
         const { conversationId, conversation, workspace } = await resolveCaller(ctx);
@@ -414,7 +412,7 @@ export function registerMediaTools(
           resume: z.boolean().optional().describe("When true (default), Mirador messages you when generation finishes or fails. Set false to update only the canvas."),
           title: z.string().optional().describe("Optional short title for the canvas preview."),
         }),
-        ...registeredToolConfig,
+        annotations: MEDIA_TOOL_ANNOTATIONS,
       },
       async (input, ctx) => {
         const { conversationId, conversation, workspace } = await resolveCaller(ctx);
@@ -514,7 +512,7 @@ export function registerMediaTools(
           resume: z.boolean().optional().describe("When true (default), Mirador messages you when upscaling finishes or fails. Set false to update only the canvas."),
           title: z.string().optional().describe("Optional short title for the canvas preview."),
         }),
-        ...registeredToolConfig,
+        annotations: MEDIA_TOOL_ANNOTATIONS,
       },
       async (input, ctx) => {
         const { conversationId, conversation, workspace } = await resolveCaller(ctx);
@@ -586,7 +584,7 @@ export function registerMediaTools(
           resume: z.boolean().optional().describe("When true (default), Mirador messages you when the sound finishes or fails. Set false to update only the canvas."),
           title: z.string().optional().describe("Optional short title for the canvas player."),
         }),
-        ...registeredToolConfig,
+        annotations: MEDIA_TOOL_ANNOTATIONS,
       },
       async (input, ctx) => {
         const { conversationId, conversation, workspace } = await resolveCaller(ctx);
@@ -675,7 +673,7 @@ export function registerMediaTools(
           resume: z.boolean().optional().describe("When true (default), Mirador messages you when generation finishes or fails. Set false to update only the canvas."),
           title: z.string().optional().describe("Optional short title for the canvas preview."),
         }),
-        ...registeredToolConfig,
+        annotations: MEDIA_TOOL_ANNOTATIONS,
       },
       async (input, ctx) => {
         const { conversationId, conversation, workspace } = await resolveCaller(ctx);

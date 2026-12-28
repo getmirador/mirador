@@ -7,6 +7,7 @@ import { TestHost } from "./test-host.ts";
 
 /** Short enough to outlast in a test, long enough for the user to answer in time when they do. */
 const ASK_WAIT_MS = 10_000;
+const LONG_COMMAND_SECONDS = 60;
 const host = new TestHost({ environment: { MIRADOR_ANTIGRAVITY_ASK_WAIT_MS: String(ASK_WAIT_MS) } });
 const model = new ScriptedModel();
 const PROFILE = "scripted Antigravity";
@@ -84,6 +85,19 @@ test("an Antigravity shell command waits for the user's permission", async () =>
   await permission.locator("button.option-allow_once").click();
   await waitForTurnToEnd(page);
   await expect(lastAgentMessage(page)).toContainText("e2e-shell-output");
+});
+
+test("Esc twice in the message box stops Antigravity and ends the shell command it runs", async () => {
+  await sendMessage(page, `RUN sleep ${LONG_COMMAND_SECONDS}`);
+  await page.locator(".permission.pending button.option-allow_once").click({ timeout: 60_000 });
+  await expect(page.locator(".composer:visible .stop")).toHaveAttribute("data-hint", new RegExp(`sleep ${LONG_COMMAND_SECONDS}`));
+  await page.locator(".composer:visible textarea").focus();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".composer:visible .stop")).toHaveText("Stop and end its command?");
+  await expect(page.locator(".composer:visible .stop")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await waitForTurnToEnd(page, (LONG_COMMAND_SECONDS * 1000) / 4);
+  await expect(page.locator(".timeline:visible .shell.tool-failed", { hasText: `sleep ${LONG_COMMAND_SECONDS}` })).toBeVisible();
 });
 
 test("an Antigravity conversation continues after a host restart, with its history shown once", async () => {

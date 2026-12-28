@@ -21,5 +21,6 @@ import { sideChat } from "./side-chat.ts";
 import { rooms } from "./rooms.ts";
 import { emojis } from "./emojis.ts";
 import { shares } from "./shares.ts";
+import { guidedStart } from "./guided-start.ts";
 
-export const es: Messages = { hints, waitingHints, statusHints, labels, settings, chat, computer, revert, dictation, shell, canvas, terminals, devices, voice, media, profiles, plugins, desktop, problems, reminders, sideChat, rooms, emojis, shares };
+export const es: Messages = { hints, waitingHints, statusHints, labels, settings, chat, computer, revert, dictation, shell, canvas, terminals, devices, voice, media, profiles, plugins, desktop, problems, reminders, sideChat, rooms, emojis, shares, guidedStart };

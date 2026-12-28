@@ -4,6 +4,7 @@ import { loadavg } from "node:os";
 import { expect, test, type Frame, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import type { DesktopMenu, DesktopMenuMessage } from "../shared/desktop-menu.ts";
 import type {} from "../web/desktop-bridge.ts";
+import { MODEL_SERVER_ANSWERS, modelServerStatus } from "./model-server.ts";
 import type { TestHost } from "./test-host.ts";
 
 /** A path as the agent's Bash takes it: Git Bash reads a backslash as an escape, so on Windows the path is written with slashes. */
@@ -78,8 +79,11 @@ export async function signIn(page: Page, host: TestHost, triesLeft = 8) {
     await new Promise((done) => setTimeout(done, RELOAD_RETRY_MS));
     return signIn(page, host, triesLeft - 1);
   }
-  await expect(page.getByText("No conversation selected").or(page.getByRole("heading", { name: "Set up a profile to start" }))).toBeVisible();
+  await expect(page.getByText("No conversation selected").or(page.getByRole("heading", { name: FIRST_SCREEN_HEADINGS }))).toBeVisible();
 }
+
+/** What the main pane says with no profile yet, and with a profile but no workspace. */
+const FIRST_SCREEN_HEADINGS = /^(Hi! Which one do you already use\?|What shall we start with\?)$/;
 
 /** How Chromium fails a reload another one cut short: as an aborted load, or with the page it ran on already replaced. */
 const RELOAD_CUT_SHORT = ["net::ERR_ABORTED", "Not attached to an active page", "interrupted by another navigation"];
@@ -337,6 +341,10 @@ export async function turnOnYolo(page: Page) {
   await expect(page.locator(".chat-header:visible .yolo-on")).toBeVisible();
 }
 
+/** A spec on a real model starts once the owner's model server answers, which a restart there holds up for a while. */
+export const untilTheModelServerAnswers = () =>
+  expect.poll(() => modelServerStatus(), { message: MODEL_SERVER_ANSWERS, timeout: 180_000, intervals: [5_000] }).toBe(200);
+
 /** `withModels` false for an agent that offers no model choice, such as Copilot on a bring-your-own-key provider. */
 export async function startConversation(page: Page, { withModels = true } = {}) {
   const previousUrl = page.url();
@@ -347,6 +355,13 @@ export async function startConversation(page: Page, { withModels = true } = {}) 
   if (withModels) await expect(page.locator(".chat-header:visible .settings-model")).toBeAttached({ timeout: process.platform === "win32" ? 120_000 : 60_000 });
   return page.url().match(/#\/c\/(.+)$/)![1]!;
 }
+
+/**
+ * On a busy computer opencode first lists models of its own, and the scripted profile's a moment later. A turn that ends
+ * before then reports the context size of a model it didn't run on.
+ */
+export const waitForOpencodesScriptedModel = (page: Page) =>
+  expect(page.locator(".chat-header:visible .settings-model")).toHaveText(/Scripted$/, { timeout: 60_000 });
 
 /**
  * The sidebar lists this many conversations at rest. Deleting several together, and the Older line, leave out one whose
