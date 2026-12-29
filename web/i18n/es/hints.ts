@@ -74,7 +74,7 @@ export const hints: Messages["hints"] = {
   stop:
     "Pide al agente que detenga su turno. Si no se ha detenido pasados unos segundos, este botón pasa a ser Forzar detención, que termina el proceso del agente; las demás conversaciones del mismo perfil continúan donde se quedaron.",
   stopEndsCommands: (commands: string[]) =>
-    `Pide al agente que detenga su turno, lo que también termina ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nEste agente no recibe tus mensajes mientras trabaja. Detener vuelve a preguntar antes.`,
+    `Pide al agente que detenga su turno, lo que también termina ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nDetener también termina los comandos en ejecución, así que Detener vuelve a preguntar antes.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Haz clic de nuevo o pulsa Enter para detener al agente y terminar ${commands.length === 1 ? "el comando que ejecuta" : "los comandos que ejecuta"}:\n${commands.join("\n")}\n\nEsc lo deja seguir.`,
   stopEndsCommandsArmedByEsc: (commands: string[]) =>
@@ -407,7 +407,7 @@ export const hints: Messages["hints"] = {
   queuedGrip: "Arrastra para cambiar el orden en que salen los mensajes en cola: salen desde arriba.",
   queuedDelivery: "Cómo sale este mensaje: al turno en curso cuando terminan las herramientas del agente, o después de que termine el turno. Haz clic para cambiar.",
   steerMessage:
-    "Agrega el mensaje al turno en curso: Claude Code lo lee de inmediato, interrumpiendo lo que está escribiendo o, mientras ejecuta herramientas, en cuanto terminan. Un subagente al que espera no retiene el mensaje: el subagente sigue en segundo plano. pi lo lee cuando termina de escribir o de ejecutar sus herramientas.",
+    "Agrega el mensaje al turno en curso: Claude Code lo lee de inmediato, interrumpiendo lo que está escribiendo o, mientras ejecuta herramientas, en cuanto terminan. Un subagente al que espera no retiene el mensaje: el subagente sigue en segundo plano. pi lo lee cuando termina de escribir o de ejecutar sus herramientas. Antigravity espera a que terminen las herramientas y los subagentes en ejecución, detiene el turno limpiamente y envía el mensaje de inmediato.",
   afterTurnMessage: "Guarda el mensaje hasta que termine el turno en curso (o pulses Detener) y luego lo envía como tu siguiente mensaje.",
   spellCheck: "Subraya las palabras mal escritas en los cuadros de mensaje. Con clic derecho en una ofrece sugerencias. En la aplicación de escritorio de macOS y Linux también activa o desactiva la revisión ortográfica en los demás campos de texto de la aplicación. Fuera de la aplicación de escritorio de Linux, tu navegador o tu sistema elige los idiomas de ortografía.",
   messageBox:
@@ -426,7 +426,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "Cita, o empieza una línea con > y un espacio",
   formatCodeBlock: "Bloque de código, o escribe ``` al principio de una línea. Enter agrega una línea, ↓ al final sale del bloque, ⌘Enter (Ctrl+Enter) envía.",
   escStops:
-    "Qué hace Esc en el cuadro de mensaje mientras el agente trabaja: detiene el turno de inmediato, lo detiene al pulsarlo por segunda vez en dos segundos, o no hace nada. El botón Detener detiene al instante. Con un agente que no recibe tus mensajes mientras trabaja, como opencode o Antigravity, los dos preguntan antes mientras ejecuta un comando, ya que detener también termina el comando.",
+    "Qué hace Esc en el cuadro de mensaje mientras el agente trabaja: detiene el turno de inmediato, lo detiene al pulsarlo por segunda vez en dos segundos, o no hace nada. El botón Detener detiene al instante. Con un agente cuya detención también termina el comando que ejecuta, como opencode, Copilot o Antigravity, los dos preguntan antes mientras ejecuta un comando.",
   enterWhileBusy:
     "Qué hace Enter con un mensaje mientras el agente trabaja; ⌥Enter (Alt+Enter) hace lo otro. Con opencode, los mensajes siempre esperan a que termine el turno.",
   openFile:

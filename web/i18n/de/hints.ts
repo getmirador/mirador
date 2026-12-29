@@ -74,7 +74,7 @@ export const hints: Messages["hints"] = {
   stop:
     "Bittet den Agenten, seine Runde zu stoppen. Hat er nach ein paar Sekunden nicht gestoppt, wird daraus Stoppen erzwingen, das stattdessen den Agent-Prozess beendet; andere Unterhaltungen mit demselben Profil machen dort weiter, wo sie aufgehört haben.",
   stopEndsCommands: (commands: string[]) =>
-    `Bittet den Agenten, seine Runde zu stoppen, was auch ${commands.length === 1 ? "den Befehl beendet, den er ausführt" : "die Befehle beendet, die er ausführt"}:\n${commands.join("\n")}\n\nDieser Agent nimmt deine Nachrichten nicht an, während er arbeitet. Stoppen fragt vorher noch einmal nach.`,
+    `Bittet den Agenten, seine Runde zu stoppen, was auch ${commands.length === 1 ? "den Befehl beendet, den er ausführt" : "die Befehle beendet, die er ausführt"}:\n${commands.join("\n")}\n\nStoppen beendet laufende Befehle, daher fragt Stoppen vorher noch einmal nach.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Klicke erneut oder drücke Enter, um den Agenten zu stoppen und ${commands.length === 1 ? "den Befehl zu beenden, den er ausführt" : "die Befehle zu beenden, die er ausführt"}:\n${commands.join("\n")}\n\nEsc lässt ihn weiterlaufen.`,
   stopEndsCommandsArmedByEsc: (commands: string[]) =>
@@ -409,7 +409,7 @@ export const hints: Messages["hints"] = {
   queuedGrip: "Ziehe, um die Reihenfolge zu ändern, in der Nachrichten aus der Warteschlange rausgehen: Sie gehen von oben weg.",
   queuedDelivery: "Wie diese Nachricht rausgeht: in die laufende Runde, sobald die Tools des Agenten fertig sind, oder nach dem Ende der Runde. Klicke zum Umschalten.",
   steerMessage:
-    "Fügt die Nachricht der laufenden Runde hinzu: Claude Code liest sie sofort und unterbricht, was es gerade schreibt, oder, während es Tools ausführt, sobald diese fertig sind. Ein Subagent, auf den es wartet, hält die Nachricht nicht auf: Der Subagent arbeitet im Hintergrund weiter. pi liest sie, sobald es mit dem Schreiben oder dem Ausführen seiner Tools fertig ist.",
+    "Fügt die Nachricht der laufenden Runde hinzu: Claude Code liest sie sofort und unterbricht, was es gerade schreibt, oder, während es Tools ausführt, sobald diese fertig sind. Ein Subagent, auf den es wartet, hält die Nachricht nicht auf: Der Subagent arbeitet im Hintergrund weiter. pi liest sie, sobald es mit dem Schreiben oder dem Ausführen seiner Tools fertig ist. Antigravity wartet, bis laufende Tools und Subagenten fertig sind, stoppt die Runde sauber und sendet die Nachricht sofort.",
   afterTurnMessage: "Behält die Nachricht, bis die laufende Runde endet (oder du Stoppen drückst), und sendet sie dann als deine nächste Nachricht.",
   spellCheck: "Unterstreicht falsch geschriebene Wörter in den Nachrichtenfeldern. Mit Rechtsklick auf eins zeigt es Vorschläge. In den Desktop-Apps für macOS und Linux schaltet es außerdem die Rechtschreibprüfung für die anderen Textfelder der App ein oder aus. Außerhalb der Linux-Desktop-App wählen dein Browser oder dein System die Rechtschreibsprachen.",
   messageBox:
@@ -428,7 +428,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "Zitat, oder beginne eine Zeile mit > und einem Leerzeichen",
   formatCodeBlock: "Codeblock, oder tippe ``` am Anfang einer Zeile. Enter fügt eine Zeile hinzu, ↓ an seinem Ende verlässt ihn, ⌘Enter (Ctrl+Enter) sendet.",
   escStops:
-    "Was Esc im Nachrichtenfeld macht, während der Agent arbeitet: stoppt die Runde sofort, stoppt sie beim zweiten Drücken innerhalb von zwei Sekunden oder tut nichts. Die Schaltfläche Stoppen stoppt sofort. Bei einem Agenten, der deine Nachrichten nicht annimmt, während er arbeitet, etwa opencode oder Antigravity, fragen beide zuerst nach, solange er einen Befehl ausführt, weil das Stoppen auch den Befehl beendet.",
+    "Was Esc im Nachrichtenfeld macht, während der Agent arbeitet: stoppt die Runde sofort, stoppt sie beim zweiten Drücken innerhalb von zwei Sekunden oder tut nichts. Die Schaltfläche Stoppen stoppt sofort. Bei einem Agenten, dessen Stoppen auch den Befehl beendet, den er ausführt, etwa opencode, Copilot oder Antigravity, fragen beide zuerst nach, solange er einen Befehl ausführt.",
   enterWhileBusy:
     "Was Enter mit einer Nachricht macht, während der Agent arbeitet; ⌥Enter (Alt+Enter) macht das andere. Mit opencode warten Nachrichten immer auf das Ende der Runde.",
   openFile:

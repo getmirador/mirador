@@ -67,7 +67,7 @@ export const hints: Messages["hints"] = {
     "等到没有 Agent 在工作时，host 会自动重启，因此不会打断任何 Agent。在此之前一切照常，你可以随时取消，或立即重启。Claude Code 只在等待你回答的轮次不会拖住重启。终端会作为新的 shell 回来，并保留它们原有的输出。",
   stop: "请求 Agent 停止它的轮次。如果几秒内仍未停止，这个按钮会变成“强制停止”，改为结束 Agent 进程；同一配置上的其他对话会从中断处继续。",
   stopEndsCommands: (commands: string[]) =>
-    `请求 Agent 停止它的轮次，这也会结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n这个 Agent 工作时不接收你的消息。“停止”会先再问一次。`,
+    `请求 Agent 停止它的轮次，这也会结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n停止会结束正在运行的命令，因此“停止”会先再问一次。`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `再次点击或按 Enter，停止 Agent 并结束它正在运行的${commands.length === 1 ? "命令" : "这些命令"}：\n${commands.join("\n")}\n\n按 Esc 让它继续运行。`,
   stopEndsCommandsArmedByEsc: (commands: string[]) =>
@@ -376,7 +376,7 @@ export const hints: Messages["hints"] = {
     "在这个对话的终端标签页中打开 Agent 自己的登录流程，使用它的配置，所以有自己账号的配置会登录那个账号。显示你已登录后，请重新发送你的消息。",
   queuedGrip: "拖动可改变排队消息发出的顺序：它们从最上面开始发出。",
   queuedDelivery: "这条消息如何发出：在 Agent 的工具结束后并入正在进行的轮次，或者在轮次结束后发出。点击切换。",
-  steerMessage: "把消息并入正在进行的轮次：Claude Code 会立即读到，打断它正在写的内容，或者在它运行工具时，工具一结束就读到。它正在等待的子 Agent 不会拦住消息：子 Agent 会在后台继续运行。pi 在写完或运行完工具后读到。",
+  steerMessage: "把消息并入正在进行的轮次：Claude Code 会立即读到，打断它正在写的内容，或者在它运行工具时，工具一结束就读到。它正在等待的子 Agent 不会拦住消息：子 Agent 会在后台继续运行。pi 在写完或运行完工具后读到。Antigravity 会等待正在运行的工具和子 Agent 完成，干净地停止当前轮次，然后立即发送消息。",
   afterTurnMessage: "保留这条消息，直到正在进行的轮次结束（或你按停止），然后作为你的下一条消息发出。",
   spellCheck: "在消息框中为拼写错误的单词加下划线。右键点击单词可查看建议。在 macOS 和 Linux 桌面应用中，它还会开启或关闭应用其他文本框的拼写检查。在 Linux 桌面应用之外，拼写检查语言由浏览器或系统决定。",
   messageBox: "“输入时自动格式化”会在你输入时把 **粗体**、*斜体*、~~删除线~~、`代码`、``` 代码块、> 引用和 - 列表转换成相应格式，就像 Slack 一样；⌘B、⌘I、⌘⇧X 和 ⌘E 可对选中内容设置格式。无论哪种方式，Agent 拿到的都是同样的 markdown。",
@@ -393,7 +393,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "引用，或在行首输入 > 和一个空格",
   formatCodeBlock: "代码块，或在行首输入 ```。按 Enter 添加一行，在末尾按 ↓ 跳出，⌘Enter（Ctrl+Enter）发送。",
   escStops:
-    "Agent 工作时，在消息框中按 Esc 的效果：立即停止轮次、在两秒内再按一次时停止，或什么都不做。“停止”按钮会立即停止。对于工作时不接收你消息的 Agent（例如 opencode 或 Antigravity），在它运行命令期间，两者都会先询问，因为停止也会结束该命令。",
+    "Agent 工作时，在消息框中按 Esc 的效果：立即停止轮次、在两秒内再按一次时停止，或什么都不做。“停止”按钮会立即停止。对于停止会结束它正在运行的命令的 Agent（例如 opencode、Copilot 或 Antigravity），在它运行命令期间，两者都会先询问。",
   enterWhileBusy: "Agent 工作时，Enter 对消息的处理方式；⌥Enter（Alt+Enter）执行另一种。使用 opencode 时，消息始终等到轮次结束。",
   openFile:
     "用 host 的系统为该文件指定的程序打开它，在 Mirador 所运行的机器上。脚本作为文本打开，使用 设置 › 文件和链接 中选定的程序。程序文件不会被打开。在另一台电脑或手机上，文件会改为显示在那里的画布上，并可下载。",

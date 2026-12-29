@@ -166,3 +166,75 @@ test("an Antigravity conversation accepts a JPEG pasted with an image/png type",
   await waitForTurnToEnd(page);
   await expect(page.locator(".error-line")).toHaveCount(0);
 });
+
+test("steering Antigravity waits for a running shell command, cancels cleanly between steps, and leaves after-turn messages for the next turn", async () => {
+  const previousUrl = page.url();
+  await workspaceCard(page, host.projectDir).getByRole("button", { name: "+ New conversation" }).click();
+  await expect(page).not.toHaveURL(previousUrl);
+  await expect(page.locator(".chat-header:visible h2")).toHaveText("New conversation");
+  const composer = page.locator(".composer:visible textarea");
+  const userMessages = page.locator(".timeline:visible .message.user");
+  const steerText = "steer after tool";
+  const afterTurnText = "follow up after turn";
+
+  await test.step("waits for the shell command without killing it, stops turn 1 seamlessly, keeps step-one-done, and holds the after-turn message", async () => {
+    const gate = join(host.root, `steer-gate-${Date.now()}`);
+    await sendMessage(page, `RUN while [ ! -f "${gate}" ]; do sleep 0.1; done && echo step-one-done`);
+    const permission = page.locator(".permission.pending");
+    await expect(permission).toBeVisible({ timeout: 60_000 });
+    model.hold();
+    try {
+      await permission.locator("button.option-allow_once").click();
+      await expect(page.locator(".timeline:visible .tool-in_progress, .timeline:visible .tool-pending")).toBeVisible({ timeout: 30_000 });
+
+      await composer.fill(steerText);
+      await expect(page.locator(".composer:visible .queue-message")).toHaveText(["Steer", "After turn"]);
+      await composer.press("Enter");
+      await expect(page.locator(".queue .queued", { hasText: steerText }).locator(".queued-delivery")).toHaveText("joins the turn");
+
+      await composer.fill(afterTurnText);
+      await page.locator(".composer:visible .queue-message", { hasText: "After turn" }).click();
+      await expect(page.locator(".queue .queued", { hasText: afterTurnText }).locator(".queued-delivery")).toHaveText("after the turn");
+
+      await expect(userMessages.filter({ hasText: steerText })).toHaveCount(0);
+      writeFileSync(gate, "");
+
+      await expect(userMessages.filter({ hasText: steerText })).toHaveCount(1, { timeout: 60_000 });
+      await expect(page.locator(".queue .queued-text")).toHaveText([afterTurnText]);
+      await expect(page.locator(".timeline:visible").getByText("Turn ended: cancelled")).toHaveCount(0);
+      model.answerHeld();
+
+      await expect(userMessages.filter({ hasText: afterTurnText })).toHaveCount(1, { timeout: 60_000 });
+      await waitForTurnToEnd(page);
+      await expect(page.locator(".queue")).toHaveCount(0);
+      await expect(page.locator(".timeline:visible").getByText("Turn ended: cancelled")).toHaveCount(0);
+      await expect(lastAgentMessage(page)).toContainText(`Echo: ${afterTurnText}`);
+      expect(model.textsSent().some((text) => text.includes("step-one-done"))).toBe(true);
+      const steerRequest = model.requests.find((req) => JSON.stringify(req.messages).includes(steerText));
+      expect(JSON.stringify(steerRequest?.messages ?? [])).toContain("step-one-done");
+    } finally {
+      if (!existsSync(gate)) writeFileSync(gate, "");
+      model.answerHeld();
+    }
+  });
+
+  await test.step("steering while waiting on the model cancels immediately and sends the steered message with prior context", async () => {
+    const before = model.requests.length;
+    model.hold();
+    try {
+      await sendMessage(page, "remember mango while thinking");
+      await expect.poll(() => model.requests.slice(before).some((req) => JSON.stringify(req.messages).includes("remember mango while thinking")), { timeout: 60_000 }).toBe(true);
+      await composer.fill("pivot to papaya");
+      await composer.press("Enter");
+      await expect(userMessages.filter({ hasText: "pivot to papaya" })).toHaveCount(1, { timeout: 60_000 });
+      model.answerHeld();
+      await waitForTurnToEnd(page);
+      await expect(lastAgentMessage(page)).toContainText("Echo: pivot to papaya");
+      await expect(page.locator(".timeline:visible").getByText("Turn ended: cancelled")).toHaveCount(0);
+      const pivotRequest = model.requests.slice(before).find((req) => JSON.stringify(req.messages).includes("pivot to papaya"));
+      expect(JSON.stringify(pivotRequest?.messages ?? [])).toContain("remember mango while thinking");
+    } finally {
+      model.answerHeld();
+    }
+  });
+});

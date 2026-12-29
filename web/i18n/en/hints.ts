@@ -69,7 +69,7 @@ export const hints = {
     "Restarts the host by itself at the first moment no agent works, so none is interrupted. Until then everything goes on as usual, and you can cancel it or restart now. A Claude Code turn that only waits for your answer doesn't hold it up. Terminals come back as new shells under the output they had.",
   stop: "Asks the agent to stop its turn. When it has not stopped within a few seconds, this becomes Force stop, which ends the agent process instead; other conversations on the same profile continue where they left off.",
   stopEndsCommands: (commands: string[]) =>
-    `Asks the agent to stop its turn, which also ends ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nThis agent can't take your messages while it works. Stop asks again first.`,
+    `Asks the agent to stop its turn, which also ends ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nStopping ends running commands, so Stop asks again first.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Click again or press Enter to stop the agent and end ${commands.length === 1 ? "the command it runs" : "the commands it runs"}:\n${commands.join("\n")}\n\nEsc keeps it running.`,
   stopEndsCommandsArmedByEsc: (commands: string[]) =>
@@ -382,7 +382,7 @@ export const hints = {
     "Opens the agent's own sign-in in a terminal tab of this conversation, with its profile, so a profile with an account of its own signs that one in. Once it says you are signed in, send your message again.",
   queuedGrip: "Drag to change the order queued messages go out in: they leave from the top.",
   queuedDelivery: "How this message goes out: into the running turn once the agent's tools finish, or after the turn ends. Click to switch.",
-  steerMessage: "Adds the message to the running turn: Claude Code reads it at once, cutting off what it is writing, or, while it runs tools, as soon as they finish. A subagent it waits for doesn't hold the message back: the subagent goes on in the background. pi reads it once it finishes writing or running its tools.",
+  steerMessage: "Adds the message to the running turn: Claude Code reads it at once, cutting off what it is writing, or, while it runs tools, as soon as they finish. A subagent it waits for doesn't hold the message back: the subagent goes on in the background. pi reads it once it finishes writing or running its tools. Antigravity waits for running tools and subagents to finish, stops the turn cleanly, and sends the message right away.",
   afterTurnMessage: "Keeps the message until the running turn ends (or you press Stop), then sends it as your next message.",
   spellCheck: "Underlines misspelled words in the message boxes. Right-click one for suggestions. In the macOS and Linux desktop apps it also turns spell checking on or off for the app's other text fields. Outside the Linux desktop app, your browser or system chooses the spelling languages.",
   messageBox: "Formats as you type turns **bold**, *italic*, ~~strike~~, `code`, ``` code blocks, > quotes and - lists into formatting as you type them, as in Slack; ⌘B, ⌘I, ⌘⇧X and ⌘E format a selection. The agent gets the same markdown either way.",
@@ -399,7 +399,7 @@ export const hints = {
   formatQuote: "Quote, or start a line with > and a space",
   formatCodeBlock: "Code block, or type ``` at the start of a line. Enter adds a line, ↓ at its end steps out, ⌘Enter (Ctrl+Enter) sends.",
   escStops:
-    "What Esc in the message box does while the agent works: stops the turn right away, stops it when pressed a second time within two seconds, or does nothing. The Stop button stops at once. With an agent that can't take your messages while it works, such as opencode or Antigravity, both ask first while it runs a command, as stopping ends the command too.",
+    "What Esc in the message box does while the agent works: stops the turn right away, stops it when pressed a second time within two seconds, or does nothing. The Stop button stops at once. With an agent whose stopping ends the command it runs, such as opencode, Copilot or Antigravity, both ask first while it runs a command.",
   enterWhileBusy: "What Enter does with a message while the agent works; ⌥Enter (Alt+Enter) does the other. With opencode, messages always wait for the turn to end.",
   openFile:
     "Opens the file in the program the host's system uses for it, on the machine Mirador runs on. A script opens as text, in the program Settings › Files and links choose. A program does not open. On another computer or a phone, the file shows on the canvas there instead, and can be downloaded.",

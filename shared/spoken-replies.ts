@@ -15,7 +15,7 @@ export function spokenTurn(events: StoredEvent[], afterSeq: number): SpokenTurn 
   const since = events.filter(({ seq }) => seq > afterSeq);
   const asked = since.findIndex(({ event }) => event.type === "user-message");
   if (asked === -1) return "going-on";
-  const ended = since.slice(asked + 1).find(({ event }) => event.type === "turn-end" || event.type === "error");
+  const ended = since.slice(asked + 1).find(({ event }) => (event.type === "turn-end" && event.stoppedToSteer !== true) || event.type === "error");
   if (!ended) return "going-on";
   return ended.event.type === "turn-end" && ended.event.stopReason === "end_turn" ? "ended" : "stopped";
 }

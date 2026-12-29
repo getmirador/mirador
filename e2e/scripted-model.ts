@@ -321,7 +321,7 @@ export class ScriptedModel {
  */
 function shellCall(tools: string[], command: string): ToolCall {
   if (tools.includes("exec_command")) return { name: "exec_command", arguments: { cmd: command } };
-  if (tools.includes("run_command")) return { name: "run_command", arguments: { CommandLine: command, WaitMsBeforeAsync: 5000 } };
+  if (tools.includes("run_command")) return { name: "run_command", arguments: { CommandLine: command, WaitMsBeforeAsync: 20_000 } };
   const name = ["shell", "powershell"].find((tool) => tools.includes(tool)) ?? "bash";
   return { name, arguments: { command, description: "Run the scripted command" } };
 }

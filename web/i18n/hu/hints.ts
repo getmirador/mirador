@@ -71,7 +71,7 @@ export const hints: Messages["hints"] = {
     "Magától újraindítja a hostot, amint egy ágens sem dolgozik, így egyiket sem szakítja félbe. Addig minden megy tovább a szokásos módon, és bármikor visszavonhatod, vagy azonnal újraindíthatod a hostot. A Claude Code olyan köre, amely csak a válaszodra vár, nem tartja fel. A terminálok új shellként térnek vissza a korábbi kimenetük alatt.",
   stop: "Megkéri az ágenst, hogy állítsa le a körét. Ha néhány másodpercen belül nem áll le, ebből Kényszerített leállítás lesz, amely inkább az ágensfolyamatot állítja le; az ugyanazon a profilon futó többi beszélgetés ott folytatja, ahol abbahagyta.",
   stopEndsCommands: (commands: string[]) =>
-    `Megkéri az ágenst, hogy állítsa le a körét, és ezzel ${commands.length === 1 ? "a futó parancsa is leáll" : "a futó parancsai is leállnak"}:\n${commands.join("\n")}\n\nEz az ágens munka közben nem fogadja az üzeneteidet. A Leállítás előbb még egyszer rákérdez.`,
+    `Megkéri az ágenst, hogy állítsa le a körét, és ezzel ${commands.length === 1 ? "a futó parancsa is leáll" : "a futó parancsai is leállnak"}:\n${commands.join("\n")}\n\nA leállítás a futó parancsokat is megszakítja, ezért a Leállítás előbb még egyszer rákérdez.`,
   stopEndsCommandsArmed: (commands: string[]) =>
     `Kattints újra, vagy nyomj Entert, hogy leállítsd az ágenst, és vele ${commands.length === 1 ? "a futó parancsát" : "a futó parancsait"}:\n${commands.join("\n")}\n\nAz Esc tovább futni hagyja.`,
   stopEndsCommandsArmedByEsc: (commands: string[]) =>
@@ -400,7 +400,7 @@ export const hints: Messages["hints"] = {
   queuedGrip: "Húzd, hogy módosítsd a sorba állított üzenetek kimenési sorrendjét: felülről indulnak.",
   queuedDelivery: "Hogyan megy ki ez az üzenet: a futó körbe, amint az ágens eszközei végeztek, vagy a kör vége után. Kattints a váltáshoz.",
   steerMessage:
-    "Az üzenetet a futó körhöz adja: a Claude Code azonnal elolvassa, megszakítva, amit éppen ír, vagy ha eszközöket futtat, amint azok végeztek. Egy alágens, amelyre vár, nem tartja vissza az üzenetet: az alágens a háttérben dolgozik tovább. A pi akkor olvassa el, amikor befejezte az írást vagy az eszközei futtatását.",
+    "Az üzenetet a futó körhöz adja: a Claude Code azonnal elolvassa, megszakítva, amit éppen ír, vagy ha eszközöket futtat, amint azok végeztek. Egy alágens, amelyre vár, nem tartja vissza az üzenetet: az alágens a háttérben dolgozik tovább. A pi akkor olvassa el, amikor befejezte az írást vagy az eszközei futtatását. Az Antigravity megvárja a futó eszközök és alágensek befejezését, tisztán leállítja a kört, és azonnal elküldi az üzenetet.",
   afterTurnMessage: "Megtartja az üzenetet, amíg a futó kör véget nem ér (vagy meg nem nyomod a Leállítás gombot), majd a következő üzenetedként küldi el.",
   spellCheck: "Aláhúzza a hibásan írt szavakat az üzenetmezőkben. Jobb kattintással javaslatokat ad. A macOS-es és Linuxos asztali alkalmazásban az alkalmazás többi szövegmezőjében is be- vagy kikapcsolja a helyesírás-ellenőrzést. A Linuxos asztali alkalmazáson kívül a böngésző vagy a rendszer választja a helyesírási nyelveket.",
   messageBox:
@@ -419,7 +419,7 @@ export const hints: Messages["hints"] = {
   formatQuote: "Idézet, vagy kezdj egy sort > jellel és szóközzel",
   formatCodeBlock: "Kódblokk, vagy gépelj ```-t egy sor elején. Az Enter új sort ad hozzá, a végén a ↓ kilép belőle, a ⌘Enter (Ctrl+Enter) elküldi.",
   escStops:
-    "Mit tesz az Esc az üzenetmezőben, amíg az ágens dolgozik: azonnal leállítja a kört, két másodpercen belüli második nyomásra állítja le, vagy nem tesz semmit. A Leállítás gomb azonnal leállít. Ha az ágens munka közben nem fogadja az üzeneteidet, mint az opencode vagy az Antigravity, akkor amíg parancsot futtat, előbb mindkettő rákérdez, mert a leállítás a parancsot is leállítja.",
+    "Mit tesz az Esc az üzenetmezőben, amíg az ágens dolgozik: azonnal leállítja a kört, két másodpercen belüli második nyomásra állítja le, vagy nem tesz semmit. A Leállítás gomb azonnal leállít. Ha az ágens leállítása a futó parancsot is leállítja, mint az opencode, a Copilot vagy az Antigravity esetében, akkor amíg parancsot futtat, előbb mindkettő rákérdez.",
   enterWhileBusy: "Mit tesz az Enter egy üzenettel, amíg az ágens dolgozik; az ⌥Enter (Alt+Enter) a másikat teszi. Az opencode-dal az üzenetek mindig a kör végéig várnak.",
   openFile:
     "Megnyitja a fájlt abban a programban, amelyet a host rendszere használ hozzá, azon a gépen, amelyen a Mirador fut. Egy szkript szövegként nyílik meg, abban a programban, amelyet a Beállítások › Fájlok és linkek részben választasz. Egy programfájl nem nyílik meg. Másik számítógépen vagy telefonon a fájl ehelyett ott, a vásznon jelenik meg, és letölthető.",

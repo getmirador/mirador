@@ -317,6 +317,22 @@ export class AntigravitySubagentTracker {
     });
   }
 
+  hasActive(): boolean {
+    if (this.resumedRecipients.size > 0) return true;
+    for (const tracked of this.tracked.values()) {
+      if (tracked.emitted === null || tracked.emitted === "running") return true;
+    }
+    return false;
+  }
+
+  /** Drops an invocation that failed before its child started, so it does not block steering forever. */
+  noteFailed(toolCallId: string): void {
+    const tracked = this.tracked.get(toolCallId);
+    if (tracked && tracked.emitted === null && !tracked.seenRunning) {
+      this.tracked.delete(toolCallId);
+    }
+  }
+
   /** `agy`'s `session/cancel` stops the whole descendant tree and leaves rows `IDLE` with `killed = 0`, so record `stopped` directly. */
   noteCancelled(): AntigravitySubagentTransition[] {
     this.resumedRecipients.clear();
@@ -336,6 +352,7 @@ export class AntigravitySubagentTracker {
 
   /** A subagent no status came for by its turn's end shows how that turn ended, which a Stop in a later turn must not change. */
   noteTurnEnded() {
+    this.resumedRecipients.clear();
     for (const tracked of this.tracked.values()) tracked.emitted ??= "completed";
   }
 
@@ -358,6 +375,7 @@ export class AntigravitySubagentTracker {
     if (Action === "kill" && Array.isArray(ConversationIds)) {
       for (const id of ConversationIds) {
         if (typeof id !== "string") continue;
+        this.resumedRecipients.delete(id);
         const toolCallId = this.childToToolCall.get(id);
         const tracked = toolCallId ? this.tracked.get(toolCallId) : undefined;
         if (tracked) {
@@ -377,6 +395,7 @@ export class AntigravitySubagentTracker {
       return transitions;
     }
     if (Action === "kill_all") {
+      this.resumedRecipients.clear();
       for (const tracked of this.tracked.values()) {
         if (tracked.emitted === null || tracked.emitted === "running") {
           tracked.emitted = "killed";

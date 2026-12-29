@@ -47,6 +47,6 @@ export function stoppedMessage(events: StoredEvent[]): Turn | null {
   const latest = events.findLastIndex(({ event }) => event.type === "user-message" || event.type === "user-command");
   const message = events[latest];
   if (message?.event.type !== "user-message" || message.event.fromScript || message.event.fromPlugin) return null;
-  const stopped = events.slice(latest + 1).some(({ event }) => event.type === "turn-end" && event.stopReason === "cancelled");
+  const stopped = events.slice(latest + 1).some(({ event }) => event.type === "turn-end" && event.stopReason === "cancelled" && event.stoppedToSteer !== true);
   return stopped ? { seq: message.seq, text: message.event.text } : null;
 }

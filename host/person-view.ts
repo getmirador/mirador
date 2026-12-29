@@ -235,6 +235,7 @@ const EVENT_VIEWS: { [K in ConversationEvent["type"]]: EventView<K> } = {
     type: "turn-end",
     stopReason: event.stopReason,
     ...(event.cutShortByRestart && { cutShortByRestart: true }),
+    ...(event.stoppedToSteer && { stoppedToSteer: true as const }),
     ...measuresSeen(event),
   }),
   error: errorSeen,

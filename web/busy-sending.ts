@@ -7,8 +7,11 @@ export type EnterWhileBusy = "steer" | "after-turn";
 
 export const enterWhileBusyLabels: Record<EnterWhileBusy, string> = t.labels.enterWhileBusy;
 
-/** Claude Code, pi and Codex take messages into a running turn (ACP steering); opencode only between turns. */
-export const harnessSteers: Record<HarnessId, boolean> = { claude: true, opencode: false, pi: true, codex: true, copilot: false, antigravity: false, vibe: false, deepseek: false };
+/** Claude Code, pi and Codex take messages into a running turn (ACP steering); Antigravity cancels between steps to send them; the others wait for the turn to end. */
+export const harnessSteers: Record<HarnessId, boolean> = { claude: true, opencode: false, pi: true, codex: true, copilot: false, antigravity: true, vibe: false, deepseek: false };
+
+/** Whether Stop asks for confirmation while a shell command runs because stopping ends it (unlike harnesses that keep steering inside the turn). */
+export const harnessStopEndsCommands: Record<HarnessId, boolean> = { claude: false, opencode: true, pi: false, codex: false, copilot: true, antigravity: true, vibe: true, deepseek: true };
 
 const enterWhileBusy = storedChoice<EnterWhileBusy>("mirador-enter-while-busy", ["steer", "after-turn"], "steer");
 

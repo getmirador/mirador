@@ -869,4 +869,85 @@ describe("AntigravitySubagentTracker", () => {
       ),
     ).toEqual([{ toolCallId: "call_running", childSessionId: childRunning, status: "completed" }]);
   });
+
+  test("hasActive tracks pending, running, and resumed recipients and settles on completion or cancel", () => {
+    const childId = "child-active-flag";
+    const links = linksFor([{ toolCallId: "call_flag", childId, prompt: "Flag" }]);
+    const tracker = new AntigravitySubagentTracker();
+
+    expect(tracker.hasActive()).toBe(false);
+    tracker.noteInvoked("call_flag");
+    expect(tracker.hasActive()).toBe(true);
+
+    expect(tracker.reconcile([summaryRow({ conversationId: childId, status: "CASCADE_RUN_STATUS_RUNNING", stepCount: 2 })], links, parentSession, { turnEnded: true })).toEqual([
+      { toolCallId: "call_flag", childSessionId: childId, status: "running" },
+    ]);
+    expect(tracker.hasActive()).toBe(true);
+
+    expect(tracker.reconcile([summaryRow({ conversationId: childId, status: "CASCADE_RUN_STATUS_IDLE", stepCount: 3 })], links, parentSession, { turnEnded: false })).toEqual([
+      { toolCallId: "call_flag", childSessionId: childId, status: "completed" },
+    ]);
+    expect(tracker.hasActive()).toBe(false);
+
+    tracker.noteSentMessage(childId);
+    expect(tracker.hasActive()).toBe(true);
+    tracker.noteCancelled();
+    expect(tracker.hasActive()).toBe(false);
+
+    const unknownChild = "child-resumed-unknown";
+    tracker.noteSentMessage(unknownChild);
+    expect(tracker.hasActive()).toBe(true);
+    tracker.noteCancelled();
+    expect(tracker.hasActive()).toBe(false);
+  });
+
+  test("noteFailed drops an invocation only before its child has been seen running", () => {
+    const childId = "child-failed";
+    const links = linksFor([{ toolCallId: "call_fail_early", childId, prompt: "Early" }]);
+    const tracker = new AntigravitySubagentTracker();
+
+    tracker.noteInvoked("call_fail_early");
+    expect(tracker.hasActive()).toBe(true);
+    tracker.noteFailed("call_fail_early");
+    expect(tracker.hasActive()).toBe(false);
+
+    // Once the child has been seen running, noteFailed must not drop it.
+    tracker.noteInvoked("call_fail_early");
+    tracker.reconcile([summaryRow({ conversationId: childId, status: "CASCADE_RUN_STATUS_RUNNING", stepCount: 2 })], links, parentSession, { turnEnded: false });
+    tracker.noteFailed("call_fail_early");
+    expect(tracker.hasActive()).toBe(true);
+    expect(tracker.reconcile([summaryRow({ conversationId: childId, status: "CASCADE_RUN_STATUS_IDLE", stepCount: 3 })], links, parentSession, { turnEnded: false })).toEqual([
+      { toolCallId: "call_fail_early", childSessionId: childId, status: "completed" },
+    ]);
+    expect(tracker.hasActive()).toBe(false);
+  });
+
+  test("noteTurnEnded clears pending resumedRecipients so a send_message without a poll does not block future turns", () => {
+    const tracker = new AntigravitySubagentTracker();
+    tracker.noteSentMessage("child-never-polled");
+    expect(tracker.hasActive()).toBe(true);
+    tracker.noteTurnEnded();
+    expect(tracker.hasActive()).toBe(false);
+  });
+
+  test("noteManagedKill clears targeted resumedRecipients on kill and all resumedRecipients on kill_all", () => {
+    const tracker = new AntigravitySubagentTracker();
+    tracker.noteSentMessage("child-1");
+    tracker.noteSentMessage("child-2");
+    tracker.noteSentMessage("child-3");
+    expect(tracker.hasActive()).toBe(true);
+
+    tracker.noteManagedKill({ Action: "kill", ConversationIds: ["child-1"] });
+    expect(tracker.hasActive()).toBe(true);
+    tracker.noteManagedKill({ Action: "kill", ConversationIds: ["child-2"] });
+    expect(tracker.hasActive()).toBe(true);
+    tracker.noteManagedKill({ Action: "kill", ConversationIds: ["child-3"] });
+    expect(tracker.hasActive()).toBe(false);
+
+    tracker.noteSentMessage("child-a");
+    tracker.noteSentMessage("child-b");
+    expect(tracker.hasActive()).toBe(true);
+    tracker.noteManagedKill({ Action: "kill_all" });
+    expect(tracker.hasActive()).toBe(false);
+  });
 });

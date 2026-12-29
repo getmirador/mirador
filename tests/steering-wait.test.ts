@@ -23,13 +23,30 @@ describe("whatKeepsQueuedMessagesOut", () => {
   test("says what holds the queue, and when the agent cannot steer", () => {
     expect(whatKeepsQueuedMessagesOut({ ...free, queueHold: "the host is stopping" })).toBe("the host is stopping");
     expect(whatKeepsQueuedMessagesOut({ ...free, agentSteers: false })).toBe("its agent cannot take messages into a running turn");
+    expect(whatKeepsQueuedMessagesOut({ ...free, waitingForPrompt: true })).toBe("the turn's prompt has not gone out yet");
+    expect(whatKeepsQueuedMessagesOut({ ...free, pendingPermission: true })).toBe("a permission request is waiting for your answer");
+    expect(whatKeepsQueuedMessagesOut({ ...free, activeSubagent: true })).toBe("a subagent is still running");
   });
 
-  test("a missing session comes first, then an open tool call, then a held queue", () => {
-    const everything = { hasSession: false, ownToolCall: { toolCallId: "toolu_01", kind: null }, queueHold: "the host is stopping", agentSteers: false };
+  test("precedence is missing session, waiting for prompt, open tool call, pending permission, active subagent, held queue, agent cannot steer", () => {
+    const everything = {
+      hasSession: false,
+      waitingForPrompt: true,
+      ownToolCall: { toolCallId: "toolu_01", kind: null },
+      pendingPermission: true,
+      activeSubagent: true,
+      queueHold: "the host is stopping",
+      agentSteers: false,
+    };
     expect(whatKeepsQueuedMessagesOut(everything)).toBe("the conversation has no agent session");
-    expect(whatKeepsQueuedMessagesOut({ ...everything, hasSession: true })).toBe("the agent's own tool call toolu_01 is still open");
-    expect(whatKeepsQueuedMessagesOut({ ...everything, hasSession: true, ownToolCall: null })).toBe("the host is stopping");
+    expect(whatKeepsQueuedMessagesOut({ ...everything, hasSession: true })).toBe("the turn's prompt has not gone out yet");
+    expect(whatKeepsQueuedMessagesOut({ ...everything, hasSession: true, waitingForPrompt: false })).toBe("the agent's own tool call toolu_01 is still open");
+    expect(whatKeepsQueuedMessagesOut({ ...everything, hasSession: true, waitingForPrompt: false, ownToolCall: null })).toBe("a permission request is waiting for your answer");
+    expect(whatKeepsQueuedMessagesOut({ ...everything, hasSession: true, waitingForPrompt: false, ownToolCall: null, pendingPermission: false })).toBe("a subagent is still running");
+    expect(whatKeepsQueuedMessagesOut({ ...everything, hasSession: true, waitingForPrompt: false, ownToolCall: null, pendingPermission: false, activeSubagent: false })).toBe("the host is stopping");
+    expect(
+      whatKeepsQueuedMessagesOut({ ...everything, hasSession: true, waitingForPrompt: false, ownToolCall: null, pendingPermission: false, activeSubagent: false, queueHold: null }),
+    ).toBe("its agent cannot take messages into a running turn");
   });
 });
 

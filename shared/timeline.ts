@@ -589,6 +589,7 @@ class TimelineBuilder {
           const recap = turnRecapOf(at, event);
           return recap ? this.push(noticeBlock(origin, recap)) : undefined;
         }
+        if (event.stoppedToSteer) return;
         return this.push(noticeBlock(origin, { kind: "turn-ended", stopReason: event.stopReason }));
       case "error": {
         this.endTurn("cancelled");

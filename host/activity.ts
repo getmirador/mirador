@@ -39,6 +39,11 @@ export class OpenToolCalls {
     return this.titles.size;
   }
 
+  /** The oldest open tool call id, including subagent calls. */
+  oldest(): string | null {
+    return this.titles.keys().next().value ?? null;
+  }
+
   /** Of the open calls the agent made itself, leaving out those of its subagents, the one started first. */
   oldestOfMainAgent() {
     return [...this.titles.keys()].find((toolCallId) => !this.subagentCalls.has(toolCallId)) ?? null;

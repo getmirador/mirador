@@ -422,6 +422,9 @@ interface StoppedTurnContinued {
 /** What goes on once a profile switch is through: the turn it cut short in that session, or the stopped turn it was asked to continue. */
 type TurnToTakeUp = { cutShortIn: string | null } | { continuing: StoppedTurnContinued };
 
+/** Antigravity has no native ACP steering, so Mirador cancels between steps and immediately sends queued steer messages in the next turn. */
+export const steersBetweenStepsByCancel = (harness: HarnessId) => harness === "antigravity";
+
 interface PromptStart {
   imageIds?: string[];
   /** The person who wrote it. */
@@ -437,6 +440,10 @@ interface PromptStart {
   continuesTurn?: boolean;
   /** A message of the user's starts a turn of its own, so the files are snapshotted and that turn can be undone. */
   startsTurn?: boolean;
+  /** Additional queued steer messages sent together with the primary prompt as one turn. */
+  extraMessages?: QueuedMessage[];
+  /** Starts the steered continuation turn without emitting a second turn-started activity event. */
+  continuedFromSteer?: boolean;
 }
 
 /** Who wrote a new conversation's first message: a person, a script, or a plugin by its title. */
@@ -471,6 +478,8 @@ interface TurnInProgress {
    * then on was cut short by that stop, not given up on by the agent.
    */
   stoppedToCarryOn?: boolean;
+  /** The host stopped the turn between steps to send queued steering messages as the next turn. */
+  stoppedToSteer?: boolean;
   /** The stop found the turn waiting for its sandbox's folders, so it must not start at all. */
   stoppedWaitingForSandboxFolders?: boolean;
   /** The reply whose chunks last streamed, so the late chunks of a turn a stop cancelled can be recognised. */
@@ -3558,14 +3567,14 @@ export class ConversationService {
   async prompt(
     conversationId: string,
     text: string,
-    { imageIds = [], authorId, fromScript = false, fromMirador = false, fromPlugin, roomMessageId, broughtTaskId, writtenAt, answersQuestion, continuesTurn = false, startsTurn = false }: PromptStart = {},
+    { imageIds = [], authorId, fromScript = false, fromMirador = false, fromPlugin, roomMessageId, broughtTaskId, writtenAt, answersQuestion, continuesTurn = false, startsTurn = false, extraMessages = [], continuedFromSteer = false }: PromptStart = {},
   ) {
     const runtime = this.runtime(conversationId);
     this.promptCacheKeepAlive.disarm(conversationId);
     if (runtime.outsideTurn) await runtime.outsideTurn.settled;
     if (runtime.running) throw new HostProblemError({ code: "agent-still-working" });
-    if (isClearCommand(text)) return this.clearContext(conversationId);
-    if (isReloadCommand(text)) return this.reloadAgent(conversationId);
+    if (extraMessages.length === 0 && isClearCommand(text)) return this.clearContext(conversationId);
+    if (extraMessages.length === 0 && isReloadCommand(text)) return this.reloadAgent(conversationId);
     this.startAfreshOnChangedSetup(conversationId);
     this.leaveProcessStartedElsewhere(conversationId);
     runtime.running = true;
@@ -3584,11 +3593,12 @@ export class ConversationService {
     this.forgetUnseenTurnEnd(conversationId);
     this.forgetHeldTurnEnd(conversationId);
     this.retitleFromFirstMessage(conversationId, text);
-    const slashCommand = isSlashCommand(text);
-    const notes = slashCommand ? NO_NOTES : this.notesForAgent(conversationId, { fromUser: !fromScript && !fromMirador && !fromPlugin && !continuesTurn });
+    const slashCommand = extraMessages.length === 0 && isSlashCommand(text);
+    const fromUser = (!fromScript && !fromMirador && !fromPlugin && !continuesTurn) || extraMessages.some(isFromUser);
+    const notes = slashCommand ? NO_NOTES : this.notesForAgent(conversationId, { fromUser });
     if (!this.showsSandboxStart(conversationId)) this.setStatus(conversationId, "starting");
     this.store.turnStarted(conversationId);
-    this.hearActivity(conversationId, { kind: "turn-started" });
+    if (!continuedFromSteer) this.hearActivity(conversationId, { kind: "turn-started" });
     let pendingAdoptionError: unknown;
     let hasPendingAdoptionError = false;
     if (this.store.pendingAdoptionOf(conversationId)) {
@@ -3614,11 +3624,15 @@ export class ConversationService {
       },
       notes,
     );
+    for (const extra of extraMessages) {
+      this.appendUserMessage(conversationId, extra, NO_NOTES);
+    }
     if (turnSeq !== undefined) this.turnsHeard.turnStarted(conversationId, turnSeq);
     if (startsTurn && turnSeq !== undefined) await this.keepFilesOfTurn(conversationId, turnSeq);
     let response: acp.PromptResponse | undefined;
     let endedOnItsOwn: acp.PromptResponse | undefined;
     let sessionOpened = false;
+    let continuingWithSteer = false;
     try {
       await this.waitForSandboxFolders(conversationId);
       if (turn.stoppedWaitingForSandboxFolders) {
@@ -3634,6 +3648,9 @@ export class ConversationService {
         this.setStatus(conversationId, "running");
         const reintroducedToTheRoom = !slashCommand && this.takeRoomContextLost(runtime) && turnSeq !== undefined;
         const sent = reintroducedToTheRoom ? this.roomRules.reintroduced(conversationId, turnSeq, text) : text;
+        const combinedText = [sent, ...extraMessages.map((message) => message.text)].join("\n\n");
+        const combinedImageIds = [...imageIds, ...extraMessages.flatMap((message) => message.imageIds)];
+        const carriesAnAsk = isAskedFromCommandLine(text) || extraMessages.some((message) => isAskedFromCommandLine(message.text));
         const handover = reintroducedToTheRoom || slashCommand ? [] : this.handoverWords(conversationId, turnSeq);
         const canvasGuidance = this.canvasGuidanceOwed(conversationId, text);
         const heldAlerts = slashCommand ? [] : this.planUsageAlerts.heldIn(conversationId);
@@ -3643,7 +3660,7 @@ export class ConversationService {
           ...handover,
           ...(slashCommand ? [] : this.takeRestartWords(conversationId)),
           ...heldAlertWords,
-          ...(await this.promptContent(conversationId, withNotes(notes, sent), imageIds, isAskedFromCommandLine(text))),
+          ...(await this.promptContent(conversationId, withNotes(notes, combinedText), combinedImageIds, carriesAnAsk)),
           ...canvasGuidance,
         ];
         const conversationBeforePrompt = this.store.findConversation(conversationId);
@@ -3654,6 +3671,9 @@ export class ConversationService {
         const answered = harness.prompt(sessionId, prompt);
         this.planUsageAlerts.delivered(conversationId, heldAlerts);
         if (turn.stoppedBeforePrompt) this.cancel(conversationId).catch((error) => console.error(`stopping the turn of conversation ${conversationId} failed:`, error));
+        else if (steersBetweenStepsByCancel(conversationBeforePrompt.harness) && queuedBeforeSessionChange(runtime.queuedMessages).some((message) => !message.afterTurn)) {
+          this.steerQueuedMessages(conversationId);
+        }
         response = await answered;
         this.endComputerWork(conversationId);
         if (canvasGuidance.length > 0) runtime.owesCanvasGuidance = undefined;
@@ -3679,7 +3699,18 @@ export class ConversationService {
             this.notifyTurnEnded(conversationId, { error: errorReply });
           } else {
             endedOnItsOwn = response;
-            this.append(conversationId, { type: "turn-end", stopReason: response.stopReason, ...spent });
+            continuingWithSteer =
+              response.stopReason === "cancelled" &&
+              turn.stoppedToSteer === true &&
+              !this.stopping &&
+              !this.holdsQueue(runtime) &&
+              this.runnableSteerMessages(runtime).length > 0;
+            this.append(conversationId, {
+              type: "turn-end",
+              stopReason: response.stopReason,
+              ...(continuingWithSteer && { stoppedToSteer: true as const }),
+              ...spent,
+            });
             runtime.automaticContinues = 0;
             if (conversation.profileId !== null) this.limitedUntil.delete(conversation.profileId);
             this.notifyTurnEnded(conversationId, { stopReason: response.stopReason });
@@ -3708,9 +3739,10 @@ export class ConversationService {
       // to answer. A stop that interrupted the request may owe no reply, so a reply beginning in the
       // next turn waits for that turn to tell whose it is. A stop the agent waited on the user for
       // owes no reply, nor does one its own tools were busy with, nor a killed process. Its background subagents'
-      // tools don't count: they run on beside the turn.
+      // tools don't count: they run on beside the turn. A turn stopped to steer owes no reply either: its prompt
+      // answered cancelled, and the steered turn follows at once.
       runtime.cancelledReply =
-        response?.stopReason === "cancelled" && !turn.awaitedUser && (turn.lastReplyMessageId !== null || runtime.openToolCalls.oldestOfMainAgent() === null)
+        response?.stopReason === "cancelled" && !turn.stoppedToSteer && !turn.awaitedUser && (turn.lastReplyMessageId !== null || runtime.openToolCalls.oldestOfMainAgent() === null)
           ? { messageId: turn.lastReplyMessageId }
           : undefined;
       await this.returnUnansweredSteers(conversationId, runtime, turn.steered, endedOnItsOwn).catch((error: unknown) =>
@@ -3720,23 +3752,40 @@ export class ConversationService {
       runtime.antigravitySubagentTracker?.noteTurnEnded();
       if (runtime.subagentTasksAtWork.size === 0) this.stopAntigravitySubagentPoll(conversationId);
       this.announceRunningTurnsCount();
-      this.hearActivity(conversationId, { kind: "turn-ended", ended: turnEndedAs(endedOnItsOwn?.stopReason, runtime.killedOnPurpose === true || turn.stoppedWaitingForSandboxFolders === true) });
+      if (!continuingWithSteer) {
+        this.hearActivity(conversationId, { kind: "turn-ended", ended: turnEndedAs(endedOnItsOwn?.stopReason, runtime.killedOnPurpose === true || turn.stoppedWaitingForSandboxFolders === true) });
+      }
       runtime.killedOnPurpose = false;
       this.store.turnEnded(conversationId);
       if (turn.promptSent !== undefined) this.refreshAntigravityQuotas(conversationId, true);
-      if (sessionOpened || turn.stoppedWaitingForSandboxFolders) this.setStatus(conversationId, "idle");
+      if ((sessionOpened || turn.stoppedWaitingForSandboxFolders) && !continuingWithSteer) this.setStatus(conversationId, "idle");
       endTurn();
     }
-    this.turnIsOver(conversationId, turn, turnSeq, endedOnItsOwn);
+    this.turnIsOver(conversationId, turn, turnSeq, endedOnItsOwn, continuingWithSteer);
   }
 
   /** What follows a turn once it has ended, however it ended: the plugin that started it hears, and the queue moves on. */
-  private turnIsOver(conversationId: string, turn: TurnInProgress, turnSeq: number | undefined, endedOnItsOwn: acp.PromptResponse | undefined) {
-    if (endedOnItsOwn && !this.stopping && this.keepsCacheWarm(conversationId)) this.keepCacheWarmAfterTurn(conversationId, turn, endedOnItsOwn);
-    if (!this.stopping && !this.runtimes.get(conversationId)?.holdingQueue) this.deliverOwedReply(conversationId);
-    if (!this.stopping && turnSeq !== undefined) this.turnsHeard.turnEnded(conversationId, turnSeq);
+  private turnIsOver(conversationId: string, turn: TurnInProgress, turnSeq: number | undefined, endedOnItsOwn: acp.PromptResponse | undefined, continuingWithSteer = false) {
+    if (!continuingWithSteer) {
+      if (endedOnItsOwn && !this.stopping && this.keepsCacheWarm(conversationId)) this.keepCacheWarmAfterTurn(conversationId, turn, endedOnItsOwn);
+      if (!this.stopping && !this.runtimes.get(conversationId)?.holdingQueue) this.deliverOwedReply(conversationId);
+    }
+    const continuedTaskId = continuingWithSteer && turn.broughtTaskId !== undefined && this.broughtTasks.stillToRun(turn.broughtTaskId) ? turn.broughtTaskId : undefined;
+    let turnEndHeard = false;
+    if (!this.stopping && turnSeq !== undefined && continuedTaskId === undefined) {
+      this.turnsHeard.turnEnded(conversationId, turnSeq);
+      turnEndHeard = true;
+    }
     this.takeUpFolderChangesAfterTurn(conversationId);
-    if (!this.goOnAsDecided(conversationId)) this.sendNextQueuedMessage(conversationId);
+    if (!this.goOnAsDecided(conversationId)) {
+      this.sendNextQueuedMessage(conversationId, { preferSteer: turn.stoppedToSteer === true, continuedFromSteer: continuingWithSteer, continuedTaskId });
+    }
+    if (continuingWithSteer && !this.runtimes.get(conversationId)?.running) {
+      if (!turnEndHeard && !this.stopping && turnSeq !== undefined) this.turnsHeard.turnEnded(conversationId, turnSeq);
+      this.setStatus(conversationId, "idle");
+      this.hearActivity(conversationId, { kind: "turn-ended", ended: "stopped" });
+      if (!this.stopping && !this.runtimes.get(conversationId)?.holdingQueue) this.deliverOwedReply(conversationId);
+    }
     if (!this.nudgeAfterStall(conversationId, turn, endedOnItsOwn)) this.followUpOnCanvasUse(conversationId, turn, endedOnItsOwn);
     this.lookAtHeldFilesAgain(conversationId);
     this.leaveSandboxTurnedOff(conversationId);
@@ -4597,7 +4646,10 @@ export class ConversationService {
   /** The stop reaches the process the turn runs on, which a sandbox turned on or off since no longer picks. */
   async cancel(conversationId: string, { force = false } = {}): Promise<void> {
     const turn = this.runtimes.get(conversationId)?.turn;
-    if (turn) turn.stopping = true;
+    if (turn) {
+      turn.stopping = true;
+      turn.stoppedToSteer = false;
+    }
     this.endComputerWork(conversationId);
     if (force) return this.forceCancel(conversationId);
     const runtime = this.runtime(conversationId);
@@ -6408,7 +6460,11 @@ export class ConversationService {
     if (status === "running") subagentTasksAtWork.add(toolCallId);
     else if (isSubagentTaskEnd(status)) {
       subagentTasksAtWork.delete(toolCallId);
-      if (subagentTasksAtWork.size > 0 || runtime.running) return;
+      if (runtime.running) {
+        if (!this.hasActiveAntigravitySubagents(runtime)) this.steerQueuedMessages(conversationId);
+        return;
+      }
+      if (subagentTasksAtWork.size > 0) return;
       this.stopAntigravitySubagentPoll(conversationId);
       this.stopOwnProcessOnceIdle(conversationId);
       this.restartOutdatedAgentsNowIdle();
@@ -6547,14 +6603,19 @@ export class ConversationService {
     if (tracksInDb) {
       const info = links.toolCallInfo(update.toolCallId);
       if (info?.name === "invoke_subagent") {
-        this.ensureAntigravitySubagentTracker(conversationId).noteInvoked(update.toolCallId);
-        this.ensureAntigravitySubagentPoll(conversationId);
+        if (update.status === "failed") {
+          runtime.antigravitySubagentTracker?.noteFailed(update.toolCallId);
+          if (runtime.running && !this.hasActiveAntigravitySubagents(runtime)) this.steerQueuedMessages(conversationId);
+        } else {
+          this.ensureAntigravitySubagentTracker(conversationId).noteInvoked(update.toolCallId);
+          this.ensureAntigravitySubagentPoll(conversationId);
+        }
       } else if (isChildCall) {
         this.ensureAntigravitySubagentPoll(conversationId);
       }
       if (info?.name === "send_message" && update.status === "completed" && prevStatus !== "completed") {
         const { Recipient } = (info.rawInput ?? {}) as { Recipient?: unknown };
-        if (typeof Recipient === "string") {
+        if (typeof Recipient === "string" && Recipient !== conversation.acpSessionId) {
           this.ensureAntigravitySubagentTracker(conversationId).noteSentMessage(Recipient);
           this.ensureAntigravitySubagentPoll(conversationId);
         }
@@ -6854,14 +6915,24 @@ export class ConversationService {
   private async steerWhileNoToolRuns(conversationId: string) {
     const runtime = this.runtime(conversationId);
     const { harness } = runtime;
-    const sessionId = this.get(conversationId).acpSessionId;
-    if (!runtime.running) return;
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation || !runtime.running) return;
+    const sessionId = conversation.acpSessionId;
     const hasSession = harness !== undefined && sessionId !== null;
+    const initialTurn = runtime.turn;
+    const nativeSteer = (await harness?.canSteer()) ?? false;
+    if (!runtime.running || runtime.turn !== initialTurn || runtime.harness !== harness || this.store.findConversation(conversationId)?.acpSessionId !== sessionId) return;
+    const cancelSteer = !nativeSteer && steersBetweenStepsByCancel(conversation.harness);
+    const agentSteers = nativeSteer || cancelSteer;
+    if (cancelSteer && runtime.turn?.stopping) return;
     const keptOutBy = whatKeepsQueuedMessagesOut({
       hasSession,
-      ownToolCall: this.oldestOwnToolCall(runtime),
+      waitingForPrompt: cancelSteer && !runtime.turn?.promptSent,
+      ownToolCall: this.oldestToolCallForSteer(runtime, cancelSteer),
+      pendingPermission: cancelSteer && runtime.pendingPermissions.size > 0,
+      activeSubagent: cancelSteer && this.hasActiveAntigravitySubagents(runtime),
       queueHold: this.whatHoldsQueue(runtime),
-      agentSteers: (await harness?.canSteer()) ?? false,
+      agentSteers,
     });
     const messages = queuedBeforeSessionChange(runtime.queuedMessages).filter((message) => !message.afterTurn);
     this.logWhatKeepsQueuedMessagesOut(conversationId, runtime, messages.length > 0 ? keptOutBy : null);
@@ -6869,6 +6940,34 @@ export class ConversationService {
     const { turn } = runtime;
     if (!hasSession && first && turn) turn.steersAtAgentsNextStep = true;
     if (keptOutBy !== null || !harness || !sessionId || !first) return;
+    if (cancelSteer) {
+      if (
+        !runtime.running ||
+        !turn ||
+        turn.ended ||
+        turn.stopping ||
+        turn.promptSent === undefined ||
+        runtime.pendingPermissions.size > 0 ||
+        this.holdsQueue(runtime) ||
+        this.oldestToolCallForSteer(runtime, true) !== null ||
+        this.hasActiveAntigravitySubagents(runtime) ||
+        !queuedBeforeSessionChange(runtime.queuedMessages).some((message) => !message.afterTurn)
+      ) {
+        return;
+      }
+      turn.stopping = true;
+      turn.stoppedToSteer = true;
+      try {
+        await harness.cancel(sessionId);
+      } catch (error) {
+        if (turn.stoppedToSteer) {
+          turn.stopping = false;
+          turn.stoppedToSteer = false;
+        }
+        console.error(`cancelling the turn of conversation ${conversationId} to steer queued messages failed:`, error);
+      }
+      return;
+    }
     this.setQueue(conversationId, runtime, runtime.queuedMessages.filter((message) => !messages.includes(message)));
     this.publish(this.get(conversationId));
     const notes = this.notesForAgent(conversationId, { fromUser: messages.some(isFromUser) });
@@ -6899,6 +6998,22 @@ export class ConversationService {
     await this.returnUnansweredSteers(conversationId, runtime, [steered]);
     this.sendNextQueuedMessage(conversationId);
     this.settleHeldTurnEnd(conversationId);
+  }
+
+  private runnableSteerMessages(runtime: Runtime) {
+    return queuedBeforeSessionChange(runtime.queuedMessages).filter(
+      (message) => !message.afterTurn && (message.broughtTaskId === undefined || this.broughtTasks.stillToRun(message.broughtTaskId)),
+    );
+  }
+
+  private hasActiveAntigravitySubagents(runtime: Runtime): boolean {
+    return runtime.subagentTasksAtWork.size > 0 || (runtime.antigravitySubagentTracker?.hasActive() ?? false);
+  }
+
+  private oldestToolCallForSteer(runtime: Runtime, cancelSteer: boolean) {
+    if (!cancelSteer) return this.oldestOwnToolCall(runtime);
+    const toolCallId = runtime.openToolCalls.oldest();
+    return toolCallId === null ? null : { toolCallId, kind: runtime.openToolCalls.kindOf(toolCallId) };
   }
 
   private oldestOwnToolCall({ openToolCalls, harness, settingsDisableBackgroundTasks }: Runtime) {
@@ -7202,6 +7317,7 @@ export class ConversationService {
       if (this.store.hasConversation(conversationId)) this.publish(this.get(conversationId));
       if (roomId) this.roomRules.waitingChanged(roomId);
       answered(optionId);
+      if (runtime.running && runtime.pendingPermissions.size === 0) this.steerQueuedMessages(conversationId);
     };
     const request = pendingPermission(permissionId, waiting.asked, { toolCall, options, computer });
     runtime.pendingPermissions.set(permissionId, { ...waiting, settle, request, at: Date.now() });
@@ -7527,10 +7643,41 @@ export class ConversationService {
   }
 
   /** A turn that started meanwhile, e.g. while a /clear opened the fresh session, sends the queue on once it ends; a task no longer to run is left out. */
-  private sendNextQueuedMessage(conversationId: string): void {
+  private sendNextQueuedMessage(
+    conversationId: string,
+    { preferSteer = false, continuedFromSteer = false, continuedTaskId }: { preferSteer?: boolean; continuedFromSteer?: boolean; continuedTaskId?: string } = {},
+  ): void {
     const runtime = this.store.hasConversation(conversationId) ? this.runtime(conversationId) : undefined;
-    const [next, ...rest] = runtime?.queuedMessages ?? [];
-    if (!runtime || !next || runtime.running || this.holdsQueue(runtime)) return;
+    if (!runtime || runtime.queuedMessages.length === 0 || runtime.running || this.holdsQueue(runtime)) return;
+    if (preferSteer) {
+      const steerMessages = queuedBeforeSessionChange(runtime.queuedMessages).filter((message) => !message.afterTurn);
+      if (steerMessages.length > 0) {
+        this.setQueue(conversationId, runtime, runtime.queuedMessages.filter((message) => !steerMessages.includes(message)));
+        const runnable = steerMessages.filter((message) => message.broughtTaskId === undefined || this.broughtTasks.stillToRun(message.broughtTaskId));
+        if (runnable.length === 0) {
+          this.publish(this.get(conversationId));
+          return this.sendNextQueuedMessage(conversationId);
+        }
+        const [first, ...extraMessages] = runnable;
+        this.prompt(conversationId, first!.text, {
+          imageIds: first!.imageIds,
+          authorId: first!.authorId,
+          fromScript: first!.fromScript,
+          fromMirador: first!.fromMirador,
+          fromPlugin: first!.fromPlugin,
+          roomMessageId: first!.roomMessageId,
+          broughtTaskId: first!.broughtTaskId ?? continuedTaskId,
+          writtenAt: first!.writtenAt,
+          answersQuestion: first!.answersQuestion,
+          startsTurn: true,
+          ...(continuedFromSteer && { continuedFromSteer }),
+          ...(extraMessages.length > 0 && { extraMessages }),
+        }).catch(() => {});
+        return;
+      }
+    }
+    const [next, ...rest] = runtime.queuedMessages;
+    if (!next) return;
     this.setQueue(conversationId, runtime, rest);
     if (next.broughtTaskId !== undefined && !this.broughtTasks.stillToRun(next.broughtTaskId)) {
       this.publish(this.get(conversationId));
@@ -8003,8 +8150,11 @@ function turnRequestWithin(events: StoredEvent[], wholeLog: StoredEvent[]): Turn
 
 interface SteeringState {
   hasSession: boolean;
+  waitingForPrompt?: boolean;
   /** An open tool call of the agent's own that started no subagent: its id, and its kind when the agent said. */
   ownToolCall: { toolCallId: string; kind: acp.ToolKind | null } | null;
+  pendingPermission?: boolean;
+  activeSubagent?: boolean;
   queueHold: string | null;
   agentSteers: boolean;
 }
@@ -8013,9 +8163,12 @@ interface SteeringState {
 const TOOL_CALL_OPENED_MEANWHILE = "a tool call of the agent's own opened meanwhile";
 
 /** Why messages queued while a turn runs cannot join it now, or null when they can. Names a tool call by its id and kind, as its title can hold a secret. */
-export function whatKeepsQueuedMessagesOut({ hasSession, ownToolCall, queueHold, agentSteers }: SteeringState): string | null {
+export function whatKeepsQueuedMessagesOut({ hasSession, waitingForPrompt, ownToolCall, pendingPermission, activeSubagent, queueHold, agentSteers }: SteeringState): string | null {
   if (!hasSession) return "the conversation has no agent session";
+  if (waitingForPrompt) return "the turn's prompt has not gone out yet";
   if (ownToolCall) return `the agent's own tool call ${ownToolCall.toolCallId}${ownToolCall.kind ? ` (${ownToolCall.kind})` : ""} is still open`;
+  if (pendingPermission) return "a permission request is waiting for your answer";
+  if (activeSubagent) return "a subagent is still running";
   if (queueHold) return queueHold;
   if (!agentSteers) return "its agent cannot take messages into a running turn";
   return null;

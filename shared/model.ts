@@ -1051,8 +1051,8 @@ export type ConversationEvent =
    */
   | { type: "permission"; permissionId: string; toolCall: ToolCallUpdate; options: PermissionOption[]; edits?: EditDiff[]; computer?: ComputerRequest }
   | { type: "permission-resolved"; permissionId: string; optionId: string | null }
-  /** `cutShortByRestart`: the host came back up with nobody answering the turn, so it ended without a reply. */
-  | ({ type: "turn-end"; stopReason: StopReason; cutShortByRestart?: true } & TurnSpend)
+  /** `cutShortByRestart`: the host came back up with nobody answering the turn, so it ended without a reply. `stoppedToSteer`: the host stopped the turn between steps to send queued steering messages. */
+  | ({ type: "turn-end"; stopReason: StopReason; cutShortByRestart?: true; stoppedToSteer?: true } & TurnSpend)
   /**
    * `agent`: the conversation moved to another agent. `freshSession`: it moved to a profile that keeps the agent's
    * sessions in another folder, so the agent starts a fresh session of its own. `handsOver`: it had begun, so the agent

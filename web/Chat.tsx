@@ -40,7 +40,7 @@ import type { VoiceEngineStatus } from "../shared/voice-engine.ts";
 import type { ClientMessage } from "../shared/protocol.ts";
 import { parseAnsi, plainTextOf } from "./ansi.ts";
 import { ESC_AGAIN_MS, escapeAction, useEscStops, type EscStops } from "./esc-stop.ts";
-import { harnessSteers, useEnterWhileBusy, type EnterWhileBusy } from "./busy-sending.ts";
+import { harnessSteers, harnessStopEndsCommands, useEnterWhileBusy, type EnterWhileBusy } from "./busy-sending.ts";
 import { besideThePage, connection } from "./connection.ts";
 import { useMayAskForComputer } from "./computer-control.ts";
 import { computerRequestTitle } from "./computer-request.ts";
@@ -1801,7 +1801,7 @@ const queuedMessagesGoOut: Record<HarnessId, string> = {
   pi: words.queue.goOutWithSteering,
   codex: words.queue.goOutWithSteering,
   copilot: words.queue.goOutAfterTurn,
-  antigravity: words.queue.goOutAfterTurn,
+  antigravity: words.queue.goOutWithSteering,
   vibe: words.queue.goOutAfterTurn,
   deepseek: words.queue.goOutAfterTurn,
 };
@@ -2445,7 +2445,7 @@ function Composer({
   const { enabled: spellCheck } = useSpellCheck();
   const enterWhileBusy = useEnterWhileBusy();
   const canSteer = harnessSteers[conversation.harness];
-  const commandsStopEnds = canSteer ? [] : (conversation.activity?.commands ?? []);
+  const commandsStopEnds = harnessStopEndsCommands[conversation.harness] ? (conversation.activity?.commands ?? []) : [];
   const asksBeforeStopping = busy && stopStage === "idle" && commandsStopEnds.length > 0;
   const [stopConfirmRequest, setStopConfirmRequest] = useState<object | null>(null);
   const escStops = useEscStops();

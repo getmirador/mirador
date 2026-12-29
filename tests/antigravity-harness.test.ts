@@ -14,7 +14,7 @@ import { harnessRewinds, type Profile } from "../shared/model.ts";
 import { antigravityMcpToolName, readableToolTitle } from "../shared/tool-title.ts";
 import type { SessionUpdate } from "@agentclientprotocol/sdk/unstable";
 import { buildTimeline } from "../shared/timeline.ts";
-import { harnessSteers } from "../web/busy-sending.ts";
+import { harnessSteers, harnessStopEndsCommands } from "../web/busy-sending.ts";
 import { fakeProgram } from "./fake-program.ts";
 
 const skipOnWindows = process.platform === "win32" ? test.skip : test;
@@ -113,9 +113,10 @@ test("an Antigravity in a room hears no rule for jobs left running, as Claude Co
   expect(appendixOf("often", { canvasAssetsOrigin: origin, inRoom: true })).not.toContain("# Jobs left running");
 });
 
-test("Antigravity neither rewinds nor takes messages into a running turn", () => {
+test("Antigravity does not rewind, steers between steps, and confirms Stop while a command runs", () => {
   expect(harnessRewinds.antigravity).toBe(false);
-  expect(harnessSteers.antigravity).toBe(false);
+  expect(harnessSteers.antigravity).toBe(true);
+  expect(harnessStopEndsCommands.antigravity).toBe(true);
 });
 
 test("Antigravity's name for a canvas tool, mcp_canvas_<tool>, reads as the canvas tool", () => {

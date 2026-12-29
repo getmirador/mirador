@@ -52,7 +52,10 @@ export function answerSpan(events: StoredEvent[], after?: number): AnswerSpan | 
   const asks = turnMarks.filter(({ event }) => isAsk(event));
   const asked = after === undefined ? asks.at(-1) : asks.find(({ seq }) => seq > after);
   if (!asked) return null;
-  const startsATurn = (index: number) => endsTurnWithSpend(turnMarks[index - 1]!.event);
+  const startsATurn = (index: number) => {
+    const previous = turnMarks[index - 1]!.event;
+    return endsTurnWithSpend(previous) && !(previous.type === "turn-end" && previous.stoppedToSteer === true);
+  };
   const otherWork = turnMarks.find(({ seq, event }, index) => seq > asked.seq && isOtherWork(event) && startsATurn(index));
   return { from: asked.seq, until: otherWork?.seq ?? null };
 }
