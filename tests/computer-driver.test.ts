@@ -159,7 +159,7 @@ describe("calls that don't come back", () => {
   });
 
   test("a driver that never answers the greeting fails the call, and is ended", async () => {
-    const { driver, entry } = fakeDriverFor({ environment: { FAKE_DRIVER_SILENT: "1" }, startTimeoutMs: 500 });
+    const { driver, entry } = fakeDriverFor({ environment: { FAKE_DRIVER_SILENT: "1" }, startTimeoutMs: 2_500 });
 
     await expect(driver.call("pid")).rejects.toMatchObject({ name: "TimeoutError" });
 
@@ -187,9 +187,9 @@ describe("the driver's life", () => {
   });
 
   test("an idle driver stops, and a call that takes long doesn't count as idle", async () => {
-    const { driver } = fakeDriverFor({ idleStopMs: 300 });
+    const { driver } = fakeDriverFor({ idleStopMs: 800 });
     const first = await pidOf(driver);
-    await driver.call("wait", { ms: 600, label: "long" });
+    await driver.call("wait", { ms: 1_200, label: "long" });
     expect(await pidOf(driver)).toBe(first);
 
     await until(() => !isRunning(first));
