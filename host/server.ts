@@ -4249,7 +4249,6 @@ export function startServer(services: HostServices) {
   } satisfies RouteHandlers<typeof THIS_MACHINE_ROUTES>);
 
   function sendSnapshot(socket: BrowserSocket, earlySubscribed?: string) {
-    if (!claudeProgram.found || claudeProgram.tooOld) void lookUpClaudeProgram(store.claudeProgramSetting());
     const visibleConversations = pageOnHost(socket.data) ? conversations.list() : conversations.list().filter((conversation) => !isBroughtConversation(conversation));
     const snapshotConversations = socket.data.readsCompactSnapshot
       ? visibleConversations.map((conversation) => ({ ...conversation, configOptions: compactConfigOptions(conversation.configOptions) }))
@@ -4346,6 +4345,7 @@ export function startServer(services: HostServices) {
     hub.send(socket, voiceSettingsFor(socket));
     hub.send(socket, { type: "voice.engine", engine: voiceEngine.status() });
     hub.send(socket, { type: "computer.status", status: computerSetup.status() });
+    if (!claudeProgram.found || claudeProgram.tooOld) void lookUpClaudeProgram(store.claudeProgramSetting());
   }
 
   /** Who is in the room, in which role, changed: who is there, who confirms its questions and what waits for whom follow. */
