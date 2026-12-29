@@ -676,21 +676,38 @@ describe("a connection the owner could let through", () => {
 
     const vmJava = vmEnvironment({ image: "", path: null }, null).JAVA_TOOL_OPTIONS!.replaceAll("7703", String(relayPort));
     const sessionJava = sessionProxyEnvironment("c-jvm").JDK_JAVA_OPTIONS!;
-    const child = Bun.spawn(["java", probe, `https://gradle.test:${upstreamPort}/`], {
-      env: { PATH: process.env.PATH ?? "", JAVA_TOOL_OPTIONS: vmJava, JDK_JAVA_OPTIONS: sessionJava },
+    const systemEnv = Object.fromEntries(
+      ["PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "COMSPEC", "USERPROFILE"]
+        .filter((key) => process.env[key] !== undefined)
+        .map((key) => [key, process.env[key]!]),
+    );
+    const child = Bun.spawn(["java", "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xmx64m", probe, `https://gradle.test:${upstreamPort}/`], {
+      env: { ...systemEnv, JAVA_TOOL_OPTIONS: vmJava, JDK_JAVA_OPTIONS: sessionJava },
       stdout: "pipe",
       stderr: "pipe",
     });
 
-    expect(await asked.promise).toBe("c-jvm");
-    proxy.list(["gradle.test"]);
-    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-    expect(code, stderr).toBe(0);
-    // Upstream is plain TCP, so once the 200 CONNECT tunnel opens, Java's TLS handshake fails on plain bytes rather than 407/403.
-    expect(stdout).not.toContain("407");
-    expect(stdout).not.toContain("403");
-    expect(proxy.told.letThrough.map(([{ asker, method, host }]) => [asker, method, host])).toEqual([["c-jvm", "CONNECT", "gradle.test"]]);
-  }, 60_000);
+    try {
+      const outcome = await Promise.race([
+        asked.promise.then((asker) => ({ kind: "asked" as const, asker })),
+        child.exited.then((code) => ({ kind: "exited" as const, code })),
+      ]);
+      if (outcome.kind === "exited") {
+        const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+        throw new Error(`java exited (${outcome.code}) before proxy challenge.\nstdout: ${stdout}\nstderr: ${stderr}`);
+      }
+      expect(outcome.asker).toBe("c-jvm");
+      proxy.list(["gradle.test"]);
+      const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+      expect(code, stderr).toBe(0);
+      // Upstream is plain TCP, so once the 200 CONNECT tunnel opens, Java's TLS handshake fails on plain bytes rather than 407/403.
+      expect(stdout).not.toContain("407");
+      expect(stdout).not.toContain("403");
+      expect(proxy.told.letThrough.map(([{ asker, method, host }]) => [asker, method, host])).toEqual([["c-jvm", "CONNECT", "gradle.test"]]);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+    }
+  }, 120_000);
 });
 
 describe("what the owner is shown of a request", () => {

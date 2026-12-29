@@ -530,7 +530,7 @@ describe("installing, updating and removing while Mirador runs", () => {
   test("reloading a linked plugin runs what its checkout holds now", async () => {
     const checkout = canvasPlugin(aFolder(), "greet");
     const plugins = aFolder();
-    symlinkSync(checkout, join(plugins, "greet"));
+    symlinkSync(checkout, join(plugins, "greet"), "junction");
     const { running, installed } = await installedIn(plugins);
 
     write(checkout, { "words.ts": exporting("two") });
@@ -608,7 +608,8 @@ describe("what pages and agents hear of a change", () => {
 
     write(folder, { "words.ts": exporting("two") });
     await running.start(folder);
-    await Bun.sleep(50);
+    const deadline = Date.now() + 5_000;
+    while (tabs.length === 0 && Date.now() < deadline) await Bun.sleep(10);
     expect(heard).toEqual({ profileSettings: 0, toolLists: 0 });
     expect(latest("plugins.views")).toMatchObject({ pluginTitles: { greet: "greet" }, workspaceTabs: { greet: "greet" } });
     expect(tabs).toMatchObject([{ state: { said: "two" } }]);

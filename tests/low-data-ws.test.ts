@@ -143,6 +143,7 @@ beforeAll(async () => {
   mkdirSync(dataDir, { recursive: true });
   const seed = new Store(join(dataDir, "state.sqlite"));
   seed.setAvatarSetting(avatarDataUrl);
+  seed.setClaudeProgramSetting("no-such-claude-program");
   seed.insertWorkspace({ id: "w1", name: "project", path: root, defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
   for (const id of ["c1", "c2"]) {
     seed.insertConversation({

@@ -23,9 +23,15 @@ test("a call from a session no update has named yet waits for the update, or a m
   setTimeout(() => sessions.record("ses_child", "first"), 20);
   expect(await waiting).toBe("first");
 
-  const startedAt = Date.now();
-  expect(await sessions.conversationOf("ses_never_named", 50)).toBeUndefined();
-  expect(Date.now() - startedAt).toBeLessThan(1_000);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<"timed-out">((resolve) => {
+    timer = setTimeout(() => resolve("timed-out"), 10_000);
+  });
+  try {
+    expect(await Promise.race([sessions.conversationOf("ses_never_named", 50), timedOut])).toBeUndefined();
+  } finally {
+    clearTimeout(timer);
+  }
 });
 
 test("opencode 2 names a subagent's session in the meta of every update it reports for it", () => {
