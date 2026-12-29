@@ -230,7 +230,7 @@ class McpChild {
   }
 
   get hasEnded() {
-    return this.failure !== null || this.child.exitCode !== null || this.child.signalCode !== null;
+    return this.failure !== null || this.child.exitCode !== null || this.child.signalCode !== null || !isRunning(this.child.pid);
   }
 
   async handshake() {
