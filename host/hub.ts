@@ -1,7 +1,7 @@
 import type { ServerWebSocket } from "bun";
 import { deflateRawSync } from "node:zlib";
 import { isBroughtConversation, type ClientAddress, type DeviceConnection, type StoredEvent } from "../shared/model.ts";
-import { DEFLATED_MESSAGE_MIN_LENGTH } from "../shared/low-data.ts";
+import { DEFLATED_MESSAGE_MIN_LENGTH, type LowDataSubscription } from "../shared/low-data.ts";
 import type { NewerVersion } from "../shared/newer-version.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { appKey, type AppDocumentState, type AppStorageItems, type PluginUpdate } from "../shared/apps.ts";
@@ -59,6 +59,10 @@ export interface SocketData {
   roomSubscriptions: Set<string>;
   /** The socket's client reads long messages deflated, in binary frames. */
   readsDeflatedMessages: boolean;
+  /** The socket's client reads compact `configOptions` and omits `avatar` in snapshots. */
+  readsCompactSnapshot: boolean;
+  /** Early conversation subscription requested in the socket upgrade headers, sent before the snapshot. */
+  initialSubscription: { conversationId: string; lowData: LowDataSubscription } | null;
   /** The socket's page edits profiles, so it gets their environments and prelaunch commands. */
   readsProfileLaunch: boolean;
   /** The page asked for the first screen's accounts, so it hears how they change; older clients never ask. */
@@ -94,6 +98,8 @@ export const socketData = (
   readsDeflatedMessages = false,
   readsProfileLaunch = false,
   desktopAppCode: string | null = null,
+  readsCompactSnapshot = false,
+  initialSubscription: SocketData["initialSubscription"] = null,
 ): SocketData => ({
   role,
   deviceId,
@@ -107,6 +113,8 @@ export const socketData = (
   canvasAssetsOrigin,
   from,
   readsDeflatedMessages,
+  readsCompactSnapshot,
+  initialSubscription,
   readsProfileLaunch,
   desktopAppCode,
   followsGuidedStart: false,

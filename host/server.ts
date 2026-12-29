@@ -75,7 +75,8 @@ import { FileAlreadyThere } from "./canvas/save-to-project.ts";
 import { saveExportedSettings } from "./settings-file/save-export.ts";
 import { OutsideWorkspace } from "./changes.ts";
 import { extensionFor, isImageId } from "../shared/images.ts";
-import { DEFLATED_MESSAGES_HEADER, type LowDataSubscription } from "../shared/low-data.ts";
+import { compactConfigOptions } from "../shared/config-options.ts";
+import { COMPACT_SNAPSHOT_HEADER, DEFLATED_MESSAGES_HEADER, OPEN_CONVERSATION_HEADER, type LowDataSubscription } from "../shared/low-data.ts";
 import { movedBefore, sidebarIdsAfterMove } from "../shared/sidebar-order.ts";
 import { checkGroupMove, checkLanding, type SidebarNow } from "./sidebar-moves.ts";
 import { withChunksCoalesced } from "../shared/timeline.ts";
@@ -132,7 +133,7 @@ import { MAX_ROOM_GIF_BYTES, type RoomGifService } from "./room-gifs.ts";
 import { isRoomGifId, type GifSearchSettingsRequest } from "../shared/room-gifs.ts";
 import type { RoomEmojiStore } from "./room-emojis.ts";
 import { isRoomEmojiId, isRoomEmojiName, MAX_ROOM_CUSTOM_EMOJIS, MAX_ROOM_EMOJI_BYTES, type RoomCustomEmoji } from "../shared/room-emojis.ts";
-import { imagesOf, lowDataEvents, lowDataHistoryMessage, pageHistoryBefore, readersPageBefore, wholeToolOutput } from "./low-data.ts";
+import { imagesOf, lowDataEvents, lowDataHistoryMessage, pageHistoryBefore, readersPageBefore, waitingAskIn, wholeToolOutput } from "./low-data.ts";
 import { askFileResponse } from "./canvas/ask-files.ts";
 import { localImage } from "./local-images.ts";
 import { FileGrants, grantedFileResponse } from "./shown-files.ts";
@@ -1933,9 +1934,54 @@ export function startServer(services: HostServices) {
 
   const listedCanvas = (conversationId: string) => canvas.list(conversationId).map((item) => (item.kind === "plugin" ? canvasPlugins.listed(item) : item));
 
-  /** A phone that held events within the latest turns gets only what came after them; otherwise the latest turns, and earlier ones when it asks. */
-  const lowDataHistory = (conversationId: string, subscription: LowDataSubscription): ServerMessage =>
-    lowDataHistoryMessage(store, conversationId, listedCanvas(conversationId), subscription);
+  /** Strictly validates the JSON header used by phones to subscribe to a conversation before the snapshot arrives. */
+  function parseOpenConversationHeader(raw: string | null): SocketData["initialSubscription"] {
+    if (!raw) return null;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const { conversationId, lowData } = parsed as { conversationId?: unknown; lowData?: unknown };
+    if (typeof conversationId !== "string" || conversationId.length === 0) return null;
+    if (typeof lowData !== "object" || lowData === null || Array.isArray(lowData)) return null;
+    const { latestTurns, afterSeq, canvasChangedAfter, lazyCanvas } = lowData as {
+      latestTurns?: unknown;
+      afterSeq?: unknown;
+      canvasChangedAfter?: unknown;
+      lazyCanvas?: unknown;
+    };
+    if (typeof latestTurns !== "number" || !Number.isSafeInteger(latestTurns) || latestTurns <= 0) return null;
+    if (afterSeq !== undefined && (typeof afterSeq !== "number" || !Number.isSafeInteger(afterSeq) || afterSeq < 0)) return null;
+    if (canvasChangedAfter !== undefined && (typeof canvasChangedAfter !== "number" || !Number.isFinite(canvasChangedAfter))) return null;
+    if (lazyCanvas !== undefined && typeof lazyCanvas !== "boolean") return null;
+    return {
+      conversationId,
+      lowData: {
+        latestTurns,
+        ...(afterSeq !== undefined && { afterSeq }),
+        ...(canvasChangedAfter !== undefined && { canvasChangedAfter }),
+        ...(lazyCanvas !== undefined && { lazyCanvas }),
+      },
+    };
+  }
+
+  /** Subscribes a phone socket in low-data mode, sending any waiting ask ahead of lazy history so it renders first. */
+  function subscribeLowData(socket: BrowserSocket, conversationId: string, lowData: LowDataSubscription) {
+    socket.data.subscriptions.add(conversationId);
+    socket.data.lowDataSubscriptions.add(conversationId);
+    const items = listedCanvas(conversationId);
+    if (lowData.lazyCanvas) {
+      const ask = waitingAskIn(items);
+      const changedSince = lowData.afterSeq === undefined ? undefined : lowData.canvasChangedAfter;
+      if (ask && (changedSince === undefined || ask.updatedAt === undefined || ask.updatedAt >= changedSince)) {
+        hub.send(socket, { type: "canvas.upserted", item: ask });
+      }
+    }
+    hub.send(socket, lowDataHistoryMessage(store, conversationId, items, lowData));
+  }
 
   /** A page gets the newest turns first, a part at a time, and earlier ones as it asks. */
   function pageHistory(conversationId: string): ServerMessage {
@@ -1950,11 +1996,23 @@ export function startServer(services: HostServices) {
     if (signedIn instanceof Response) return signedIn;
     if (!isPageOrigin(request)) return new Response("forbidden origin", { status: 403 });
     const readsDeflatedMessages = request.headers.has(DEFLATED_MESSAGES_HEADER);
+    const readsCompactSnapshot = signedIn.isOwner && role === "page" && request.headers.has(COMPACT_SNAPSHOT_HEADER);
+    const initialSubscription = signedIn.isOwner && role === "page" ? parseOpenConversationHeader(request.headers.get(OPEN_CONVERSATION_HEADER)) : null;
     const { searchParams } = new URL(request.url);
     const readsProfileLaunch = signedIn.isOwner && searchParams.has(PROFILE_LAUNCH_PARAMETER);
     const desktopAppCode = role === "notifier" ? searchParams.get(DESKTOP_APP_CODE_PARAMETER) : null;
     if (!tunnelEnds.has(request)) rememberAddressUsed(request.headers.get("host"));
-    const data = socketData(role, signedIn, canvasAssetsOriginFor(request), clientAddressOf(request, server), readsDeflatedMessages, readsProfileLaunch, desktopAppCode);
+    const data = socketData(
+      role,
+      signedIn,
+      canvasAssetsOriginFor(request),
+      clientAddressOf(request, server),
+      readsDeflatedMessages,
+      readsProfileLaunch,
+      desktopAppCode,
+      readsCompactSnapshot,
+      initialSubscription,
+    );
     const upgraded = server.upgrade(request, { data });
     return upgraded ? undefined : new Response("upgrade failed", { status: 400 });
   }
@@ -2874,11 +2932,8 @@ export function startServer(services: HostServices) {
       case "conversation.move":
         return conversations.move(message.conversationId, message.beforeConversationId);
       case "conversation.subscribe":
+        if (message.lowData) return subscribeLowData(socket, message.conversationId, message.lowData);
         socket.data.subscriptions.add(message.conversationId);
-        if (message.lowData) {
-          socket.data.lowDataSubscriptions.add(message.conversationId);
-          return reply(lowDataHistory(message.conversationId, message.lowData));
-        }
         socket.data.lowDataSubscriptions.delete(message.conversationId);
         return reply(pageHistory(message.conversationId));
       case "conversation.unsubscribe":
@@ -2918,6 +2973,20 @@ export function startServer(services: HostServices) {
       case "tool-output.get": {
         const stored = store.findEvent(message.conversationId, message.seq);
         return reply({ type: "tool-output.got", requestId: message.requestId, content: stored ? wholeToolOutput(message.conversationId, stored) : [] });
+      }
+      case "canvas.item.get": {
+        const found = store.findCanvasItem(message.itemId);
+        const item = found?.conversationId === message.conversationId ? (found.kind === "plugin" ? canvasPlugins.listed(found) : found) : null;
+        return reply({ type: "canvas.item.got", requestId: message.requestId, conversationId: message.conversationId, item });
+      }
+      case "conversation.config-options.get": {
+        const conversation = store.findConversation(message.conversationId) ? conversations.get(message.conversationId) : undefined;
+        return reply({
+          type: "conversation.config-options.got",
+          requestId: message.requestId,
+          conversationId: message.conversationId,
+          configOptions: conversation?.configOptions ?? [],
+        });
       }
       case "conversation.prompt":
         conversations
@@ -4179,13 +4248,17 @@ export function startServer(services: HostServices) {
     "/settings-import/plugins/:offerId": { POST: installPluginForCommandLine, DELETE: discardPluginForCommandLine },
   } satisfies RouteHandlers<typeof THIS_MACHINE_ROUTES>);
 
-  function sendSnapshot(socket: BrowserSocket) {
+  function sendSnapshot(socket: BrowserSocket, earlySubscribed?: string) {
     if (!claudeProgram.found || claudeProgram.tooOld) void lookUpClaudeProgram(store.claudeProgramSetting());
+    const visibleConversations = pageOnHost(socket.data) ? conversations.list() : conversations.list().filter((conversation) => !isBroughtConversation(conversation));
+    const snapshotConversations = socket.data.readsCompactSnapshot
+      ? visibleConversations.map((conversation) => ({ ...conversation, configOptions: compactConfigOptions(conversation.configOptions) }))
+      : visibleConversations;
     hub.send(socket, {
       type: "snapshot",
       workspaces: store.listWorkspaces().filter(({ forBroughtAgents }) => !forBroughtAgents),
       workspaceGroups: store.listWorkspaceGroups(),
-      conversations: pageOnHost(socket.data) ? conversations.list() : conversations.list().filter((conversation) => !isBroughtConversation(conversation)),
+      conversations: snapshotConversations,
       rooms: rooms.list(),
       roomApprovals: rooms.allApprovals(),
       roomTasksWaiting: rooms.allTasksWaiting(),
@@ -4225,7 +4298,9 @@ export function startServer(services: HostServices) {
       gifSearch: roomGifs.setting(),
       mediaGenSettings: mediaGenSettingsValueFor(socket),
       mediaModels: mediaGen?.cachedModels() ?? null,
-      avatar: store.avatarSetting(),
+      avatar: socket.data.readsCompactSnapshot ? null : store.avatarSetting(),
+      ...(socket.data.readsCompactSnapshot && { compactSnapshot: true as const }),
+      ...(earlySubscribed && { earlySubscribed }),
       people: store.listPeople(),
       ownerId: store.ownerId(),
       you: socket.data.personId,
@@ -4358,8 +4433,27 @@ export function startServer(services: HostServices) {
 
   function socketOpened(socket: BrowserSocket) {
     hub.add(socket);
-    if (socket.data.role === "page") sendSnapshot(socket);
-    else {
+    if (socket.data.role === "page") {
+      const initial = socket.data.initialSubscription;
+      if (initial && socket.data.isOwner) {
+        const { conversationId, lowData } = initial;
+        const conversation = store.findConversation(conversationId) ? conversations.get(conversationId) : undefined;
+        if (conversation && (pageOnHost(socket.data) || !isBroughtConversation(conversation))) {
+          hub.send(socket, {
+            type: "conversation.upserted",
+            conversation: socket.data.readsCompactSnapshot
+              ? { ...conversation, configOptions: compactConfigOptions(conversation.configOptions) }
+              : conversation,
+          });
+          subscribeLowData(socket, conversationId, lowData);
+          sendSnapshot(socket, conversationId);
+        } else {
+          sendSnapshot(socket);
+        }
+      } else {
+        sendSnapshot(socket);
+      }
+    } else {
       desktopApp.connected(socket, socket.data.desktopAppCode);
       hub.send(socket, { type: "waiting.counted", ...conversations.waiting() });
       hub.send(socket, { type: "running-turns.counted", count: conversations.runningTurnsCount() });

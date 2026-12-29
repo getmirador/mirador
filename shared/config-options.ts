@@ -89,3 +89,23 @@ export function chosenEffort(configOptions: SessionConfigOption[]): string | nul
   const option = configOptions.find(({ category }) => category === "thought_level");
   return option ? String(option.currentValue) : null;
 }
+
+/**
+ * Strips full select option lists down to the active choice (plus the choice Claude Code's "default" stands for, when
+ * named in its description), so phones get identical results from `chosenModel`, `modelBehindDefault`, `ranOnOf` and
+ * `chosenEffort` without receiving every model in every conversation.
+ */
+export function compactConfigOptions(configOptions: SessionConfigOption[]): SessionConfigOption[] {
+  return configOptions.map((option) => {
+    if (option.type !== "select") return option;
+    const choices = flatSelectOptions(option);
+    const selected = choices.find(({ value }) => value === option.currentValue);
+    const kept: SessionConfigSelectOption[] = selected ? [selected] : [];
+    const named = option.currentValue === "default" ? selected?.description?.trim() : undefined;
+    if (named) {
+      const behindDefault = choices.find(({ value, name }) => value !== "default" && name === named);
+      if (behindDefault) kept.push(behindDefault);
+    }
+    return { ...option, options: kept };
+  });
+}

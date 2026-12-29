@@ -151,6 +151,8 @@ const EVERY_CLIENT_MESSAGE: Record<ClientMessage["type"], true> = {
   "room.started-from.load": true,
   "room.shared-page.load": true,
   "tool-output.get": true,
+  "canvas.item.get": true,
+  "conversation.config-options.get": true,
   "conversation.unsubscribe": true,
   "conversation.prompt": true,
   "conversation.cancel": true,

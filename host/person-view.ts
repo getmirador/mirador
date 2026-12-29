@@ -886,6 +886,8 @@ export function personView(
       return standIn === null ? [] : [{ ...message, conversationId: standIn, events: roomEventsSeen(message.events, scrubbingFor(message.conversationId)()) }];
     },
     "tool-output.got": HIDDEN,
+    "canvas.item.got": HIDDEN,
+    "conversation.config-options.got": HIDDEN,
     "conversation.found": HIDDEN,
     /** Only ever the answer to the page that asked, which the host let ask only of a conversation it reads, scrubbed of known secrets and host folders; masked again here as a backstop. */
     "tool-raw-output.got": (message) => [{ ...message, rawOutput: scrubbedRawOutput(message.rawOutput, NOTHING_KNOWN_TO_SCRUB()) }],

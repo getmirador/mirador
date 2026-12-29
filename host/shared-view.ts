@@ -428,6 +428,7 @@ const BASE_FIELDS = {
 const SHOW_FIELDS: { [K in keyof Required<ShowItem>]: FieldChoice } = {
   ...BASE_FIELDS,
   html: "shown",
+  bodyOnHost: "left-out",
   unverified: "left-out",
   errorsForAgent: "left-out",
   errorsHeard: "left-out",

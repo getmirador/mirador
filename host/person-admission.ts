@@ -223,6 +223,8 @@ const admissions: { [K in ClientMessage["type"]]: K extends PersonMessageType ? 
     return { type: "tool-raw-output.get", requestId, conversationId: conversationOf(person, conversationId), toolCallId };
   },
   "tool-output.get": OWNER_ONLY,
+  "canvas.item.get": OWNER_ONLY,
+  "conversation.config-options.get": OWNER_ONLY,
   /** Anyone in the room may ask; the host answers a person who read the share it began as, and, when the room shows it, anyone in it. */
   "room.started-from.load": ({ requestId, roomId, beforeSeq }, person) => {
     if (!isRequestId(requestId) || !(beforeSeq === undefined || isSeq(beforeSeq))) throw unreadable();

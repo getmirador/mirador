@@ -1,14 +1,63 @@
 import type { ContentBlock, SessionUpdate, ToolCallContent } from "@agentclientprotocol/sdk/unstable";
 import { canvasChangedSince, eventImagePath, rawOutputOnHost, shortenedMark, type LowDataSubscription } from "../shared/low-data.ts";
-import type { CanvasItem, StoredEvent } from "../shared/model.ts";
+import type { AskItem, CanvasItem, ShowItem, StoredEvent } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { withChunksCoalesced } from "../shared/timeline.ts";
 
 /** More tool output than a phone shows before its "Show more" stays on the host until asked for. */
 const KEPT_LINES = 20;
 const KEPT_CHARACTERS = 2_000;
+export const KEPT_INPUT_CHARACTERS = 2_000;
+const MAX_INPUT_DEPTH = 6;
+/** Older canvas items larger than this leave their bodies on the host when `lazyCanvas` is on. */
+export const LAZY_CANVAS_ITEM_BYTES = 16_384;
+/** The newest `show` item stays whole up to this size when `lazyCanvas` is on. */
+export const FRESH_SHOW_MAX_BYTES = 65_536;
 /** Unchanged lines kept around a tool's edit diff on mobile, so whole files don't cross the wire for small edits. */
 const DIFF_CONTEXT_LINES = 3;
+
+/** Recursively trims long strings inside arrays and plain objects while keeping keys and short metadata intact. */
+export function trimmedRawInput(value: unknown, depth = 0): unknown {
+  if (typeof value === "string") return value.length > KEPT_INPUT_CHARACTERS ? `${value.slice(0, KEPT_INPUT_CHARACTERS)}…` : value;
+  if (depth >= MAX_INPUT_DEPTH || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((entry) => trimmedRawInput(entry, depth + 1));
+  if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, trimmedRawInput(entry, depth + 1)]));
+}
+
+/** The newest canvas question still waiting for an answer, by `createdAt`. */
+export function waitingAskIn(items: CanvasItem[]): AskItem | undefined {
+  let newest: AskItem | undefined;
+  for (const item of items) {
+    if (item.kind === "ask" && item.status === "waiting" && (!newest || item.createdAt >= newest.createdAt)) newest = item;
+  }
+  return newest;
+}
+
+/**
+ * Replaces large older `show` and `plugin` canvas items with lightweight stubs (`bodyOnHost: true`) while protecting
+ * the newest waiting ask, its `shownBefore` pages, all asks/media, small items, and the newest `show` item up to
+ * `FRESH_SHOW_MAX_BYTES`.
+ */
+export function lowDataCanvas(items: CanvasItem[], context: CanvasItem[] = items): CanvasItem[] {
+  const waitingAsk = waitingAskIn(context);
+  let newestShow: ShowItem | undefined;
+  for (const item of context) {
+    if (item.kind === "show" && (!newestShow || item.createdAt >= newestShow.createdAt)) newestShow = item;
+  }
+  const protectedIds = new Set<string>();
+  if (waitingAsk) {
+    protectedIds.add(waitingAsk.id);
+    for (const id of waitingAsk.shownBefore ?? []) protectedIds.add(id);
+  }
+  if (newestShow && JSON.stringify(newestShow).length <= FRESH_SHOW_MAX_BYTES) protectedIds.add(newestShow.id);
+  return items.map((item): CanvasItem => {
+    if (item.kind === "ask" || item.kind === "media" || protectedIds.has(item.id)) return item;
+    if (JSON.stringify(item).length <= LAZY_CANVAS_ITEM_BYTES) return item;
+    if (item.kind === "show") return { ...item, html: "", bodyOnHost: true };
+    return { ...item, data: null, bodyOnHost: true };
+  });
+}
 
 type ImageBlock = Extract<ContentBlock, { type: "image" }>;
 type TextBlock = Extract<ContentBlock, { type: "text" }>;
@@ -110,9 +159,10 @@ function exitCodeOnly(rawOutput: unknown) {
 function lowDataUpdate(conversationId: string, seq: number, update: SessionUpdate): SessionUpdate {
   const linked = linkingImages(conversationId, seq, update);
   if (linked.sessionUpdate !== "tool_call" && linked.sessionUpdate !== "tool_call_update") return linked;
-  const { rawOutput, _meta, content, ...rest } = linked;
+  const { rawOutput, rawInput, _meta, content, ...rest } = linked;
   return {
     ...rest,
+    ...(rawInput !== undefined && { rawInput: trimmedRawInput(rawInput) }),
     ...(content && { content: shorteningContent(content, seq) }),
     ...exitCodeOnly(rawOutput),
     ...(_meta !== undefined && { _meta: withoutToolResponse(_meta) }),
@@ -216,17 +266,26 @@ export function lowDataHistoryMessage(
   source: LowDataEventSource,
   conversationId: string,
   canvas: CanvasItem[],
-  { latestTurns, afterSeq, canvasChangedAfter }: LowDataSubscription,
+  { latestTurns, afterSeq, canvasChangedAfter, lazyCanvas }: LowDataSubscription,
 ): Extract<ServerMessage, { type: "conversation.history" }> {
   const { fromSeq, hasEarlier } = source.latestTurns(conversationId, latestTurns);
   const missed = afterSeq !== undefined && afterSeq + 1 >= fromSeq ? source.eventsMissedAfter(conversationId, afterSeq) : null;
   if (missed) {
     const changedCanvas = canvasChangedAfter === undefined ? canvas : canvasChangedSince(canvas, canvasChangedAfter);
+    const canvasToSend = (() => {
+      if (lazyCanvas !== true) return changedCanvas;
+      const waitingAsk = waitingAskIn(canvas);
+      const shownBefore = waitingAsk?.shownBefore;
+      if (!shownBefore || shownBefore.length === 0) return lowDataCanvas(changedCanvas, canvas);
+      const included = new Set(changedCanvas.map(({ id }) => id));
+      const missingShownBefore = canvas.filter((item) => shownBefore.includes(item.id) && !included.has(item.id));
+      return lowDataCanvas([...missingShownBefore, ...changedCanvas], canvas);
+    })();
     const prior = missed.length === 0 ? [] : source.listEventsBetween(conversationId, source.turnStartOf(conversationId, afterSeq!), afterSeq! + 1);
     return {
       type: "conversation.history",
       conversationId,
-      canvas: changedCanvas,
+      canvas: canvasToSend,
       events: lowDataEvents(conversationId, withChunksCoalesced(missed, prior)),
       continuesAfter: afterSeq,
     };
@@ -234,7 +293,7 @@ export function lowDataHistoryMessage(
   return {
     type: "conversation.history",
     conversationId,
-    canvas,
+    canvas: lazyCanvas === true ? lowDataCanvas(canvas) : canvas,
     events: lowDataEvents(conversationId, withChunksCoalesced(source.listEventsFrom(conversationId, fromSeq))),
     hasEarlier,
   };

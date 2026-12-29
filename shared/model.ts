@@ -1231,6 +1231,8 @@ export interface CanvasItemBase {
 export interface ShowItem extends CanvasItemBase {
   kind: "show";
   html?: string;
+  /** Low-data history omits large bodies/data for older canvas items until `canvas.item.get` asks for them. */
+  bodyOnHost?: true;
   /** Shown while nobody viewed the conversation, so what its first view reports goes to the agent. */
   unverified?: boolean;
   /** Errors its first view reported, or it threw after it had drawn, which the agent hears of with the user's next message. */
@@ -1281,6 +1283,8 @@ export interface PluginCanvasItem extends CanvasItemBase {
   /** An item in the tab: how far along it is, on the tab's toggle. */
   count?: string;
   data: unknown;
+  /** Low-data history omits large bodies/data for older canvas items until `canvas.item.get` asks for them. */
+  bodyOnHost?: true;
   /** The user took it out of the tab; only publishing a new one brings one back. */
   dismissed?: boolean;
   /** When the agent last changed it in place, for the tab's toggle to flash. */

@@ -1056,6 +1056,8 @@ function applyServerMessage(state: AppState, message: ServerMessage): AppState {
     case "prompt-history.listed":
     case "mentions.suggested":
     case "tool-output.got":
+    case "canvas.item.got":
+    case "conversation.config-options.got":
     case "tool-raw-output.got":
     case "async-task.output.got":
     case "conversation.found":

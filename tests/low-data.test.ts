@@ -1,12 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import { connect } from "node:net";
 import { inflateRawSync } from "node:zlib";
-import type { SessionUpdate, ToolCallContent } from "@agentclientprotocol/sdk/unstable";
+import type { SessionConfigOption, SessionUpdate, ToolCallContent } from "@agentclientprotocol/sdk/unstable";
 import { Hub, socketData, webSocketCompression, type BrowserSocket } from "../host/hub.ts";
-import { imagesOf, lowDataEvent, lowDataEvents, lowDataHistoryMessage, pageEvent, wholeToolOutput } from "../host/low-data.ts";
+import {
+  FRESH_SHOW_MAX_BYTES,
+  imagesOf,
+  KEPT_INPUT_CHARACTERS,
+  LAZY_CANVAS_ITEM_BYTES,
+  lowDataCanvas,
+  lowDataEvent,
+  lowDataEvents,
+  lowDataHistoryMessage,
+  pageEvent,
+  trimmedRawInput,
+  waitingAskIn,
+  wholeToolOutput,
+} from "../host/low-data.ts";
 import { Store } from "../host/store.ts";
-import { canvasChangedSince, eventImagePath, isRawOutputOnHost, newestCanvasChange, rawOutputOnHost, shortenedOutputOf } from "../shared/low-data.ts";
-import type { CanvasItem, StoredEvent } from "../shared/model.ts";
+import { chosenEffort, chosenModel, compactConfigOptions, ranOnOf } from "../shared/config-options.ts";
+import { canvasChangedSince, eventImagePath, isCanvasBodyOnHost, isRawOutputOnHost, newestCanvasChange, rawOutputOnHost, shortenedOutputOf } from "../shared/low-data.ts";
+import type { AskItem, CanvasItem, PluginCanvasItem, ShowItem, StoredEvent } from "../shared/model.ts";
 import type { ServerMessage } from "../shared/protocol.ts";
 import { buildTimeline, type ToolBlock } from "../shared/timeline.ts";
 import { lineDiff } from "../web/diff.ts";
@@ -345,5 +359,296 @@ describe("webSocketCompression", () => {
     const finalBlock = (payload[0]! & 1) === 1;
     expect(finalBlock).toBe(false);
     expect(inflateRawSync(Buffer.concat([payload, Buffer.from([0, 0, 0xff, 0xff])]), { finishFlush: 2 }).toString()).toBe(message);
+  });
+});
+
+describe("compactConfigOptions", () => {
+  const fullModels = (currentValue: string, defaultDescription = "Claude Sonnet 4.5"): SessionConfigOption[] => [
+    {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue,
+      options: [
+        {
+          group: "Default",
+          name: "Default",
+          options: [{ value: "default", name: "Default", description: defaultDescription }],
+        },
+        {
+          group: "Claude",
+          name: "Claude",
+          options: [
+            { value: "sonnet", name: "Claude Sonnet 4.5", _meta: { copilotUsage: "1x", copilotPriceCategory: "medium" } },
+            { value: "opus", name: "Claude Opus 4.6", _meta: { copilotUsage: "5x", copilotPriceCategory: "high" } },
+          ],
+        },
+      ],
+    },
+    {
+      id: "effort",
+      name: "Effort",
+      category: "thought_level",
+      type: "select",
+      currentValue: "high",
+      options: [
+        { value: "low", name: "Low" },
+        { value: "high", name: "High" },
+        { value: "max", name: "Max" },
+      ],
+    },
+    { id: "fast", name: "Fast", type: "boolean", currentValue: true },
+  ];
+
+  test("keeps only the selected choice (and boolean options as-is) while preserving chosenModel, ranOnOf and chosenEffort", () => {
+    const full = fullModels("opus");
+    const compact = compactConfigOptions(full);
+    expect((compact[0] as Extract<SessionConfigOption, { type: "select" }>).options).toEqual([
+      { value: "opus", name: "Claude Opus 4.6", _meta: { copilotUsage: "5x", copilotPriceCategory: "high" } },
+    ]);
+    expect((compact[1] as Extract<SessionConfigOption, { type: "select" }>).options).toEqual([{ value: "high", name: "High" }]);
+    expect(compact[2]).toEqual({ id: "fast", name: "Fast", type: "boolean", currentValue: true });
+    expect(chosenModel(compact)).toEqual(chosenModel(full));
+    expect(ranOnOf(compact, null)).toEqual(ranOnOf(full, null));
+    expect(chosenEffort(compact)).toEqual(chosenEffort(full));
+  });
+
+  test("when model is default and its description names another choice, keeps both so modelBehindDefault and ranOnOf match", () => {
+    const full = fullModels("default", "Claude Sonnet 4.5");
+    const compact = compactConfigOptions(full);
+    expect((compact[0] as Extract<SessionConfigOption, { type: "select" }>).options).toEqual([
+      { value: "default", name: "Default", description: "Claude Sonnet 4.5" },
+      { value: "sonnet", name: "Claude Sonnet 4.5", _meta: { copilotUsage: "1x", copilotPriceCategory: "medium" } },
+    ]);
+    expect(chosenModel(compact)).toEqual(chosenModel(full));
+    expect(ranOnOf(compact, null)).toEqual(ranOnOf(full, null));
+    expect(chosenEffort(compact)).toEqual(chosenEffort(full));
+  });
+
+  test("returns an empty options array when currentValue is absent and preserves Claude model ids in default descriptions", () => {
+    const unknown = fullModels("removed-model");
+    expect((compactConfigOptions(unknown)[0] as Extract<SessionConfigOption, { type: "select" }>).options).toEqual([]);
+    expect(chosenModel(compactConfigOptions(unknown))).toEqual(chosenModel(unknown));
+
+    const idInDescription = fullModels("default", "claude-sonnet-4-5");
+    const compactId = compactConfigOptions(idInDescription);
+    expect((compactId[0] as Extract<SessionConfigOption, { type: "select" }>).options).toEqual([
+      { value: "default", name: "Default", description: "claude-sonnet-4-5" },
+    ]);
+    expect(ranOnOf(compactId, null)).toEqual(ranOnOf(idInDescription, null));
+  });
+});
+
+describe("trimmedRawInput", () => {
+  test("trims oversized strings inside plain objects and arrays while preserving metadata keys and stopping past depth 6", () => {
+    const huge = "x".repeat(KEPT_INPUT_CHARACTERS + 500);
+    const input = {
+      server: "canvas",
+      tool: "show",
+      ServerName: "canvas",
+      ToolName: "show",
+      command: "echo hi",
+      file_path: "/tmp/a.ts",
+      path: "a.ts",
+      description: "short",
+      subagent_type: "research",
+      run_in_background: true,
+      html: huge,
+      items: [huge, "short"],
+      d1: { d2: { d3: { d4: { d5: { d6: { tooDeep: huge } } } } } },
+    };
+    const trimmed = trimmedRawInput(input) as typeof input;
+    expect(trimmed.server).toBe("canvas");
+    expect(trimmed.tool).toBe("show");
+    expect(trimmed.ServerName).toBe("canvas");
+    expect(trimmed.ToolName).toBe("show");
+    expect(trimmed.command).toBe("echo hi");
+    expect(trimmed.file_path).toBe("/tmp/a.ts");
+    expect(trimmed.path).toBe("a.ts");
+    expect(trimmed.description).toBe("short");
+    expect(trimmed.subagent_type).toBe("research");
+    expect(trimmed.run_in_background).toBe(true);
+    expect(trimmed.html).toBe(`${"x".repeat(KEPT_INPUT_CHARACTERS)}…`);
+    expect(trimmed.items).toEqual([`${"x".repeat(KEPT_INPUT_CHARACTERS)}…`, "short"]);
+    expect(trimmed.d1.d2.d3.d4.d5.d6.tooDeep).toBe(huge);
+    // Original object stays untouched.
+    expect(input.html).toBe(huge);
+  });
+
+  test("lowDataEvent trims rawInput, lowDataEvents deduplicates trimmed rawInput, and pageEvent leaves it whole", () => {
+    const huge = "y".repeat(KEPT_INPUT_CHARACTERS + 250);
+    const events = [
+      stored(1, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Write", rawInput: { file_path: "a.ts", content: huge } }),
+      stored(2, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", rawInput: { file_path: "a.ts", content: huge } }),
+    ];
+    const reduced = lowDataEvents("c1", events);
+    expect(updateOf(reduced[0]!).rawInput).toEqual({ file_path: "a.ts", content: `${"y".repeat(KEPT_INPUT_CHARACTERS)}…` });
+    expect(updateOf(reduced[1]!).rawInput).toBeUndefined();
+    expect(updateOf(pageEvent(events[0]!)).rawInput).toEqual({ file_path: "a.ts", content: huge });
+    expect(updateOf(events[0]!).rawInput).toEqual({ file_path: "a.ts", content: huge });
+  });
+});
+
+describe("lowDataCanvas", () => {
+  const showItem = (id: string, createdAt: number, size: number, updatedAt = createdAt): ShowItem => ({
+    id,
+    conversationId: "c1",
+    kind: "show",
+    title: id,
+    status: "shown",
+    createdAt,
+    updatedAt,
+    html: `<p>${"a".repeat(size)}</p>`,
+  });
+  const pluginItem = (id: string, createdAt: number, size: number): PluginCanvasItem => ({
+    id,
+    conversationId: "c1",
+    kind: "plugin",
+    plugin: "review",
+    type: "review",
+    icon: "eye",
+    placement: "tab",
+    count: "3",
+    outcome: "approved",
+    title: id,
+    status: "shown",
+    createdAt,
+    updatedAt: createdAt + 1,
+    data: { body: "b".repeat(size) },
+  });
+  const askItem = (id: string, createdAt: number, status: AskItem["status"], shownBefore?: string[]): AskItem => ({
+    id,
+    conversationId: "c1",
+    kind: "ask",
+    title: id,
+    question: "Pick one?",
+    options: [{ label: "Yes" }, { label: "No" }],
+    status,
+    createdAt,
+    updatedAt: createdAt,
+    ...(shownBefore && { shownBefore }),
+  });
+
+  test("waitingAskIn returns the newest waiting ask by createdAt", () => {
+    const older = askItem("a1", 10, "waiting");
+    const newer = askItem("a2", 20, "waiting");
+    const answered = askItem("a3", 30, "answered");
+    expect(waitingAskIn([older, answered, newer])?.id).toBe("a2");
+    expect(waitingAskIn([answered])).toBeUndefined();
+  });
+
+  test("protects waiting ask, its shownBefore pages, small items, asks, media, and newest show <= 64 KB while stubbing heavy older items", () => {
+    const oldHeavyShow = showItem("old-show", 1, LAZY_CANVAS_ITEM_BYTES + 100);
+    const shownBeforeShow = showItem("before-show", 2, LAZY_CANVAS_ITEM_BYTES + 500);
+    const smallShow = showItem("small-show", 3, 200);
+    const heavyPlugin = pluginItem("old-plugin", 4, LAZY_CANVAS_ITEM_BYTES + 100);
+    const waiting = askItem("ask-wait", 5, "waiting", ["before-show"]);
+    const freshShow = showItem("fresh-show", 6, LAZY_CANVAS_ITEM_BYTES + 1000);
+    const media: CanvasItem = {
+      id: "m1",
+      conversationId: "c1",
+      kind: "media",
+      title: "img",
+      status: "shown",
+      createdAt: 7,
+      generationId: "g1",
+      generation: { id: "g1", kind: "image", prompt: "z".repeat(LAZY_CANVAS_ITEM_BYTES + 100) } as any,
+    };
+
+    const out = lowDataCanvas([oldHeavyShow, shownBeforeShow, smallShow, heavyPlugin, waiting, freshShow, media]);
+    const byId = new Map(out.map((item) => [item.id, item]));
+
+    expect(isCanvasBodyOnHost(byId.get("old-show")!)).toBe(true);
+    expect((byId.get("old-show") as ShowItem).html).toBe("");
+    expect(byId.get("old-show")!.updatedAt).toBe(oldHeavyShow.updatedAt);
+
+    expect(isCanvasBodyOnHost(byId.get("old-plugin")!)).toBe(true);
+    const stubbedPlugin = byId.get("old-plugin") as PluginCanvasItem;
+    expect(stubbedPlugin.data).toBeNull();
+    expect(stubbedPlugin.updatedAt).toBe(heavyPlugin.updatedAt);
+    expect(stubbedPlugin.placement).toBe("tab");
+    expect(stubbedPlugin.outcome).toBe("approved");
+    expect(stubbedPlugin.count).toBe("3");
+
+    expect(isCanvasBodyOnHost(byId.get("before-show")!)).toBe(false);
+    expect((byId.get("before-show") as ShowItem).html).toBe(shownBeforeShow.html);
+
+    expect(isCanvasBodyOnHost(byId.get("small-show")!)).toBe(false);
+    expect(isCanvasBodyOnHost(byId.get("fresh-show")!)).toBe(false);
+    expect(isCanvasBodyOnHost(byId.get("ask-wait")!)).toBe(false);
+    expect(isCanvasBodyOnHost(byId.get("m1")!)).toBe(false);
+  });
+
+  test("stubs even the newest show when it exceeds FRESH_SHOW_MAX_BYTES", () => {
+    const giant = showItem("giant", 10, FRESH_SHOW_MAX_BYTES + 100);
+    const [out] = lowDataCanvas([giant]);
+    expect(isCanvasBodyOnHost(out!)).toBe(true);
+    expect((out as ShowItem).html).toBe("");
+  });
+
+  test("lowDataHistoryMessage applies lowDataCanvas only when lazyCanvas is true, on both full and incremental paths", () => {
+    const store = new Store(":memory:");
+    store.insertWorkspace({ id: "w1", name: "project", path: "/tmp/ws", defaultLaunch: { harness: "claude", profileId: null }, createdAt: 1 });
+    store.insertConversation({
+      id: "c1",
+      workspaceId: "w1",
+      harness: "claude",
+      profileId: null,
+      title: "Chat",
+      titleSetByUser: false,
+      acpSessionId: null,
+      askMode: "wait",
+      bypassPermissions: false,
+      status: "idle",
+      statusDetail: null,
+      openInTerminal: null,
+      contextUsage: null,
+      queuedMessages: [],
+      usageLimit: null,
+      jobWaits: [],
+      planUsageAlerts: [],
+      asyncTasks: [],
+      waitingFor: null,
+      pendingRequest: null,
+      lastWords: null,
+      activity: null,
+      configOptions: [],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const seq1 = store.appendEvent("c1", { type: "user-message", text: "hi" }).seq;
+    store.appendEvent("c1", { type: "acp", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } });
+    const heavyOld = showItem("old", 1, LAZY_CANVAS_ITEM_BYTES + 100, 10);
+    const heavyNew = showItem("new", 2, FRESH_SHOW_MAX_BYTES + 100, 20);
+    const items = [heavyOld, heavyNew];
+
+    const eager = lowDataHistoryMessage(store, "c1", items, { latestTurns: 5 });
+    expect(eager.canvas.some(isCanvasBodyOnHost)).toBe(false);
+
+    const lazy = lowDataHistoryMessage(store, "c1", items, { latestTurns: 5, lazyCanvas: true });
+    expect(lazy.canvas.every(isCanvasBodyOnHost)).toBe(true);
+
+    const incrementalEager = lowDataHistoryMessage(store, "c1", items, { latestTurns: 5, afterSeq: seq1, canvasChangedAfter: 20 });
+    expect(incrementalEager.continuesAfter).toBe(seq1);
+    expect(incrementalEager.canvas.map(({ id }) => id)).toEqual(["new"]);
+    expect(isCanvasBodyOnHost(incrementalEager.canvas[0]!)).toBe(false);
+
+    const incrementalLazy = lowDataHistoryMessage(store, "c1", items, { latestTurns: 5, afterSeq: seq1, canvasChangedAfter: 20, lazyCanvas: true });
+    expect(incrementalLazy.continuesAfter).toBe(seq1);
+    expect(incrementalLazy.canvas.map(({ id }) => id)).toEqual(["new"]);
+    expect(isCanvasBodyOnHost(incrementalLazy.canvas[0]!)).toBe(true);
+
+    // An incremental reconnect whose waiting ask references an older page hydrates that shownBefore page whole.
+    const askReferencingOld = askItem("ask-1", 30, "waiting", ["old"]);
+    const incrementalWithAsk = lowDataHistoryMessage(store, "c1", [...items, askReferencingOld], {
+      latestTurns: 5,
+      afterSeq: seq1,
+      canvasChangedAfter: 25,
+      lazyCanvas: true,
+    });
+    expect(incrementalWithAsk.canvas.map(({ id }) => id)).toEqual(["old", "ask-1"]);
+    expect(isCanvasBodyOnHost(incrementalWithAsk.canvas[0]!)).toBe(false);
+    expect((incrementalWithAsk.canvas[0] as ShowItem).html).toBe(heavyOld.html);
   });
 });

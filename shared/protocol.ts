@@ -388,6 +388,10 @@ export type ClientMessage =
   | { type: "tool-raw-output.get"; requestId: string; conversationId: string; toolCallId: string }
   /** Tool output the low-data form shortened, whole: the content of the stored event its mark names, images still as links. */
   | { type: "tool-output.get"; requestId: string; conversationId: string; seq: number }
+  /** A full canvas item whose body/data low-data history left on the host. */
+  | { type: "canvas.item.get"; requestId: string; conversationId: string; itemId: string }
+  /** The conversation's full `configOptions`, fetched on demand by a client that received compact snapshots. */
+  | { type: "conversation.config-options.get"; requestId: string; conversationId: string }
   | { type: "conversation.unsubscribe"; conversationId: string }
   | { type: "conversation.prompt"; conversationId: string; text: string; imageIds: string[]; afterTurn?: boolean }
   | { type: "conversation.cancel"; conversationId: string; force?: boolean }
@@ -934,6 +938,10 @@ export type ServerMessage =
       /** Omitted for non-owners; API keys are empty for sockets without `readsProfileLaunch`. */
       mediaGenSettings?: MediaGenSettings;
       mediaModels?: MediaModelsSnapshot | null;
+      /** Set when the socket asked for compact snapshots (`configOptions` trimmed, `avatar` omitted). */
+      compactSnapshot?: true;
+      /** Set when the socket opened with an early conversation subscription that was sent ahead of this snapshot. */
+      earlySubscribed?: string;
     }
   /** Every app open in every workspace, whenever one opens or closes, and when an agent opens one again. */
   | { type: "apps.open"; openApps: OpenApp[] }
@@ -1114,6 +1122,8 @@ export type ServerMessage =
   /** The page a room shares, to a person in it while they may read it, scrubbed and by the room's stand-in; null once there is none to read. */
   | { type: "room.shared-page"; requestId: string; roomId: string; item: ShowItem | null }
   | { type: "tool-output.got"; requestId: string; content: ToolCallContent[] }
+  | { type: "canvas.item.got"; requestId: string; conversationId: string; item: CanvasItem | null }
+  | { type: "conversation.config-options.got"; requestId: string; conversationId: string; configOptions: SessionConfigOption[] }
   | { type: "conversation.found"; requestId: string; conversationId: string; entries: EntryMatchCount[] }
   | { type: "tool-raw-output.got"; requestId: string; rawOutput: unknown }
   | { type: "async-task.output.got"; requestId: string; text: string | null }

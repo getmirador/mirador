@@ -12,6 +12,8 @@ export interface LowDataSubscription {
   afterSeq?: number;
   /** With `afterSeq`, the newest change among the canvas items the phone holds: only items changed since are sent. */
   canvasChangedAfter?: number;
+  /** Omit large bodies/data for older canvas items until `canvas.item.get` asks for them. */
+  lazyCanvas?: boolean;
 }
 
 /** The canvas items that changed at or after the given time; an item that changed twice within one millisecond comes again. */
@@ -23,6 +25,15 @@ export const newestCanvasChange = (items: CanvasItem[]) =>
 
 /** A phone opens its socket with this header to say it reads long messages sent deflated, in binary frames. */
 export const DEFLATED_MESSAGES_HEADER = "mirador-deflated-messages";
+
+/** A phone opens its socket with this header to get compact `configOptions` and no `avatar` in snapshots. */
+export const COMPACT_SNAPSHOT_HEADER = "mirador-compact-snapshot";
+
+/** A phone opens its socket with this header (JSON `{ conversationId, lowData }`) to subscribe before the snapshot arrives. */
+export const OPEN_CONVERSATION_HEADER = "mirador-open-conversation";
+
+/** Whether a canvas item's body/data was left on the host by low-data history until `canvas.item.get` fetches it. */
+export const isCanvasBodyOnHost = (item: CanvasItem): boolean => Boolean("bodyOnHost" in item && item.bodyOnHost);
 
 /** Longer messages go to such a phone deflated: the permessage-deflate OkHttp can read from Bun compresses them a quarter as well. */
 export const DEFLATED_MESSAGE_MIN_LENGTH = 16_384;
