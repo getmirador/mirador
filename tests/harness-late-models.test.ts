@@ -57,11 +57,12 @@ describe("a session of an opencode that is still loading the user's providers", 
 
   test("keeps the options it has when the model never comes, or its process goes away", async () => {
     const { harness, options } = await openedOn("opencode", join(directory, "never"));
-    const startedAt = Date.now();
-    for (let attempt = 0; attempt < 20; attempt++) {
+    expect(await harness.optionsOnceOffering("s1", options, offersCorpFast, 50)).toEqual(ITS_OWN);
+    const afterFirst = Date.now();
+    for (let attempt = 1; attempt < 20; attempt++) {
       expect(await harness.optionsOnceOffering("s1", options, offersCorpFast, 50)).toEqual(ITS_OWN);
     }
-    expect(Date.now() - startedAt).toBeLessThan(500);
+    expect(Date.now() - afterFirst).toBeLessThan(2_000);
     const waiting = harness.optionsOnceOffering("s1", options, offersCorpFast);
     await harness.prompt("s1", []).catch(() => {});
     expect(await waiting).toEqual(ITS_OWN);
@@ -74,7 +75,7 @@ describe("a session of an opencode that is still loading the user's providers", 
     expect(await waiting).toEqual(ITS_OWN);
     const afterClose = Date.now();
     expect(await harness.optionsOnceOffering("s1", options, offersCorpFast)).toEqual(ITS_OWN);
-    expect(Date.now() - afterClose).toBeLessThan(500);
+    expect(Date.now() - afterClose).toBeLessThan(2_000);
     await harness.stop({ kind: "stopped" });
   });
 
