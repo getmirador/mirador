@@ -175,6 +175,8 @@ test.describe("on a phone", () => {
     await signIn(page, host);
     const { answer, red, blue } = await askWithPictures(page);
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("button.toggle-sidebar").first().click();
+    await expect(page.locator(".sidebar")).toHaveCount(0);
     const enlarged = enlargedPicture(page);
     const touch = await page.context().newCDPSession(page);
     const fingers = async (...steps: { x: number; y: number }[][]) => {
