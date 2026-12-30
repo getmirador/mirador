@@ -25,11 +25,11 @@ Once an `x.y.0` is out, `make publish` names the next release, `x.(y+1).0`, on `
 
 ## Nightly builds
 
-The *Nightly* workflow (`.github/workflows/nightly.yml`) builds the desktop app from `main` on GitHub's runners, without your Mac or the Linux machine, and puts it on one rolling prerelease with the tag `nightly`. It is never marked latest, so users of releases don't see it. It runs at 0:23, 3:23 and 6:23 UTC, and when you start it yourself (`gh workflow run nightly.yml`). GitHub can start a scheduled run late, and stops the schedule after 60 days without a commit, until you turn it on again on the workflow's page.
+The *Nightly* workflow (`.github/workflows/nightly.yml`) builds the desktop app from `main` on GitHub's runners, without your Mac or the Linux machine, and puts it on one rolling prerelease with the tag `nightly`. It is never marked latest, so users of releases don't see it. It runs at 2:37, 5:37, 8:37 and 11:37 UTC, and when you start it yourself (`gh workflow run nightly.yml`). GitHub can start a scheduled run late, and stops the schedule after 60 days without a commit, until you turn it on again on the workflow's page.
 
 - No tests run, not even the type check: a nightly can be broken.
-- Only the platforms whose published nightly is not of this commit are built: Linux on an x64 and an arm64 runner, Windows on a Windows runner, macOS on a macOS runner. Publishing waits for every build to end, and publishes those that worked.
-- GitHub often has no macOS runner to give. A platform that got none, or failed, keeps its older nightly, and the next run builds it again. The release notes say which version each platform has.
+- Only the platforms whose published nightly is not of this commit are built: Linux on an x64 and an arm64 runner, Windows on a Windows runner, macOS on a macOS runner. Publishing waits for every build to end, publishes those that worked, and skips any platform already at that version or newer.
+- GitHub often has no macOS runner to give. When `macos` fails to acquire a runner without running any step, *Nightly retry* (`.github/workflows/nightly-retry.yml`) reruns `macos` and `publish` up to 4 times. A platform that still got none, or failed, keeps its older nightly, and the next run builds it again. The release notes say which version each platform has.
 - The version is the one `main` names, then the number of commits, such as `0.27.0-nightly.2825`. A nightly updates itself only to a later nightly, and downloads the whole app each time, as there are no patches.
 
 A nightly replaces the installed Mirador and uses the same data. To install one, quit Mirador and run:

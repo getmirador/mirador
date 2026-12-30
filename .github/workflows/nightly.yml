@@ -2,10 +2,10 @@ name: Nightly
 
 # Builds the desktop app from main on GitHub's runners and publishes it on the prerelease `nightly` (docs/releasing.md).
 on:
-  # Off the hour, when GitHub is less busy. The later runs build only what the first could not, such as macOS when GitHub
-  # had no runner to give, or what main gained since.
+  # Off the hour and past midnight UTC, when GitHub is less busy and less likely to drop scheduled runs.
+  # The later runs build only what earlier ones could not, such as macOS when GitHub had no runner to give, or what main gained since.
   schedule:
-    - cron: "23 0,3,6 * * *"
+    - cron: "37 2,5,8,11 * * *"
   workflow_dispatch:
     inputs:
       publish:
@@ -122,6 +122,7 @@ jobs:
           if-no-files-found: error
 
   # Nothing waits for this job but publishing, as GitHub often has no macOS runner to give.
+  # Keep the job name "macos": scripts/nightly.ts retry-macos matches it when retrying unacquired runners.
   macos:
     needs: plan
     if: needs.plan.outputs.macos == 'true'

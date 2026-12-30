@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
 /**
- * The nightly builds' own steps, as .github/workflows/nightly.yml runs them:
+ * The nightly builds' own steps, as .github/workflows/nightly.yml and .github/workflows/nightly-retry.yml run them:
  *   plan [--all]                         works out the nightly version from HEAD and which platforms lack it
  *   stamp <version>                      names the version in a commit that never leaves the CI runner
  *   pack-macos <dist>                    packs the signed, stapled macOS app's update files into dist/
  *   publish <folder> <version> <commit>  puts the built platforms' files on the prerelease `nightly`
+ *   retry-macos <run-id>                 reruns macOS (and publish) when GitHub gave it no runner
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -44,6 +45,11 @@ export type NightlyPlatform = (typeof PLATFORMS)[number];
 export type Fetch = (url: string) => Promise<Response>;
 /** Runs gh with the arguments, and throws when it fails. */
 export type Gh = (args: string[]) => void;
+/** Runs gh with the arguments, returns stdout, and throws when it fails. */
+export type GhOutput = (args: string[]) => string;
+export type WorkflowJob = { id: number; name: string; status: string; conclusion: string | null; runner_id: number | null; steps?: unknown[] };
+export type WorkflowRun = { status: string; conclusion: string | null; run_attempt: number };
+export type RetryMacosOutcome = "not-applicable" | "already-retried" | "superseded" | "not-failed" | "acquired" | "succeeded" | "cancelled" | "exhausted";
 
 const fetchInTime: Fetch = (url) => fetch(url, { signal: AbortSignal.timeout(GIVE_UP_AFTER_MILLISECONDS) });
 const git = (checkout: string, args: string[]) => execFileSync("git", ["-C", checkout, ...args], { encoding: "utf8" }).trim();
@@ -170,10 +176,11 @@ export function nightlyNotes(published: { label: string; version: string | null 
 }
 
 /** GitHub can go on serving a file just replaced as it was, so what this run uploaded is not read back. */
-async function rewriteNotes(uploaded: NightlyPlatform[], version: string, gh: Gh, fetching: Fetch) {
-  const published = await Promise.all(
-    PLATFORMS.map(async (platform) => ({ label: platform.label, version: uploaded.includes(platform) ? version : await publishedVersion(platform, fetching) })),
-  );
+function rewriteNotes(uploaded: NightlyPlatform[], version: string, alreadyPublished: Map<NightlyPlatform, string | null>, gh: Gh) {
+  const published = PLATFORMS.map((platform) => ({
+    label: platform.label,
+    version: uploaded.includes(platform) ? version : (alreadyPublished.get(platform) ?? null),
+  }));
   const folder = mkdtempSync(join(tmpdir(), "mirador-nightly-notes-"));
   try {
     const notes = join(folder, "notes.md");
@@ -185,6 +192,7 @@ async function rewriteNotes(uploaded: NightlyPlatform[], version: string, gh: Gh
 }
 
 const runGh: Gh = (args) => void execFileSync("gh", args, { stdio: ["ignore", "ignore", "inherit"] });
+const readGh: GhOutput = (args) => execFileSync("gh", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], timeout: GIVE_UP_AFTER_MILLISECONDS });
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export async function publish(
@@ -204,24 +212,170 @@ export async function publish(
     return !why;
   });
   if (complete.length === 0) throw new Error(`No platform in ${folder} can be published`);
-  createReleaseUnlessThere(commit, gh);
-  const uploaded = complete.filter((platform) => {
-    try {
-      upload(platform, folder, gh);
-      return true;
-    } catch (error) {
-      leaveOut(platform, messageOf(error));
+  const alreadyPublished = new Map(await Promise.all(PLATFORMS.map(async (platform) => [platform, await publishedVersion(platform, fetching)] as const)));
+  const toUpload = complete.filter((platform) => {
+    const existing = alreadyPublished.get(platform) ?? null;
+    if (existing !== null && !isNewerBuild(version, existing)) {
+      log(`${platform.name} already has ${existing}, skipping`);
       return false;
     }
+    return true;
   });
-  if (uploaded.length > 0) {
-    gh(["api", "-X", "PATCH", `repos/${RELEASES_REPOSITORY}/git/refs/tags/${NIGHTLY_TAG}`, "-f", `sha=${commit}`, "-F", "force=true"]);
-    await rewriteNotes(uploaded, version, gh, fetching);
+  if (toUpload.length > 0) {
+    createReleaseUnlessThere(commit, gh);
+    const uploaded = toUpload.filter((platform) => {
+      try {
+        upload(platform, folder, gh);
+        return true;
+      } catch (error) {
+        leaveOut(platform, messageOf(error));
+        return false;
+      }
+    });
+    if (uploaded.length > 0) {
+      // Avoid moving the rolling tag backward when a rerun publishes an older build for one lagging platform.
+      const hasNewerPublished = [...alreadyPublished.values()].some((existing) => existing !== null && isNewerBuild(existing, version));
+      if (!hasNewerPublished) {
+        gh(["api", "-X", "PATCH", `repos/${RELEASES_REPOSITORY}/git/refs/tags/${NIGHTLY_TAG}`, "-f", `sha=${commit}`, "-F", "force=true"]);
+      }
+      rewriteNotes(uploaded, version, alreadyPublished, gh);
+    }
   }
   if (notPublished.length > 0) throw new Error(`Not published: ${notPublished.join(", ")}`);
 }
 
-const USAGE = "Usage: nightly.ts plan [--all] | stamp <version> | pack-macos <dist> | publish <folder> <version> <commit>";
+export function unacquiredMacosJob(jobs: WorkflowJob[]): WorkflowJob | null {
+  const unfinished = jobs.filter((job) => job.conclusion !== "success" && job.conclusion !== "skipped");
+  if (unfinished.length !== 1) return null;
+  const [job] = unfinished;
+  if (!job || job.name !== "macos") return null;
+  if (job.conclusion !== "cancelled" && job.conclusion !== "failure") return null;
+  if (job.runner_id || (job.steps?.length ?? 0) > 0) return null;
+  return job;
+}
+
+export async function retryMacos(
+  runId: string,
+  {
+    repo = RELEASES_REPOSITORY,
+    maxRetries = 4,
+    backoffMs = 3 * 60_000,
+    pollMs = 60_000,
+    maxAppearancePolls = 5,
+    maxWaitPolls = 40,
+    maxPollErrors = 3,
+    gh = readGh,
+    sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    log = console.log as (line: string) => void,
+  } = {},
+): Promise<RetryMacosOutcome> {
+  if (!/^\d+$/.test(runId)) throw new Error(`Invalid workflow run ID: "${runId}"`);
+  const currentRunId = Number(runId);
+  const readJson = <T>(path: string) => JSON.parse(gh(["api", path])) as T;
+  const readJobs = (attemptNumber: number) => readJson<{ jobs: WorkflowJob[] }>(`repos/${repo}/actions/runs/${runId}/attempts/${attemptNumber}/jobs?per_page=100`).jobs;
+  const hasNewerNightlyRun = () => {
+    const { workflow_runs: runs } = readJson<{ workflow_runs: { id: number }[] }>(`repos/${repo}/actions/workflows/nightly.yml/runs?branch=main&per_page=5`);
+    return runs.some((other) => other.id > currentRunId);
+  };
+
+  let run = readJson<WorkflowRun>(`repos/${repo}/actions/runs/${runId}`);
+  if (run.status !== "completed" || run.conclusion !== "failure") {
+    log(`Run ${runId} is ${run.status} (${run.conclusion ?? "no conclusion"}), nothing to retry`);
+    return "not-failed";
+  }
+
+  let attempt = run.run_attempt;
+  let jobs = readJobs(attempt);
+  for (let retry = 1; retry <= maxRetries; retry++) {
+    const macos = unacquiredMacosJob(jobs);
+    if (!macos) {
+      log(`Run ${runId} attempt ${attempt} did not fail with an unacquired macOS runner, stopping`);
+      return "not-applicable";
+    }
+
+    log(`Waiting ${backoffMs} ms before retry ${retry}/${maxRetries} of run ${runId} (job ${macos.id})`);
+    await sleep(backoffMs);
+
+    run = readJson<WorkflowRun>(`repos/${repo}/actions/runs/${runId}`);
+    if (run.status !== "completed" || run.run_attempt !== attempt) {
+      log(`Run ${runId} changed to ${run.status} (attempt ${run.run_attempt}) during backoff, stopping`);
+      return "already-retried";
+    }
+    if (run.conclusion !== "failure") {
+      log(`Run ${runId} is now ${run.conclusion ?? "without conclusion"}, stopping`);
+      return "not-failed";
+    }
+    if (hasNewerNightlyRun()) {
+      log(`A newer Nightly run on main has started since run ${runId}, stopping`);
+      return "superseded";
+    }
+
+    gh(["api", "-X", "POST", `repos/${repo}/actions/jobs/${macos.id}/rerun`]);
+    const nextAttempt = attempt + 1;
+    let appearancePolls = 0;
+    let waitPolls = 0;
+    let pollErrors = 0;
+
+    while (true) {
+      await sleep(pollMs);
+      let nextJobs: WorkflowJob[];
+      try {
+        run = readJson<WorkflowRun>(`repos/${repo}/actions/runs/${runId}`);
+        if (run.run_attempt < nextAttempt) {
+          pollErrors = 0;
+          appearancePolls += 1;
+          if (appearancePolls >= maxAppearancePolls) throw new Error(`Run ${runId} did not start attempt ${nextAttempt}`);
+          continue;
+        }
+        if (run.run_attempt > nextAttempt) {
+          log(`Run ${runId} moved ahead to attempt ${run.run_attempt}, stopping`);
+          return "already-retried";
+        }
+        nextJobs = readJobs(nextAttempt);
+        pollErrors = 0;
+      } catch (error) {
+        if (appearancePolls >= maxAppearancePolls) throw error;
+        pollErrors += 1;
+        if (pollErrors > maxPollErrors) throw error;
+        log(`Poll error ${pollErrors}/${maxPollErrors} while watching run ${runId} attempt ${nextAttempt}: ${messageOf(error)}`);
+        continue;
+      }
+
+      const nextMacos = nextJobs.find((job) => job.name === "macos");
+      if (nextMacos?.runner_id) {
+        log(`Run ${runId} attempt ${nextAttempt} acquired runner ${nextMacos.runner_id}`);
+        return "acquired";
+      }
+
+      if (run.status === "completed") {
+        if (run.conclusion === "success") {
+          log(`Run ${runId} attempt ${nextAttempt} succeeded`);
+          return "succeeded";
+        }
+        if (run.conclusion === "cancelled") {
+          log(`Run ${runId} attempt ${nextAttempt} was cancelled`);
+          return "cancelled";
+        }
+        attempt = nextAttempt;
+        jobs = nextJobs;
+        break;
+      }
+
+      waitPolls += 1;
+      if (waitPolls >= maxWaitPolls) throw new Error(`Run ${runId} attempt ${nextAttempt} stayed unfinished after ${maxWaitPolls} polls`);
+    }
+  }
+
+  if (!unacquiredMacosJob(jobs)) {
+    log(`Run ${runId} attempt ${attempt} did not fail with an unacquired macOS runner, stopping`);
+    return "not-applicable";
+  }
+
+  log(`Run ${runId} did not acquire a macOS runner after ${maxRetries} retries`);
+  return "exhausted";
+}
+
+const USAGE = "Usage: nightly.ts plan [--all] | stamp <version> | pack-macos <dist> | publish <folder> <version> <commit> | retry-macos <run-id>";
 
 if (import.meta.main) {
   const [command, first, version, commit] = process.argv.slice(2);
@@ -229,5 +383,8 @@ if (import.meta.main) {
   else if (command === "stamp" && first) stamp(first);
   else if (command === "pack-macos" && first) packMacos(first);
   else if (command === "publish" && first && version && commit) await publish({ folder: first, version, commit });
-  else throw new Error(USAGE);
+  else if (command === "retry-macos" && first) {
+    const outcome = await retryMacos(first);
+    if (outcome === "exhausted") throw new Error(`macOS did not acquire a runner after retrying run ${first}`);
+  } else throw new Error(USAGE);
 }
