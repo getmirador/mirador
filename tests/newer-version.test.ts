@@ -3,7 +3,11 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { NewerVersionWatcher, newerCommits, newerNightly, newerRelease, newerVersionLookup, pullCheckout } from "../host/newer-version.ts";
+import { CheckoutPull, NewerVersionWatcher, newerCommits, newerNightly, newerRelease, newerVersionLookup, pullCheckout } from "../host/newer-version.ts";
+import { PageRebuilds } from "../host/page-rebuilds.ts";
+import { HostRestart } from "../host/restart.ts";
+import type { ConversationService } from "../host/conversations.ts";
+import type { Hub } from "../host/hub.ts";
 import { isNewerBuild, isNewerVersion, isNightly, newerVersionKey, newerVersionLabel, nightlyNumber, updatesUrl, type NewerVersion } from "../shared/newer-version.ts";
 
 describe("comparing versions", () => {
@@ -354,5 +358,144 @@ describe("watching for a newer version", () => {
     finishTheFetch();
     await Promise.all(looks);
     expect(watcher.current).toBeNull();
+  });
+});
+
+describe("CheckoutPull", () => {
+  test("shares one in-flight pull across concurrent callers, runs pulled while still running, and clears running when settled", async () => {
+    const finish = Promise.withResolvers<string | null>();
+    let runs = 0;
+    const runningDuringPulled: boolean[] = [];
+    const checkoutPull = new CheckoutPull(
+      () => {
+        runs++;
+        return finish.promise;
+      },
+      () => {
+        runningDuringPulled.push(checkoutPull.running);
+      },
+    );
+
+    expect(checkoutPull.running).toBe(false);
+    const first = checkoutPull.pull();
+    const second = checkoutPull.pull();
+    expect(second).toBe(first);
+    expect(runs).toBe(1);
+    expect(checkoutPull.running).toBe(true);
+
+    finish.resolve(null);
+    expect(await Promise.all([first, second])).toEqual([null, null]);
+    expect(runningDuringPulled).toEqual([true]);
+    expect(checkoutPull.running).toBe(false);
+  });
+
+  test("does not call pulled on a failure string, clears running, and lets a later pull try again", async () => {
+    const results: (string | null)[] = ["not a fast-forward", null];
+    let runs = 0;
+    let pulled = 0;
+    const checkoutPull = new CheckoutPull(
+      async () => {
+        runs++;
+        return results.shift() ?? null;
+      },
+      () => void pulled++,
+    );
+
+    expect(await checkoutPull.pull()).toBe("not a fast-forward");
+    expect(pulled).toBe(0);
+    expect(checkoutPull.running).toBe(false);
+
+    expect(await checkoutPull.pull()).toBeNull();
+    expect(runs).toBe(2);
+    expect(pulled).toBe(1);
+    expect(checkoutPull.running).toBe(false);
+  });
+
+  test("does not call pulled on a rejection or synchronous throw, and clears running so a later pull runs again", async () => {
+    let attempt = 0;
+    let pulled = 0;
+    const checkoutPull = new CheckoutPull(
+      () => {
+        attempt++;
+        if (attempt === 1) throw new Error("sync boom");
+        if (attempt === 2) return Promise.reject(new Error("async boom"));
+        return Promise.resolve(null);
+      },
+      () => void pulled++,
+    );
+
+    await expect(checkoutPull.pull()).rejects.toThrow("sync boom");
+    expect(pulled).toBe(0);
+    expect(checkoutPull.running).toBe(false);
+
+    await expect(checkoutPull.pull()).rejects.toThrow("async boom");
+    expect(pulled).toBe(0);
+    expect(checkoutPull.running).toBe(false);
+
+    expect(await checkoutPull.pull()).toBeNull();
+    expect(attempt).toBe(3);
+    expect(pulled).toBe(1);
+    expect(checkoutPull.running).toBe(false);
+  });
+
+  test("keeps an already-armed idle restart waiting while running, and skips page rebuilds during the pull and after hostCodeEdited", async () => {
+    const finishPull = Promise.withResolvers<string | null>();
+    const restarted = Promise.withResolvers<void>();
+    const dir = mkdtempSync(join(tmpdir(), "mirador-pull-restart-"));
+    let looks = 0;
+    const conversations = { prepareForRestart: async () => [] } as unknown as ConversationService;
+    const hub = { broadcast: () => {} } as unknown as Hub;
+    const restart = new HostRestart(
+      hub,
+      conversations,
+      dir,
+      async () => {},
+      () => restarted.resolve(),
+      () => {
+        looks++;
+        return checkoutPull.running ? ["newer-version-pull"] : [];
+      },
+      10,
+    );
+    const checkoutPull = new CheckoutPull(
+      () => finishPull.promise,
+      () => restart.hostCodeEdited(),
+    );
+    let rebuilt = 0;
+    let checkedOlderCode = 0;
+    const pageRebuilds = new PageRebuilds(
+      {
+        rebuild: () => void rebuilt++,
+        hostRunsOlderCode: () => {
+          checkedOlderCode++;
+          return restart.codeChanged || checkoutPull.running;
+        },
+      },
+      10,
+    );
+
+    try {
+      const pullPromise = checkoutPull.pull();
+      restart.restartOnceIdle();
+      pageRebuilds.edited("web/App.tsx");
+      while (looks < 4 || checkedOlderCode < 1) await Bun.sleep(10);
+
+      expect(restart.waitsFor).toEqual(["newer-version-pull"]);
+      expect(rebuilt).toBe(0);
+
+      finishPull.resolve(null);
+      expect(await pullPromise).toBeNull();
+      expect(restart.codeChanged).toBe(true);
+
+      pageRebuilds.edited("web/Changes.tsx");
+      while (checkedOlderCode < 2) await Bun.sleep(10);
+      expect(rebuilt).toBe(0);
+
+      await restarted.promise;
+    } finally {
+      restart.callOffRestartOnceIdle();
+      pageRebuilds.stop();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

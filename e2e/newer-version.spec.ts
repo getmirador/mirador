@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -8,13 +8,20 @@ import { expect, test, type Page } from "@playwright/test";
 import { giveNonceScript, showUpdateScript } from "../desktop/src/core/window-menu.ts";
 import type { DesktopMenuMessage, DesktopUpdate } from "../shared/desktop-menu.ts";
 import { MIRADOR_VERSION } from "../shared/version.ts";
-import { checkedOutText, openSettings, signIn, startDesktopNotifier } from "./helpers.ts";
+import { FakeClaudeApi, fakeClaudeEnvironment } from "./fake-claude-api.ts";
+import { addWorkspace, checkedOutText, openSettings, sendMessage, signIn, startConversation, startDesktopNotifier, turnOnYolo } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 /** The fake GitHub's port is known only once it listens, which is before the host starts and reads this. */
 const releaseEnvironment: Record<string, string> = { MIRADOR_NEWER_VERSION_CHECK: "on" };
 const releaseHost = new TestHost({ copiesSource: true, environment: releaseEnvironment });
 const checkoutHost = new TestHost({ copiesSource: true, environment: { MIRADOR_NEWER_VERSION_CHECK: "on" } });
+const api = new FakeClaudeApi();
+const WAIT_FOR_FILE = "wait-for-file.sh";
+const busyCheckoutHost = new TestHost({
+  copiesSource: true,
+  environment: () => ({ ...fakeClaudeEnvironment(api), MIRADOR_NEWER_VERSION_CHECK: "on" }),
+});
 const checkingEnvironment: Record<string, string> = { MIRADOR_NEWER_VERSION_CHECK: "on" };
 const checkingHost = new TestHost({ copiesSource: true, environment: checkingEnvironment });
 
@@ -57,12 +64,17 @@ test.beforeAll(async () => {
   const githubOrigin = `http://127.0.0.1:${(github.address() as AddressInfo).port}`;
   releaseEnvironment.MIRADOR_LATEST_RELEASE_URL = `${githubOrigin}/repos/getmirador/mirador/releases/latest`;
   checkingEnvironment.MIRADOR_LATEST_RELEASE_URL = `${githubOrigin}/checking/repos/getmirador/mirador/releases/latest`;
+  api.limited = false;
+  await api.start();
   makeACheckoutTwoCommitsBehind(checkoutHost);
-  await Promise.all([releaseHost.start(), checkoutHost.start(), checkingHost.start()]);
+  makeACheckoutTwoCommitsBehind(busyCheckoutHost);
+  await Promise.all([releaseHost.start(), checkoutHost.start(), checkingHost.start(), busyCheckoutHost.start()]);
+  writeFileSync(join(busyCheckoutHost.projectDir, WAIT_FOR_FILE), 'while [ ! -e "$1" ]; do sleep 0.1; done\necho finished\n');
 });
 test.afterAll(async () => {
-  await Promise.all([releaseHost.stop(), checkoutHost.stop(), checkingHost.stop()]);
-  await Promise.all([releaseHost.cleanUp(), checkoutHost.cleanUp(), checkingHost.cleanUp()]);
+  await Promise.all([releaseHost.stop(), checkoutHost.stop(), checkingHost.stop(), busyCheckoutHost.stop()]);
+  await Promise.all([releaseHost.cleanUp(), checkoutHost.cleanUp(), checkingHost.cleanUp(), busyCheckoutHost.cleanUp()]);
+  api.stop();
   github.close();
 });
 
@@ -203,7 +215,7 @@ test("in the desktop app, an update it has ready shows next to the new commits o
   await expect(banner.last()).toContainText("2 new commits on origin/main.");
 });
 
-test("a checkout shows the commits on its upstream that it lacks, and Pull brings them in and restarts the host, whose page loads again", async ({ page }) => {
+test("a checkout shows the commits on its upstream that it lacks, and Pull brings them in and restarts the host once idle, whose page loads again", async ({ page }) => {
   await signIn(page, checkoutHost);
   const banner = page.locator(".banner.newer-version");
   await expect(banner).toContainText("2 new commits on origin/main.");
@@ -219,6 +231,54 @@ test("a checkout shows the commits on its upstream that it lacks, and Pull bring
   await expect(banner).toHaveCount(0);
   await expect(page.getByText("Restarting the host…")).toHaveCount(0);
   expect(checkedOutText(join(checkoutHost.sourceDir, "web", "pulled.txt"))).toBe("pulled\n");
+});
+
+test("Pull while an agent works brings in the commits, waits for the agent to finish before restarting, and can be cancelled and re-armed", async ({ page }) => {
+  await signIn(page, busyCheckoutHost);
+  await addWorkspace(page, busyCheckoutHost.projectDir);
+  await startConversation(page);
+  await turnOnYolo(page);
+  const gate = join(busyCheckoutHost.projectDir, "pull-may-finish");
+  const pulledFile = join(busyCheckoutHost.sourceDir, "web", "pulled.txt");
+  const starts = () => busyCheckoutHost.log.match(/Mirador is running/g)?.length ?? 0;
+  const startsBefore = starts();
+  const banner = page.locator(".banner.newer-version");
+  const waits = page.locator(".banner.restart-waits");
+  const codeChanged = page.locator(".banner.host-code-changed");
+
+  try {
+    await sendMessage(page, `RUN sh ${WAIT_FOR_FILE} pull-may-finish`);
+    await expect(page.locator(".timeline:visible .tool-in_progress").first()).toBeVisible({ timeout: 60_000 });
+    await expect(banner).toContainText("2 new commits on origin/main.");
+
+    await banner.getByRole("button", { name: "Pull" }).click();
+    await expect.poll(() => (existsSync(pulledFile) ? checkedOutText(pulledFile) : null), { timeout: 60_000 }).toBe("pulled\n");
+    await expect(banner).toHaveCount(0);
+    await expect(waits).toContainText("The host restarts when idle. At work:");
+    await expect(waits).toContainText(`RUN sh ${WAIT_FOR_FILE}`);
+    await page.waitForTimeout(5_000);
+    expect(starts()).toBe(startsBefore);
+
+    await waits.getByRole("button", { name: "Cancel" }).click();
+    await expect(waits).toHaveCount(0);
+    await expect(codeChanged).toContainText("The host's code changed since it started.");
+
+    await codeChanged.getByRole("button", { name: "Restart when idle" }).click();
+    await expect(waits).toContainText("The host restarts when idle. At work:");
+    await expect(waits).toContainText(`RUN sh ${WAIT_FOR_FILE}`);
+
+    const reloaded = page.waitForEvent("load", { timeout: 60_000 });
+    writeFileSync(gate, "");
+    await Promise.all([reloaded, expect.poll(starts, { timeout: 60_000 }).toBe(startsBefore + 1)]);
+    await expect(waits).toHaveCount(0);
+    await expect(codeChanged).toHaveCount(0);
+    const timeline = page.locator(".timeline:visible");
+    await expect(timeline.locator(".message.agent").last()).toBeVisible({ timeout: 60_000 });
+    await expect(timeline).not.toContainText("Turn ended: cancelled");
+    await expect(timeline).not.toContainText("Continue where you left off.");
+  } finally {
+    writeFileSync(gate, "");
+  }
 });
 
 test("Check for updates in Settings › About looks now, says when Mirador is up to date, shows a newer release, says why a check failed, and asks the desktop app to look too", async ({ page }) => {

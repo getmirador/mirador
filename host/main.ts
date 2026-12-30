@@ -70,7 +70,7 @@ import { englishProblem } from "../shared/host-problems.ts";
 import type { ConfigFileStatus } from "../shared/settings-file.ts";
 import { imageSandboxRunsOn, imageSetupOf, reachWhenActive, type SandboxEngines, type SandboxOwner } from "../shared/sandbox.ts";
 import { Lookout } from "./lookout.ts";
-import { NewerVersionWatcher, newerVersionLookup, pullCheckout } from "./newer-version.ts";
+import { CheckoutPull, NewerVersionWatcher, newerVersionLookup, pullCheckout } from "./newer-version.ts";
 import { desktopAppCode } from "../shared/desktop-app-code.ts";
 import { SandboxImageFiles } from "./sandbox-image-files.ts";
 import { readSandboxFile } from "./sandbox/sandbox-file-read.ts";
@@ -562,8 +562,20 @@ const guidedStart = new GuidedStartService({
   accountsChanged: (accounts) => hub.publishWhere(({ data }) => data.followsGuidedStart, { type: "guided-start.accounts", accounts }),
 });
 const statusline = new StatuslineService(store, conversations, canvasPlugins, config.runsUserStatusLine);
-const atWorkForARestart = () => [...new Set([...conversations.atWorkForARestart(), ...apps.conversationsWithRunningTasks(), ...mediaGen.atWorkForARestart(), ...rooms.runningWorkspaceCalls()])];
+const atWorkForARestart = () => [
+  ...new Set([
+    ...conversations.atWorkForARestart(),
+    ...apps.conversationsWithRunningTasks(),
+    ...mediaGen.atWorkForARestart(),
+    ...rooms.runningWorkspaceCalls(),
+    ...(checkoutPull.running ? ["newer-version-pull"] : []),
+  ]),
+];
 const restart = new HostRestart(hub, conversations, config.dataDir, stopServices, relaunchHow && (() => relaunch(relaunchHow)), atWorkForARestart);
+const checkoutPull = new CheckoutPull(
+  () => pullCheckout(sourceDir),
+  () => restart.hostCodeEdited(),
+);
 const desktopApp = new DesktopAppCheck(
   () => desktopAppCode(join(sourceDir, "desktop")),
   (outdated) => hub.broadcast({ type: "desktop-app.outdated", outdated }),
@@ -742,8 +754,8 @@ runningPlugins.tells(
     },
   }),
 );
-const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks: runningPlugins.looks, catalog, profiles, guidedStart, statusline, terminals, images, droppedFiles, voice, voiceEngine, computerSetup, restart, desktopApp, newerVersion, pullNewerVersion: () => pullCheckout(sourceDir), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, roomImages: roomImageStore, roomEmojis: roomEmojiStore, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, mediaGen, configFile });
-const pageRebuilds = new PageRebuilds({ rebuild: server.rebuildUi, hostRunsOlderCode: () => restart.codeChanged });
+const server = startServer({ config, store, hub, conversations, sandboxes, sandboxEngines: { now: sandboxEnginesNow, askAgain: () => enginesHere.askAgain() }, canvas, mcp, apps, plugins, canvasPlugins, pluginSettings, pluginLooks: runningPlugins.looks, catalog, profiles, guidedStart, statusline, terminals, images, droppedFiles, voice, voiceEngine, computerSetup, restart, desktopApp, newerVersion, pullNewerVersion: () => checkoutPull.pull(), pluginUpdates, readyPluginUpdates, revokedPluginsRunning, devices, ownerKey: ownersKey, joinRequests, signInCodes, search, relays, watch, tunnels, certificate, keepAwake, p2p, pushes, notifications, rooms, roomGifs, roomImages: roomImageStore, roomEmojis: roomEmojiStore, workspaceSandboxes, sandboxImageFiles, sandboxFolders, sandboxNetworkLog, networkQuestions, roomQuestions, roomReading, broughtAgents, settingsImport, mediaGen, configFile });
+const pageRebuilds = new PageRebuilds({ rebuild: server.rebuildUi, hostRunsOlderCode: () => restart.codeChanged || checkoutPull.running });
 const sourceWatcher = new SourceWatcher(sourceDir, {
   uiEdited: (edited) => {
     // Bun's development server watches and rebuilds web/ and shared/ itself, so PageRebuilds only drives WebBundle.

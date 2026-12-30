@@ -89,4 +89,46 @@ export function newerVersionLookup(sourceDir: string, latestReleaseUrl: string, 
   return isNightly(current) ? () => newerNightly(current, nightlyAddress) : () => newerRelease(latestReleaseUrl, current);
 }
 
+/**
+ * Runs one checkout pull at a time and tells the host it now runs older code before clearing `running`, so an idle
+ * restart watching `running` sees no gap between the pull ending and the host code being marked changed.
+ */
+export class CheckoutPull {
+  private inFlight: Promise<string | null> | null = null;
+
+  constructor(
+    private readonly run: () => Promise<string | null>,
+    private readonly pulled: () => void,
+  ) {}
+
+  get running(): boolean {
+    return this.inFlight !== null;
+  }
+
+  pull(): Promise<string | null> {
+    if (this.inFlight) return this.inFlight;
+    let started: Promise<string | null>;
+    try {
+      started = this.run();
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    this.inFlight = started.then(
+      (failure) => {
+        try {
+          if (!failure) this.pulled();
+        } finally {
+          this.inFlight = null;
+        }
+        return failure;
+      },
+      (error) => {
+        this.inFlight = null;
+        throw error;
+      },
+    );
+    return this.inFlight;
+  }
+}
+
 export class NewerVersionWatcher extends Lookout<NewerVersion> {}

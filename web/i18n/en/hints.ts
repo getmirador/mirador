@@ -62,7 +62,7 @@ export const hints = {
   configOption:
     "The agent offers this setting for the session. Changing it sends the new value to the agent (ACP session/set_config_option), which applies it to this conversation.",
   dismissNewerVersion: "Hides this until there is something newer still. Settings › About keeps showing it.",
-  pullToUpdate: "Pulls the new commits into this checkout, fast-forward only, so your own commits and uncommitted work are left as they are. Then the host restarts to run them; running turns continue after it.",
+  pullToUpdate: "Pulls the new commits into this checkout, fast-forward only, so your own commits and uncommitted work are left as they are. Then the host restarts once no agent works, so none is interrupted; until then you can cancel it or restart now.",
   restartHost:
     "Starts the host again in place, so it runs its code as it is now. Agents that are working stop, then continue where they left off; queued messages are kept. Terminals come back as new shells under the output they had. Open pages reload by themselves.",
   restartWhenIdle:
