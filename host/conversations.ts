@@ -442,8 +442,12 @@ interface PromptStart {
   startsTurn?: boolean;
   /** Additional queued steer messages sent together with the primary prompt as one turn. */
   extraMessages?: QueuedMessage[];
-  /** Starts the steered continuation turn without emitting a second turn-started activity event. */
+  /** Starts the steered continuation turn without emitting a second turn-started activity event or TurnListener turnStarted. */
   continuedFromSteer?: boolean;
+  /** The original turn's first user-message seq when continuing a cancel-steered turn, so TurnListener hears one turn. */
+  continuedTurnSeq?: number;
+  /** The brought task the original turn is working on, kept in hand without stamping it onto the steered user-message event. */
+  continuedTaskId?: string;
 }
 
 /** Who wrote a new conversation's first message: a person, a script, or a plugin by its title. */
@@ -505,6 +509,8 @@ interface TurnInProgress {
    * turn's prompt but not yet queued it. Its next step shows it holds the turn, so they are tried again then.
    */
   steersAtAgentsNextStep?: boolean;
+  /** Tool calls approved via ACP permission whose `tool_call` update has not arrived yet, so cancel-steer waits for them. */
+  approvedToolCalls?: Set<string>;
 }
 
 /**
@@ -581,6 +587,8 @@ interface Runtime {
   restartContext?: RestartBackgroundContext;
   /** The latest permission request still reading the files it would edit; the next one shows after it. */
   permissionArriving?: Promise<unknown>;
+  /** How many ACP permission requests are currently preparing before entering `pendingPermissions`. */
+  permissionsArriving: number;
   /** Whether the session's loaded Claude Code settings files turn off background tasks via `env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`. */
   settingsDisableBackgroundTasks?: boolean;
   queuedMessages: QueuedMessage[];
@@ -3567,7 +3575,7 @@ export class ConversationService {
   async prompt(
     conversationId: string,
     text: string,
-    { imageIds = [], authorId, fromScript = false, fromMirador = false, fromPlugin, roomMessageId, broughtTaskId, writtenAt, answersQuestion, continuesTurn = false, startsTurn = false, extraMessages = [], continuedFromSteer = false }: PromptStart = {},
+    { imageIds = [], authorId, fromScript = false, fromMirador = false, fromPlugin, roomMessageId, broughtTaskId, writtenAt, answersQuestion, continuesTurn = false, startsTurn = false, extraMessages = [], continuedFromSteer = false, continuedTurnSeq, continuedTaskId }: PromptStart = {},
   ) {
     const runtime = this.runtime(conversationId);
     this.promptCacheKeepAlive.disarm(conversationId);
@@ -3587,7 +3595,8 @@ export class ConversationService {
     }
     let endTurn = () => {};
     runtime.turnEnded = new Promise((resolve) => (endTurn = resolve));
-    const turn: TurnInProgress = { steered: [], ended: false, beganAt: Date.now(), lastReplyMessageId: null, awaitedUser: false, fromScript, reply: "", lastMessage: "", lastChunk: "", toolCalls: [], ...(broughtTaskId && { broughtTaskId }) };
+    const activeBroughtTaskId = broughtTaskId ?? continuedTaskId;
+    const turn: TurnInProgress = { steered: [], ended: false, beganAt: Date.now(), lastReplyMessageId: null, awaitedUser: false, fromScript, reply: "", lastMessage: "", lastChunk: "", toolCalls: [], ...(activeBroughtTaskId && { broughtTaskId: activeBroughtTaskId }) };
     runtime.turn = turn;
     runtime.openToolCalls.clear();
     this.forgetUnseenTurnEnd(conversationId);
@@ -3627,7 +3636,8 @@ export class ConversationService {
     for (const extra of extraMessages) {
       this.appendUserMessage(conversationId, extra, NO_NOTES);
     }
-    if (turnSeq !== undefined) this.turnsHeard.turnStarted(conversationId, turnSeq);
+    const logicalTurnSeq = continuedTurnSeq ?? turnSeq;
+    if (!continuedFromSteer && turnSeq !== undefined) this.turnsHeard.turnStarted(conversationId, turnSeq);
     if (startsTurn && turnSeq !== undefined) await this.keepFilesOfTurn(conversationId, turnSeq);
     let response: acp.PromptResponse | undefined;
     let endedOnItsOwn: acp.PromptResponse | undefined;
@@ -3671,7 +3681,7 @@ export class ConversationService {
         const answered = harness.prompt(sessionId, prompt);
         this.planUsageAlerts.delivered(conversationId, heldAlerts);
         if (turn.stoppedBeforePrompt) this.cancel(conversationId).catch((error) => console.error(`stopping the turn of conversation ${conversationId} failed:`, error));
-        else if (steersBetweenStepsByCancel(conversationBeforePrompt.harness) && queuedBeforeSessionChange(runtime.queuedMessages).some((message) => !message.afterTurn)) {
+        else if (steersBetweenStepsByCancel(conversationBeforePrompt.harness) && this.cancelSteerMessages(runtime).length > 0) {
           this.steerQueuedMessages(conversationId);
         }
         response = await answered;
@@ -3704,7 +3714,7 @@ export class ConversationService {
               turn.stoppedToSteer === true &&
               !this.stopping &&
               !this.holdsQueue(runtime) &&
-              this.runnableSteerMessages(runtime).length > 0;
+              this.cancelSteerMessages(runtime).length > 0;
             this.append(conversationId, {
               type: "turn-end",
               stopReason: response.stopReason,
@@ -3745,9 +3755,11 @@ export class ConversationService {
         response?.stopReason === "cancelled" && !turn.stoppedToSteer && !turn.awaitedUser && (turn.lastReplyMessageId !== null || runtime.openToolCalls.oldestOfMainAgent() === null)
           ? { messageId: turn.lastReplyMessageId }
           : undefined;
-      await this.returnUnansweredSteers(conversationId, runtime, turn.steered, endedOnItsOwn).catch((error: unknown) =>
-        console.error(`could not tell whether the agent answered the messages that joined the turn of conversation ${conversationId}: ${errorMessage(error)}`),
-      );
+      if (!continuingWithSteer || turn.steered.length > 0) {
+        await this.returnUnansweredSteers(conversationId, runtime, turn.steered, endedOnItsOwn).catch((error: unknown) =>
+          console.error(`could not tell whether the agent answered the messages that joined the turn of conversation ${conversationId}: ${errorMessage(error)}`),
+        );
+      }
       runtime.running = false;
       runtime.antigravitySubagentTracker?.noteTurnEnded();
       if (runtime.subagentTasksAtWork.size === 0) this.stopAntigravitySubagentPoll(conversationId);
@@ -3761,7 +3773,7 @@ export class ConversationService {
       if ((sessionOpened || turn.stoppedWaitingForSandboxFolders) && !continuingWithSteer) this.setStatus(conversationId, "idle");
       endTurn();
     }
-    this.turnIsOver(conversationId, turn, turnSeq, endedOnItsOwn, continuingWithSteer);
+    this.turnIsOver(conversationId, turn, logicalTurnSeq, endedOnItsOwn, continuingWithSteer);
   }
 
   /** What follows a turn once it has ended, however it ended: the plugin that started it hears, and the queue moves on. */
@@ -3770,21 +3782,30 @@ export class ConversationService {
       if (endedOnItsOwn && !this.stopping && this.keepsCacheWarm(conversationId)) this.keepCacheWarmAfterTurn(conversationId, turn, endedOnItsOwn);
       if (!this.stopping && !this.runtimes.get(conversationId)?.holdingQueue) this.deliverOwedReply(conversationId);
     }
-    const continuedTaskId = continuingWithSteer && turn.broughtTaskId !== undefined && this.broughtTasks.stillToRun(turn.broughtTaskId) ? turn.broughtTaskId : undefined;
     let turnEndHeard = false;
-    if (!this.stopping && turnSeq !== undefined && continuedTaskId === undefined) {
+    if (!this.stopping && turnSeq !== undefined && !continuingWithSteer) {
       this.turnsHeard.turnEnded(conversationId, turnSeq);
       turnEndHeard = true;
     }
-    this.takeUpFolderChangesAfterTurn(conversationId);
+    if (!continuingWithSteer) this.takeUpFolderChangesAfterTurn(conversationId);
+    const continuedTaskId = continuingWithSteer && turn.broughtTaskId !== undefined && this.broughtTasks.stillToRun(turn.broughtTaskId) ? turn.broughtTaskId : undefined;
+    let continuedSteerStarted = false;
     if (!this.goOnAsDecided(conversationId)) {
-      this.sendNextQueuedMessage(conversationId, { preferSteer: turn.stoppedToSteer === true, continuedFromSteer: continuingWithSteer, continuedTaskId });
+      continuedSteerStarted =
+        this.sendNextQueuedMessage(conversationId, {
+          preferSteer: turn.stoppedToSteer === true,
+          continuedFromSteer: continuingWithSteer,
+          continuedTurnSeq: continuingWithSteer ? turnSeq : undefined,
+          continuedTaskId,
+        }) && continuingWithSteer;
     }
-    if (continuingWithSteer && !this.runtimes.get(conversationId)?.running) {
+    if (continuingWithSteer && !continuedSteerStarted) {
       if (!turnEndHeard && !this.stopping && turnSeq !== undefined) this.turnsHeard.turnEnded(conversationId, turnSeq);
-      this.setStatus(conversationId, "idle");
+      this.takeUpFolderChangesAfterTurn(conversationId);
+      if (!this.runtimes.get(conversationId)?.running) this.setStatus(conversationId, "idle");
       this.hearActivity(conversationId, { kind: "turn-ended", ended: "stopped" });
       if (!this.stopping && !this.runtimes.get(conversationId)?.holdingQueue) this.deliverOwedReply(conversationId);
+      if (!this.runtimes.get(conversationId)?.running) this.sendNextQueuedMessage(conversationId);
     }
     if (!this.nudgeAfterStall(conversationId, turn, endedOnItsOwn)) this.followUpOnCanvasUse(conversationId, turn, endedOnItsOwn);
     this.lookAtHeldFilesAgain(conversationId);
@@ -6413,7 +6434,7 @@ export class ConversationService {
     if (managedKills) {
       for (const { toolCallId, childSessionId, status } of managedKills) {
         this.append(conversationId, { type: "subagent-status", toolCallId, ...(childSessionId !== undefined && { childSessionId }), status });
-        this.followSubagentTaskStatus(conversationId, toolCallId, status);
+        this.followSubagentTaskStatus(conversationId, toolCallId, status, childSessionId);
       }
     }
     if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") this.runtime(conversationId).toolCallReportsHeard.heard(update.toolCallId);
@@ -6454,14 +6475,18 @@ export class ConversationService {
     if (task) this.followSubagentTaskStatus(conversationId, task.toolCallId, task.status);
   }
 
-  private followSubagentTaskStatus(conversationId: string, toolCallId: string, status: string) {
+  private followSubagentTaskStatus(conversationId: string, toolCallId: string, status: string, childSessionId?: string) {
     const runtime = this.runtime(conversationId);
     const { subagentTasksAtWork } = runtime;
     if (status === "running") subagentTasksAtWork.add(toolCallId);
     else if (isSubagentTaskEnd(status)) {
       subagentTasksAtWork.delete(toolCallId);
+      if (childSessionId) this.clearApprovedChildToolCalls(runtime, childSessionId);
       if (runtime.running) {
-        if (!this.hasActiveAntigravitySubagents(runtime)) this.steerQueuedMessages(conversationId);
+        if (!this.hasActiveAntigravitySubagents(runtime)) {
+          this.clearApprovedChildToolCalls(runtime);
+          this.steerQueuedMessages(conversationId);
+        }
         return;
       }
       if (subagentTasksAtWork.size > 0) return;
@@ -6605,7 +6630,6 @@ export class ConversationService {
       if (info?.name === "invoke_subagent") {
         if (update.status === "failed") {
           runtime.antigravitySubagentTracker?.noteFailed(update.toolCallId);
-          if (runtime.running && !this.hasActiveAntigravitySubagents(runtime)) this.steerQueuedMessages(conversationId);
         } else {
           this.ensureAntigravitySubagentTracker(conversationId).noteInvoked(update.toolCallId);
           this.ensureAntigravitySubagentPoll(conversationId);
@@ -6746,12 +6770,23 @@ export class ConversationService {
     if (runtime.turn?.stopping && !opts.turnEnded) return;
     const links = this.ensureAntigravitySubagentLinks(conversation);
     const tracker = this.ensureAntigravitySubagentTracker(conversationId);
+    const wasActive = this.hasActiveAntigravitySubagents(runtime);
     const rows = readAntigravitySubagentSummaries(this.antigravityAppDataDirOf(conversation), conversation.acpSessionId);
     if (rows !== null) {
       const transitions = tracker.reconcile(rows, links, conversation.acpSessionId, opts);
       for (const { toolCallId, childSessionId, status } of transitions) {
         this.append(conversationId, { type: "subagent-status", toolCallId, ...(childSessionId !== undefined && { childSessionId }), status });
-        this.followSubagentTaskStatus(conversationId, toolCallId, status);
+        this.followSubagentTaskStatus(conversationId, toolCallId, status, childSessionId);
+      }
+      if (runtime.running && wasActive && !this.hasActiveAntigravitySubagents(runtime) && !transitions.some(({ status }) => isSubagentTaskEnd(status))) {
+        this.clearApprovedChildToolCalls(runtime);
+        this.steerQueuedMessages(conversationId);
+      }
+    } else {
+      tracker.noteUnreadablePoll(opts);
+      if (runtime.running && wasActive && !this.hasActiveAntigravitySubagents(runtime)) {
+        this.clearApprovedChildToolCalls(runtime);
+        this.steerQueuedMessages(conversationId);
       }
     }
     if (!runtime.running && runtime.subagentTasksAtWork.size === 0) {
@@ -6888,9 +6923,43 @@ export class ConversationService {
     }
     const madeBySubagent = isSubagentReport(update);
     const finishedOne = runtime.openToolCalls.follow(update, madeBySubagent);
+    const approvedCleared = this.clearApprovedToolCalls(runtime.turn, update, madeBySubagent, runtime.openToolCalls);
     if (finishedOne && !madeBySubagent && runtime.turn && !runtime.turn.ended) runtime.turn.lastRequestAt = Date.now();
     if (!isDeepStrictEqual(this.activity(conversationId), activityBefore)) this.publish(this.get(conversationId));
-    if (finishedOne || this.tookTurnSinceSteerCameEarly(runtime.turn, update, madeBySubagent)) this.steerQueuedMessages(conversationId);
+    if (finishedOne || approvedCleared || this.tookTurnSinceSteerCameEarly(runtime.turn, update, madeBySubagent)) this.steerQueuedMessages(conversationId);
+  }
+
+  private clearApprovedToolCalls(turn: TurnInProgress | undefined, update: acp.SessionUpdate, madeBySubagent: boolean, openToolCalls: OpenToolCalls): boolean {
+    const approved = turn?.approvedToolCalls;
+    if (!approved || approved.size === 0) return false;
+    if (update.sessionUpdate === "tool_call") {
+      return approved.delete(update.toolCallId) && !openToolCalls.has(update.toolCallId);
+    }
+    if (update.sessionUpdate === "tool_call_update" && toolCallFinishedBy(update) !== null) {
+      return approved.delete(update.toolCallId);
+    }
+    if (!madeBySubagent && isAgentReplyChunk(update) && !isInformational(update._meta)) {
+      let cleared = false;
+      for (const id of approved) {
+        if (antigravitySessionOfCall(id) === null) {
+          approved.delete(id);
+          cleared = true;
+        }
+      }
+      return cleared;
+    }
+    return false;
+  }
+
+  private clearApprovedChildToolCalls(runtime: Runtime, childSessionId?: string) {
+    const approved = runtime.turn?.approvedToolCalls;
+    if (!approved || approved.size === 0) return;
+    for (const id of approved) {
+      const session = antigravitySessionOfCall(id);
+      if (session !== null && (childSessionId === undefined || session === childSessionId)) {
+        approved.delete(id);
+      }
+    }
   }
 
   private tookTurnSinceSteerCameEarly(turn: TurnInProgress | undefined, update: acp.SessionUpdate, madeBySubagent: boolean) {
@@ -6929,12 +6998,14 @@ export class ConversationService {
       hasSession,
       waitingForPrompt: cancelSteer && !runtime.turn?.promptSent,
       ownToolCall: this.oldestToolCallForSteer(runtime, cancelSteer),
-      pendingPermission: cancelSteer && runtime.pendingPermissions.size > 0,
+      pendingPermission: cancelSteer && this.hasPendingPermission(runtime),
       activeSubagent: cancelSteer && this.hasActiveAntigravitySubagents(runtime),
       queueHold: this.whatHoldsQueue(runtime),
       agentSteers,
     });
-    const messages = queuedBeforeSessionChange(runtime.queuedMessages).filter((message) => !message.afterTurn);
+    const messages = cancelSteer
+      ? this.cancelSteerMessages(runtime)
+      : queuedBeforeSessionChange(runtime.queuedMessages).filter((message) => !message.afterTurn);
     this.logWhatKeepsQueuedMessagesOut(conversationId, runtime, messages.length > 0 ? keptOutBy : null);
     const [first, ...rest] = messages;
     const { turn } = runtime;
@@ -6947,11 +7018,11 @@ export class ConversationService {
         turn.ended ||
         turn.stopping ||
         turn.promptSent === undefined ||
-        runtime.pendingPermissions.size > 0 ||
+        this.hasPendingPermission(runtime) ||
         this.holdsQueue(runtime) ||
         this.oldestToolCallForSteer(runtime, true) !== null ||
         this.hasActiveAntigravitySubagents(runtime) ||
-        !queuedBeforeSessionChange(runtime.queuedMessages).some((message) => !message.afterTurn)
+        this.cancelSteerMessages(runtime).length === 0
       ) {
         return;
       }
@@ -7000,10 +7071,22 @@ export class ConversationService {
     this.settleHeldTurnEnd(conversationId);
   }
 
-  private runnableSteerMessages(runtime: Runtime) {
+  /** Distinct room prompts and brought tasks always start their own turn rather than cancelling or merging into the running one. */
+  private cancelSteerMessages(runtime: Runtime) {
     return queuedBeforeSessionChange(runtime.queuedMessages).filter(
-      (message) => !message.afterTurn && (message.broughtTaskId === undefined || this.broughtTasks.stillToRun(message.broughtTaskId)),
+      (message) => !message.afterTurn && message.broughtTaskId === undefined && message.roomMessageId === undefined,
     );
+  }
+
+  private hasPendingPermission(runtime: Runtime): boolean {
+    return runtime.pendingPermissions.size > 0 || runtime.permissionsArriving > 0;
+  }
+
+  private noteApprovedToolCall(conversationId: string, runtime: Runtime, toolCallId: string) {
+    if (!toolCallId || !runtime.turn || runtime.turn.ended || runtime.openToolCalls.has(toolCallId)) return;
+    const conversation = this.store.findConversation(conversationId);
+    if (!conversation || !steersBetweenStepsByCancel(conversation.harness)) return;
+    (runtime.turn.approvedToolCalls ??= new Set()).add(toolCallId);
   }
 
   private hasActiveAntigravitySubagents(runtime: Runtime): boolean {
@@ -7013,7 +7096,9 @@ export class ConversationService {
   private oldestToolCallForSteer(runtime: Runtime, cancelSteer: boolean) {
     if (!cancelSteer) return this.oldestOwnToolCall(runtime);
     const toolCallId = runtime.openToolCalls.oldest();
-    return toolCallId === null ? null : { toolCallId, kind: runtime.openToolCalls.kindOf(toolCallId) };
+    if (toolCallId !== null) return { toolCallId, kind: runtime.openToolCalls.kindOf(toolCallId) };
+    const approved = runtime.turn?.approvedToolCalls?.values().next().value;
+    return approved !== undefined ? { toolCallId: approved, kind: null } : null;
   }
 
   private oldestOwnToolCall({ openToolCalls, harness, settingsDisableBackgroundTasks }: Runtime) {
@@ -7251,30 +7336,52 @@ export class ConversationService {
     const conversationId = this.sessions.conversationOf(request.sessionId);
     if (!conversationId || (fromHarness && this.runtimes.get(conversationId)?.harness !== fromHarness)) return { outcome: { outcome: "cancelled" } };
     if (this.runtimes.get(conversationId)?.outsideTurn) return turnedDown(request.options);
+    const runtime = this.runtime(conversationId);
     const allowOptionId = optionThatAllows(request.options);
     if (allowOptionId && this.approvesEverything(this.get(conversationId))) {
+      this.noteApprovedToolCall(conversationId, runtime, request.toolCall.toolCallId);
       return { outcome: { outcome: "selected", optionId: allowOptionId } };
     }
     const reports = this.store.toolCallReports(conversationId, request.toolCall.toolCallId);
     if (allowOptionId && this.preAllowsCanvasTool(conversationId, canvasToolAskedFor(request.toolCall, reports))) {
+      this.noteApprovedToolCall(conversationId, runtime, request.toolCall.toolCallId);
       return { outcome: { outcome: "selected", optionId: allowOptionId } };
     }
     if (isToReadOnly(this.get(conversationId)) || this.get(conversationId).worksInRoomsWorkspace) return turnedDown(request.options);
-    const runtime = this.runtime(conversationId);
-    const askedAbout = this.toolCallAskedAbout(conversationId, request.toolCall, signal).then(async (toolCall) => ({ toolCall, edits: await this.editsAskedFor(conversationId, toolCall) }));
-    const inArrivalOrder = (runtime.permissionArriving ?? Promise.resolve()).then(() => askedAbout);
-    runtime.permissionArriving = inArrivalOrder;
-    const { toolCall, edits } = await inArrivalOrder;
-    if (signal.aborted || !this.store.hasConversation(conversationId)) return { outcome: { outcome: "cancelled" } };
+    let prepared: { toolCall: acp.ToolCallUpdate; edits: EditDiff[] | undefined } | undefined;
+    runtime.permissionsArriving += 1;
+    try {
+      const askedAbout = this.toolCallAskedAbout(conversationId, request.toolCall, signal).then(async (toolCall) => ({ toolCall, edits: await this.editsAskedFor(conversationId, toolCall) }));
+      const inArrivalOrder = (runtime.permissionArriving ?? Promise.resolve()).then(() => askedAbout);
+      runtime.permissionArriving = inArrivalOrder;
+      prepared = await inArrivalOrder;
+    } finally {
+      runtime.permissionsArriving -= 1;
+      if (!prepared && runtime.running && !this.hasPendingPermission(runtime)) this.steerQueuedMessages(conversationId);
+    }
+    const { toolCall, edits } = prepared;
+    if (signal.aborted || !this.store.hasConversation(conversationId)) {
+      if (runtime.running && !this.hasPendingPermission(runtime)) this.steerQueuedMessages(conversationId);
+      return { outcome: { outcome: "cancelled" } };
+    }
     // YOLO switched on while the files were read approves only the requests already waiting.
-    if (allowOptionId && this.approvesEverything(this.get(conversationId))) return { outcome: { outcome: "selected", optionId: allowOptionId } };
-    if (isToReadOnly(this.get(conversationId))) return turnedDown(request.options);
+    if (allowOptionId && this.approvesEverything(this.get(conversationId))) {
+      this.noteApprovedToolCall(conversationId, runtime, request.toolCall.toolCallId);
+      return { outcome: { outcome: "selected", optionId: allowOptionId } };
+    }
+    if (isToReadOnly(this.get(conversationId))) {
+      if (runtime.running && !this.hasPendingPermission(runtime)) this.steerQueuedMessages(conversationId);
+      return turnedDown(request.options);
+    }
     const kindSeenBefore = runtime.openToolCalls.kindOf(request.toolCall.toolCallId);
     const asked = askedPermissionOf(toolCall, kindSeenBefore);
     const conversation = this.get(conversationId);
     const { roomId } = conversation;
     const allowedByItself = this.worksFreelyInSandbox(conversation) || (roomId !== undefined && this.roomRules.allowsByItself(conversationId, asked));
-    if (allowOptionId && allowedByItself) return { outcome: { outcome: "selected", optionId: allowOptionId } };
+    if (allowOptionId && allowedByItself) {
+      this.noteApprovedToolCall(conversationId, runtime, request.toolCall.toolCallId);
+      return { outcome: { outcome: "selected", optionId: allowOptionId } };
+    }
     return new Promise((resolve) => {
       const answered: PermissionResolver = (optionId) => {
         const writesSettingsOutsideSandbox =
@@ -7313,11 +7420,12 @@ export class ConversationService {
     this.notifications.notify(conversationId, { kind: "permission", tool: toolCall.title, ...(detail && { detail }), ...(computer && { computer }) });
     const settle: PermissionResolver = (optionId) => {
       if (!runtime.pendingPermissions.delete(permissionId)) return;
+      if (!computer && isAllowPermissionOption(options, optionId)) this.noteApprovedToolCall(conversationId, runtime, toolCall.toolCallId);
       this.append(conversationId, { type: "permission-resolved", permissionId, optionId });
       if (this.store.hasConversation(conversationId)) this.publish(this.get(conversationId));
       if (roomId) this.roomRules.waitingChanged(roomId);
       answered(optionId);
-      if (runtime.running && runtime.pendingPermissions.size === 0) this.steerQueuedMessages(conversationId);
+      if (runtime.running && !this.hasPendingPermission(runtime)) this.steerQueuedMessages(conversationId);
     };
     const request = pendingPermission(permissionId, waiting.asked, { toolCall, options, computer });
     runtime.pendingPermissions.set(permissionId, { ...waiting, settle, request, at: Date.now() });
@@ -7645,39 +7753,33 @@ export class ConversationService {
   /** A turn that started meanwhile, e.g. while a /clear opened the fresh session, sends the queue on once it ends; a task no longer to run is left out. */
   private sendNextQueuedMessage(
     conversationId: string,
-    { preferSteer = false, continuedFromSteer = false, continuedTaskId }: { preferSteer?: boolean; continuedFromSteer?: boolean; continuedTaskId?: string } = {},
-  ): void {
+    { preferSteer = false, continuedFromSteer = false, continuedTurnSeq, continuedTaskId }: { preferSteer?: boolean; continuedFromSteer?: boolean; continuedTurnSeq?: number; continuedTaskId?: string } = {},
+  ): boolean {
     const runtime = this.store.hasConversation(conversationId) ? this.runtime(conversationId) : undefined;
-    if (!runtime || runtime.queuedMessages.length === 0 || runtime.running || this.holdsQueue(runtime)) return;
+    if (!runtime || runtime.queuedMessages.length === 0 || runtime.running || this.holdsQueue(runtime)) return false;
     if (preferSteer) {
-      const steerMessages = queuedBeforeSessionChange(runtime.queuedMessages).filter((message) => !message.afterTurn);
+      const steerMessages = this.cancelSteerMessages(runtime);
       if (steerMessages.length > 0) {
         this.setQueue(conversationId, runtime, runtime.queuedMessages.filter((message) => !steerMessages.includes(message)));
-        const runnable = steerMessages.filter((message) => message.broughtTaskId === undefined || this.broughtTasks.stillToRun(message.broughtTaskId));
-        if (runnable.length === 0) {
-          this.publish(this.get(conversationId));
-          return this.sendNextQueuedMessage(conversationId);
-        }
-        const [first, ...extraMessages] = runnable;
+        const [first, ...extraMessages] = steerMessages;
         this.prompt(conversationId, first!.text, {
           imageIds: first!.imageIds,
           authorId: first!.authorId,
           fromScript: first!.fromScript,
           fromMirador: first!.fromMirador,
           fromPlugin: first!.fromPlugin,
-          roomMessageId: first!.roomMessageId,
-          broughtTaskId: first!.broughtTaskId ?? continuedTaskId,
           writtenAt: first!.writtenAt,
           answersQuestion: first!.answersQuestion,
           startsTurn: true,
-          ...(continuedFromSteer && { continuedFromSteer }),
+          ...(continuedFromSteer && { continuedFromSteer, continuedTurnSeq, continuedTaskId }),
           ...(extraMessages.length > 0 && { extraMessages }),
         }).catch(() => {});
-        return;
+        return true;
       }
+      if (continuedFromSteer) return false;
     }
     const [next, ...rest] = runtime.queuedMessages;
-    if (!next) return;
+    if (!next) return false;
     this.setQueue(conversationId, runtime, rest);
     if (next.broughtTaskId !== undefined && !this.broughtTasks.stillToRun(next.broughtTaskId)) {
       this.publish(this.get(conversationId));
@@ -7695,6 +7797,7 @@ export class ConversationService {
       answersQuestion: next.answersQuestion,
       startsTurn: true,
     }).catch(() => {});
+    return true;
   }
 
   private appendUserMessage(
@@ -7734,7 +7837,7 @@ export class ConversationService {
     let runtime = this.runtimes.get(conversationId);
     if (!runtime) {
       const queuedMessages = this.store.findConversation(conversationId)?.queuedMessages ?? [];
-      runtime = { running: false, holdingQueue: false, profileSwitchesAsked: 0, pendingPermissions: new Map(), subagentTasksAtWork: new Set(), queuedMessages, openToolCalls: new OpenToolCalls(), toolCallReportsHeard: new ToolCallReportsHeard(), computerToolCalls: new Map(), automaticContinues: 0, stallNudges: 0 };
+      runtime = { running: false, holdingQueue: false, profileSwitchesAsked: 0, pendingPermissions: new Map(), permissionsArriving: 0, subagentTasksAtWork: new Set(), queuedMessages, openToolCalls: new OpenToolCalls(), toolCallReportsHeard: new ToolCallReportsHeard(), computerToolCalls: new Map(), automaticContinues: 0, stallNudges: 0 };
       this.runtimes.set(conversationId, runtime);
     }
     return runtime;
@@ -8212,6 +8315,9 @@ interface WorkUnderWay {
 const restartCutsOff = ({ running, restsOnAnswer, subagentTasks, betweenTurns }: WorkUnderWay) => subagentTasks > 0 || betweenTurns || (running && !restsOnAnswer);
 
 const isFromUser = ({ fromScript, fromMirador, fromPlugin }: QueuedMessage) => !fromScript && !fromMirador && !fromPlugin;
+
+const isAllowPermissionOption = (options: acp.PermissionOption[], optionId: string | null) =>
+  optionId !== null && options.some((option) => option.optionId === optionId && (option.kind === "allow_once" || option.kind === "allow_always"));
 
 /** Messages queued after a /clear or a /reload wait for it, rather than join the turn in the session it replaces. */
 export const queuedBeforeSessionChange = (queue: QueuedMessage[]) => {

@@ -39,6 +39,10 @@ export class OpenToolCalls {
     return this.titles.size;
   }
 
+  has(toolCallId: string) {
+    return this.titles.has(toolCallId);
+  }
+
   /** The oldest open tool call id, including subagent calls. */
   oldest(): string | null {
     return this.titles.keys().next().value ?? null;

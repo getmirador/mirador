@@ -936,6 +936,16 @@ describe("how the user responds, and what they and the agents ask", () => {
     ]);
   });
 
+  test("cancel-steered turn-ends with stoppedToSteer do not count as a user reply gap", () => {
+    const store = seededStore();
+    write(store, "c1", 0, typed("First request"));
+    write(store, "c1", 10, { type: "turn-end", stopReason: "cancelled", stoppedToSteer: true });
+    write(store, "c1", 40, typed("Steered message"));
+    write(store, "c1", 50, turnEnd);
+    const report = reportOn(store);
+    expect(report.responses.afterTurns).toEqual({ replies: 0, medianSeconds: null, p90Seconds: null, cameBackLater: 0 });
+  });
+
   test("samples hold the requests the user typed of four words or more, once each, and every question the agents asked", () => {
     const { samples } = reportOn(conversationWithQuestions());
     expect(samples!.yourRequests).toEqual({

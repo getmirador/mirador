@@ -610,6 +610,19 @@ describe("a task its conversation no longer has in hand", () => {
     task("t1");
     expect(answered()).toEqual([{ taskId: "t1", text: "", ended: "refused" }]);
   });
+
+  test("settleLost looks past a stoppedToSteer turn-end to the steered continuation turn", async () => {
+    const { brought, conversationId, store, prompts, answered } = await coderOnATask();
+    store.appendEvent(conversationId, { type: "user-message", text: "Room task", broughtTaskId: prompts[0]!.broughtTaskId });
+    store.appendEvent(conversationId, says("Step 1 draft"));
+    store.appendEvent(conversationId, { type: "turn-end", stopReason: "cancelled", stoppedToSteer: true });
+    store.appendEvent(conversationId, { type: "user-message", text: "Steer refinement" });
+    store.appendEvent(conversationId, says("Final steered answer"));
+    store.appendEvent(conversationId, { type: "turn-end", stopReason: "end_turn" });
+
+    brought.settleLost(conversationId);
+    expect(answered()).toEqual([{ taskId: "t1", text: "Final steered answer", ended: null }]);
+  });
 });
 
 describe("following the rooms of a machine you joined as a person", () => {

@@ -326,7 +326,7 @@ export function foldConversation(conversationId: string, profile: string, events
       toolIntervals: mainCalls.map((call) => [call.startedAt, call.endedAt ?? at]),
     });
     turnStart = null;
-    lastTurnEnd = at;
+    lastTurnEnd = ending.type === "turn-end" && ending.stoppedToSteer ? null : at;
     turnCalls = [];
     open = new Set();
     unmarkedError = null;

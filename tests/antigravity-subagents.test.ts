@@ -950,4 +950,44 @@ describe("AntigravitySubagentTracker", () => {
     tracker.noteManagedKill({ Action: "kill_all" });
     expect(tracker.hasActive()).toBe(false);
   });
+
+  test("noteFailed also removes childToToolCall binding if a poll bound the child before seenRunning", () => {
+    const childId = "child-bound-early";
+    const links = linksFor([{ toolCallId: "call_bound", childId, prompt: "Bound" }]);
+    const tracker = new AntigravitySubagentTracker();
+
+    tracker.noteInvoked("call_bound");
+    // Poll binds childId while still IDLE at stepCount 1 (seenRunning stays false, emitted stays null).
+    tracker.reconcile([summaryRow({ conversationId: childId, status: "CASCADE_RUN_STATUS_IDLE", stepCount: 1 })], links, parentSession, { turnEnded: false });
+    tracker.noteFailed("call_bound");
+    expect(tracker.hasActive()).toBe(false);
+
+    // A later send_message to childId should treat it as unbound (resumedRecipients), not silently drop it on a stale childToToolCall entry.
+    tracker.noteSentMessage(childId);
+    expect(tracker.hasActive()).toBe(true);
+  });
+
+  test("reconcile prunes unresolvable resumedRecipients after 2 polls and immediately on turnEnded", () => {
+    const links = linksFor([]);
+    const tracker = new AntigravitySubagentTracker();
+
+    tracker.noteSentMessage("ghost-child");
+    expect(tracker.hasActive()).toBe(true);
+    tracker.reconcile([], links, parentSession, { turnEnded: false });
+    expect(tracker.hasActive()).toBe(true);
+    tracker.reconcile([], links, parentSession, { turnEnded: false });
+    expect(tracker.hasActive()).toBe(false);
+
+    tracker.noteSentMessage("ghost-at-turn-end");
+    expect(tracker.hasActive()).toBe(true);
+    tracker.reconcile([], links, parentSession, { turnEnded: true });
+    expect(tracker.hasActive()).toBe(false);
+
+    tracker.noteSentMessage("ghost-unreadable-db");
+    expect(tracker.hasActive()).toBe(true);
+    tracker.noteUnreadablePoll({ turnEnded: false });
+    expect(tracker.hasActive()).toBe(true);
+    tracker.noteUnreadablePoll({ turnEnded: false });
+    expect(tracker.hasActive()).toBe(false);
+  });
 });

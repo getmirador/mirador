@@ -168,6 +168,7 @@ test("an Antigravity conversation accepts a JPEG pasted with an image/png type",
 });
 
 test("steering Antigravity waits for a running shell command, cancels cleanly between steps, and leaves after-turn messages for the next turn", async () => {
+  test.skip(process.platform === "win32", "uses a POSIX shell wait loop");
   const previousUrl = page.url();
   await workspaceCard(page, host.projectDir).getByRole("button", { name: "+ New conversation" }).click();
   await expect(page).not.toHaveURL(previousUrl);

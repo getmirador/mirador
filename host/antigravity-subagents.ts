@@ -13,6 +13,8 @@ const TRACKED_ANTIGRAVITY_TOOLS = new Set([ANTIGRAVITY_SUBAGENT_TOOL, ANTIGRAVIT
 const ANTIGRAVITY_SUMMARIES_DB = "conversation_summaries.db";
 const MAX_SUBAGENT_NESTING_DEPTH = 16;
 const INITIAL_MIN_STEP_COUNT_TO_SETTLE = 2;
+/** A `send_message` recipient that never resolves in `conversation_summaries.db` (e.g. a bad or non-descendant id) stops blocking steering after this many polls. */
+const MAX_UNRESOLVED_RESUMED_POLLS = 2;
 const ACTIVE_CASCADE_STATUSES = new Set([
   "CASCADE_RUN_STATUS_RUNNING",
   "CASCADE_RUN_STATUS_BUSY",
@@ -295,7 +297,7 @@ export class AntigravitySubagentTracker {
   private readonly tracked = new Map<string, TrackedChild>();
   private readonly childToToolCall = new Map<string, string>();
   private readonly seededStatus = new Map<string, AntigravitySubagentStatus>();
-  private readonly resumedRecipients = new Set<string>();
+  private readonly resumedRecipients = new Map<string, number>();
   private readonly killedRecipients = new Set<string>();
 
   seed(existingStatuses: Map<string, AntigravitySubagentStatus>) {
@@ -330,6 +332,7 @@ export class AntigravitySubagentTracker {
     const tracked = this.tracked.get(toolCallId);
     if (tracked && tracked.emitted === null && !tracked.seenRunning) {
       this.tracked.delete(toolCallId);
+      if (tracked.childSessionId) this.childToToolCall.delete(tracked.childSessionId);
     }
   }
 
@@ -366,7 +369,7 @@ export class AntigravitySubagentTracker {
       tracked.emitted = null;
       return;
     }
-    this.resumedRecipients.add(recipientChildId);
+    this.resumedRecipients.set(recipientChildId, 0);
   }
 
   noteManagedKill(rawInput: unknown): AntigravitySubagentTransition[] {
@@ -409,6 +412,21 @@ export class AntigravitySubagentTracker {
       }
     }
     return transitions;
+  }
+
+  /** Ages out unresolved `send_message` recipients even when `conversation_summaries.db` is missing or unreadable. */
+  noteUnreadablePoll(opts: { turnEnded: boolean }) {
+    this.pruneUnresolvedRecipients(opts);
+  }
+
+  private pruneUnresolvedRecipients(opts: { turnEnded: boolean }) {
+    for (const [recipientId, misses] of this.resumedRecipients) {
+      if (opts.turnEnded || misses + 1 >= MAX_UNRESOLVED_RESUMED_POLLS) {
+        this.resumedRecipients.delete(recipientId);
+      } else {
+        this.resumedRecipients.set(recipientId, misses + 1);
+      }
+    }
   }
 
   reconcile(
@@ -481,6 +499,7 @@ export class AntigravitySubagentTracker {
         transitions.push({ toolCallId, childSessionId: row.conversationId, status: "completed" });
       }
     }
+    this.pruneUnresolvedRecipients(opts);
     return transitions;
   }
 }

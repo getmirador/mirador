@@ -220,9 +220,12 @@ function askedTextInRoomTask(taskText: string): string | null {
     .trim();
 }
 
+/** A real turn end, ignoring the seamless cancel that immediately continues a steered Antigravity turn. */
+const endsBroughtTurn = (entry: StoredEvent) => endsTurn(entry) && !(entry.event.type === "turn-end" && entry.event.stoppedToSteer);
+
 /** The events up to the end of the turn they begin with, so that none of the turns after it is told. */
 const firstTurnOf = (events: StoredEvent[]) => {
-  const end = events.findIndex(endsTurn);
+  const end = events.findIndex(endsBroughtTurn);
   return end === -1 ? events : events.slice(0, end + 1);
 };
 
@@ -972,7 +975,7 @@ export class BroughtAgents {
     const began = this.store.listEventsOfTypes(conversationId, ["user-message"]).findLast(({ event }) => event.type === "user-message" && event.broughtTaskId === task.id);
     if (began) {
       const turn = firstTurnOf(this.store.listEventsFrom(conversationId, began.seq));
-      return turn.some(endsTurn) ? answerOf(turn) : { ...answerOf(turn), ended: "stopped" };
+      return turn.some(endsBroughtTurn) ? answerOf(turn) : { ...answerOf(turn), ended: "stopped" };
     }
     return { text: "", ended: this.turnsOnTasks.get(conversationId)?.taskId === task.id ? "stopped" : "refused" };
   }
