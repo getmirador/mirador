@@ -494,16 +494,17 @@ describe("CanvasPlugins", () => {
     expect(second.canvasPluginStorageItem("board", "split")).toBeUndefined();
   });
 
-  test("the user's action can send the agent a message, after its turn if asked", async () => {
-    const { plugins, callTool, items } = await setUp();
+  test("the user's action can send the agent a message as theirs, after its turn if asked", async () => {
+    const { plugins, callTool, items, store } = await setUp();
+    const authorId = store.ownerId();
     const sent: unknown[] = [];
     plugins.sendsPromptsWith(async (conversationId, text, options) => void sent.push({ conversationId, text, options }));
     await callTool("show_card", { title: "Hello", text: "First" });
     await plugins.act(items()[0]!.id, { kind: "ask", text: "Look again", afterTurn: true });
     await plugins.act(items()[0]!.id, { kind: "ask", text: "Now" });
     expect(sent).toEqual([
-      { conversationId: "c1", text: "Look again", options: { afterTurn: true } },
-      { conversationId: "c1", text: "Now", options: { afterTurn: false } },
+      { conversationId: "c1", text: "Look again", options: { afterTurn: true, authorId } },
+      { conversationId: "c1", text: "Now", options: { afterTurn: false, authorId } },
     ]);
   });
 

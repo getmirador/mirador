@@ -164,8 +164,8 @@ function loggingRejectedListeners(signal: AbortSignal, failed: (error: unknown) 
   });
 }
 
-/** `fromPlugin`: the title of the plugin that sends it on its own, rather than for the user from its view. */
-export type SendPrompt = (conversationId: string, text: string, options: { afterTurn: boolean; fromPlugin?: string }) => Promise<void>;
+/** `fromPlugin`: the title of the plugin that sends it on its own; `authorId`: the person it sends it for, from its view. */
+export type SendPrompt = (conversationId: string, text: string, options: { afterTurn: boolean } & ({ fromPlugin: string } | { authorId: string })) => Promise<void>;
 
 /** Routes a prompt triggered by a user's action in a room plugin view through the room timeline and its role/task rules. */
 export type SendRoomPrompt = (roomId: string, personId: string, profileId: string, answeringMessageId: string | undefined, text: string) => void | Promise<void>;
@@ -2028,7 +2028,7 @@ export class CanvasPlugins {
           return;
         }
         if (!actor.isOwner) throw new Error("This agent is no longer in the room.");
-        return this.sendPrompt(conversationId, text, { afterTurn });
+        return this.sendPrompt(conversationId, text, { afterTurn, authorId: actor.personId });
       },
       openInEditor: (file, line) => {
         if (!actor.isOwner) throw new Error("Only the room's owner can open files in their editor.");

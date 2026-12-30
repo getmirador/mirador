@@ -171,7 +171,7 @@ const conversations = new ConversationService(store, hub, config, notifierMute, 
   return canvasPlugins.guidanceFor(conversationId);
 });
 canvasPlugins.notifiesWith((workspace, said) => notifications.fromPlugin(workspace, said));
-canvasPlugins.sendsPromptsWith((conversationId, text, { afterTurn, fromPlugin }) => conversations.send(conversationId, text, [], { afterTurn, fromPlugin }));
+canvasPlugins.sendsPromptsWith((conversationId, text, options) => conversations.send(conversationId, text, [], options));
 canvasPlugins.startsConversationsWith((callerId, plugin, profileName, prompt, title, choices, worktree) =>
   !worktree
     ? conversations.startBeside(callerId, plugin, profileName, prompt, title, choices)
