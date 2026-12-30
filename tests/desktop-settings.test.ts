@@ -93,6 +93,12 @@ describe("desktop settings", () => {
     expect(loadSettings(file, build).hostDirectory).toBe("/mine");
   });
 
+  test("the store tells the launch that wrote the file from the ones after it", () => {
+    const file = scratchFile();
+    expect(new SettingsStore(file, build, insideApp).createdAtThisLaunch).toBe(true);
+    expect(new SettingsStore(file, build, insideApp).createdAtThisLaunch).toBe(false);
+  });
+
   test("the store persists each update", () => {
     const file = scratchFile();
     const store = new SettingsStore(file, build, insideApp);

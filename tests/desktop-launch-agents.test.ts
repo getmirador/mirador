@@ -15,7 +15,9 @@ import {
 } from "../desktop/src/core/launch-agents.ts";
 import type { CommandRunner } from "../desktop/src/core/commands.ts";
 import { LaunchAgent } from "../desktop/src/core/launchd.ts";
-import { OpenAtLogin } from "../desktop/src/core/open-at-login.ts";
+import { applyOpenAtLoginAtLaunch, MainAppLoginItem, OpenAtLogin, type LoginItem } from "../desktop/src/core/open-at-login.ts";
+import { platformServices, type PlatformContext } from "../desktop/src/core/platform-services.ts";
+import { MainAppStatus, mainAppService, type MainAppService } from "../desktop/src/core/service-management.ts";
 import { defaultSettings } from "../desktop/src/core/settings.ts";
 
 const settings = defaultSettings({ hostDirectory: "/repo", bun: "/bun/bin/bun" });
@@ -224,5 +226,151 @@ describe("open at login", () => {
     const { login } = setup(null);
     expect(login.available).toBe(false);
     expect(() => login.enable()).toThrow("not running from an app bundle");
+  });
+});
+
+class FakeMainApp implements MainAppService {
+  current: MainAppStatus = MainAppStatus.notRegistered;
+  calls: string[] = [];
+  status = () => this.current;
+  register = () => {
+    this.calls.push("register");
+    this.current = MainAppStatus.enabled;
+  };
+  unregister = () => {
+    this.calls.push("unregister");
+    this.current = MainAppStatus.notRegistered;
+  };
+}
+
+describe("the app as its own login item", () => {
+  function setup() {
+    const launchd = new FakeLaunchctl();
+    const service = new FakeMainApp();
+    const earlierAgent = new LaunchAgent("x.login.4600", join(scratchDirectory(), "x.login.4600.plist"), 501, launchd.run);
+    return { launchd, service, earlierAgent, login: new MainAppLoginItem(service, earlierAgent) };
+  }
+
+  test("registers the app, once", async () => {
+    const { service, login } = setup();
+    await login.enable();
+    await login.enable();
+    expect(service.calls).toEqual(["register"]);
+    expect(login.removedOutsideTheApp()).toBe(false);
+  });
+
+  test("takes the place of an earlier version's LaunchAgent, unloading and deleting it", async () => {
+    const { launchd, service, earlierAgent, login } = setup();
+    earlierAgent.writePlist("<plist/>");
+    launchd.loaded = true;
+    expect(login.removedOutsideTheApp()).toBe(false);
+    await login.enable();
+    expect(existsSync(earlierAgent.plistPath)).toBe(false);
+    expect(launchd.verbs()).toEqual(["bootout"]);
+    expect(service.calls).toEqual(["register"]);
+  });
+
+  test("disabling unregisters the app and deletes an earlier LaunchAgent too", async () => {
+    const { service, earlierAgent, login } = setup();
+    await login.enable();
+    earlierAgent.writePlist("<plist/>");
+    await login.disable();
+    await login.disable();
+    expect(service.calls).toEqual(["register", "unregister"]);
+    expect(existsSync(earlierAgent.plistPath)).toBe(false);
+  });
+
+  test("counts as taken away when System Settings removed it or holds it for approval", () => {
+    const { service, login } = setup();
+    expect(login.removedOutsideTheApp()).toBe(true);
+    service.current = MainAppStatus.requiresApproval;
+    expect(login.removedOutsideTheApp()).toBe(true);
+  });
+});
+
+describe("open at login at launch", () => {
+  function settingsOf(openAtLogin: boolean, createdAtThisLaunch: boolean) {
+    let current = { ...settings, openAtLogin };
+    return {
+      createdAtThisLaunch,
+      current: () => current,
+      update: (patch: Partial<typeof current>) => (current = { ...current, ...patch }),
+    };
+  }
+
+  function itemTakenAway(removed: boolean) {
+    const calls: string[] = [];
+    const item: LoginItem = { available: true, enable: () => void calls.push("enable"), disable: () => void calls.push("disable"), removedOutsideTheApp: () => removed };
+    return { item, calls };
+  }
+
+  test("applies the settings", async () => {
+    for (const openAtLogin of [true, false]) {
+      const { item, calls } = itemTakenAway(false);
+      await applyOpenAtLoginAtLaunch(item, settingsOf(openAtLogin, false));
+      expect(calls).toEqual([openAtLogin ? "enable" : "disable"]);
+    }
+  });
+
+  test("follows the user taking the item away in System Settings rather than adding it back", async () => {
+    const { item, calls } = itemTakenAway(true);
+    const store = settingsOf(true, false);
+    await applyOpenAtLoginAtLaunch(item, store);
+    expect(calls).toEqual([]);
+    expect(store.current().openAtLogin).toBe(false);
+  });
+
+  test("adds it at the first launch, when there was nothing to take away yet", async () => {
+    const { item, calls } = itemTakenAway(true);
+    await applyOpenAtLoginAtLaunch(item, settingsOf(true, true));
+    expect(calls).toEqual(["enable"]);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("which login item macOS gets", () => {
+  const context = (overrides: Record<string, string>, appPath: string | null = "/Applications/Mirador.app"): PlatformContext => ({
+    platform: "darwin",
+    appName: "Mirador",
+    port: 4600,
+    home: scratchDirectory(),
+    configHome: "/c",
+    appPath,
+    shell: "/bin/zsh",
+    overrides,
+    hostLog: "/l",
+    hostTaskFiles: { taskXml: "/x", taskScript: "/s", pidFile: "/p" },
+    mainApp: () => new FakeMainApp(),
+  });
+
+  test("the app itself on the default port and data folder", () => {
+    expect(platformServices(context({})).openAtLogin).toBeInstanceOf(MainAppLoginItem);
+  });
+
+  test("the LaunchAgent where the app needs a port or data folder handed to it, or macOS has no SMAppService", () => {
+    expect(platformServices(context({ MIRADOR_PORT: "4790" })).openAtLogin).toBeInstanceOf(OpenAtLogin);
+    expect(platformServices({ ...context({}), mainApp: () => null }).openAtLogin).toBeInstanceOf(OpenAtLogin);
+    expect(platformServices(context({}, null)).openAtLogin).toBeInstanceOf(OpenAtLogin);
+  });
+});
+
+describe("other platforms", () => {
+  test("never look SMAppService up", () => {
+    const base = { appName: "Mirador", port: 4600, home: "/h", configHome: "/c", appPath: "/app/bin/launcher", shell: "/bin/sh", overrides: {}, hostLog: "/l", hostTaskFiles: { taskXml: "/x", taskScript: "/s", pidFile: "/p" } };
+    const mainApp = () => {
+      throw new Error("looked up SMAppService");
+    };
+    for (const platform of ["linux", "win32"] as const) {
+      const { openAtLogin } = platformServices({ ...base, platform, mainApp });
+      expect(openAtLogin).not.toBeInstanceOf(MainAppLoginItem);
+      expect(openAtLogin.removedOutsideTheApp).toBeUndefined();
+    }
+  });
+});
+
+describe.skipIf(process.platform !== "darwin")("SMAppService through Bun's FFI", () => {
+  test("reads the main app's status without registering anything", () => {
+    const service = mainAppService();
+    expect(service).not.toBeNull();
+    expect(Object.values(MainAppStatus)).toContain(service!.status());
   });
 });
