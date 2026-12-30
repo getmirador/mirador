@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ContentBlock, SessionNotification } from "@agentclientprotocol/sdk/unstable";
+import { askedFromCommandLine } from "../host/command-line-asks.ts";
 import { loadConfig } from "../host/config.ts";
 import { agentProcessKey, ConversationService } from "../host/conversations.ts";
 import { Hub } from "../host/hub.ts";
@@ -383,12 +384,13 @@ test("a delegated conversation whose caller heard that it failed leaves going on
   expect(heard).toEqual(["failed"]);
 });
 
-test("a delegated conversation goes on by itself at the reset again once the user continued it or wrote there, also after a host restart", async () => {
-  const usersWays: ((conversations: ConversationService, id: string) => unknown)[] = [
+test("a delegated conversation goes on by itself at the reset again once the user continued it or wrote there, or mirador ask did, also after a host restart", async () => {
+  const waysToAsk: ((conversations: ConversationService, id: string) => unknown)[] = [
     (conversations, id) => conversations.continueAfterUsageLimit(id, OWNER),
     (conversations, id) => conversations.send(id, "and its tests", [], OWNER),
+    (conversations, id) => conversations.send(id, askedFromCommandLine("and its tests"), [], { fromScript: true }),
   ];
-  for (const takeItUp of usersWays) {
+  for (const takeItUp of waysToAsk) {
     const { conversations, id, work, resetsAt, afterRestart } = await delegatedAtTheLimit();
     takeItUp(conversations, id);
     await until(() => work.prompts.length === 2 && conversations.get(id).status === "idle");
@@ -402,6 +404,55 @@ test("a message the user queued for a delegated conversation waits for the reset
   await settled();
   expect(conversations.get(id)).toMatchObject({ usageLimit: { continuesAt: BY_ITSELF }, queuedMessages: [{ text: "and its tests" }] });
   expect(work.prompts).toHaveLength(1);
+});
+
+const JOB_ENDED = "The tests ended.";
+const PLUGINS_WORDS = "Read the board.";
+const queueWhatNobodyWaitsFor = async (conversations: ConversationService, id: string) => {
+  await conversations.send(id, JOB_ENDED, [], { fromScript: true, afterTurn: true });
+  await conversations.send(id, PLUGINS_WORDS, [], { fromPlugin: "Board", afterTurn: true });
+};
+
+test("what Mirador or a plugin queued for a delegated conversation isn't sent into its limit, but once the user continues it, also after a host restart", async () => {
+  const { conversations, id, work, afterRestart, userMessages } = await delegatedAtTheLimit({ whileItWorks: queueWhatNobodyWaitsFor });
+  const keepsBoth = { usageLimit: { continuesAt: WAITS_FOR_THE_USER }, queuedMessages: [{ text: JOB_ENDED }, { text: PLUGINS_WORDS }] };
+  await settled();
+  expect(conversations.get(id)).toMatchObject(keepsBoth);
+  expect(conversations.moreIsToCome(id)).toBe(false);
+  expect(afterRestart()).toMatchObject(keepsBoth);
+  await settled();
+  expect(work.prompts).toHaveLength(1);
+
+  work.limitedUntil = null;
+  conversations.continueAfterUsageLimit(id, OWNER);
+  await until(() => work.prompts.length === 4 && conversations.get(id).status === "idle");
+  expect(userMessages(id)).toEqual(["write the parser", CONTINUE, JOB_ENDED, PLUGINS_WORDS]);
+});
+
+test("a message the user writes in a delegated conversation takes along what was queued there", async () => {
+  const { conversations, id, work, userMessages } = await delegatedAtTheLimit({ whileItWorks: queueWhatNobodyWaitsFor });
+  work.limitedUntil = null;
+  await conversations.send(id, "and its tests", [], OWNER);
+  await until(() => work.prompts.length === 4 && conversations.get(id).status === "idle");
+  expect(userMessages(id)).toEqual(["write the parser", JOB_ENDED, PLUGINS_WORDS, "and its tests"]);
+});
+
+test("what was queued for a delegated conversation goes out once the user stops waiting, and the user hears when the limit stops that too", async () => {
+  const { conversations, id, work, told } = await delegatedAtTheLimit({ whileItWorks: queueWhatNobodyWaitsFor });
+  expect(told).toEqual([]);
+  conversations.stopWaitingForUsageLimit(id);
+  await until(() => work.prompts.length === 2 && conversations.get(id).status === "idle");
+  await settled();
+  expect(conversations.get(id)).toMatchObject({ usageLimit: { continuesAt: WAITS_FOR_THE_USER }, queuedMessages: [{ text: PLUGINS_WORDS }] });
+  expect(told.map(({ kind }) => kind)).toEqual(["error"]);
+});
+
+test("a plugin's later message goes to a delegated conversation at its limit at once, so the plugin hears how that ended", async () => {
+  const { conversations, id, work, userMessages } = await delegatedAtTheLimit();
+  await conversations.send(id, PLUGINS_WORDS, [], { fromPlugin: "Board", afterTurn: true });
+  expect(work.prompts).toHaveLength(2);
+  expect(userMessages(id)).toEqual(["write the parser", PLUGINS_WORDS]);
+  expect(conversations.get(id)).toMatchObject({ usageLimit: { continuesAt: WAITS_FOR_THE_USER } });
 });
 
 test("a conversation whose plugin doesn't tell its caller goes on by itself at the reset, as the user hears of it", async () => {

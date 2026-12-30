@@ -983,7 +983,7 @@ export class ConversationService {
     const queued = runtime?.queuedMessages ?? this.store.findConversation(conversationId)?.queuedMessages ?? [];
     return (
       runtime?.running === true ||
-      queued.length > 0 ||
+      (queued.length > 0 && !this.keepsQueueForSomeoneToAsk(conversationId)) ||
       runtime?.waitsForItsWorktree === true ||
       (runtime !== undefined && this.holdsQueue(runtime)) ||
       this.resumedByAJob(conversationId) ||
@@ -7766,7 +7766,7 @@ export class ConversationService {
     { preferSteer = false, continuedFromSteer = false, continuedTurnSeq, continuedTaskId }: { preferSteer?: boolean; continuedFromSteer?: boolean; continuedTurnSeq?: number; continuedTaskId?: string } = {},
   ): boolean {
     const runtime = this.store.hasConversation(conversationId) ? this.runtime(conversationId) : undefined;
-    if (!runtime || runtime.queuedMessages.length === 0 || runtime.running || this.holdsQueue(runtime)) return false;
+    if (!runtime || runtime.queuedMessages.length === 0 || runtime.running || this.holdsQueue(runtime) || this.keepsQueueForSomeoneToAsk(conversationId)) return false;
     if (preferSteer) {
       const steerMessages = this.cancelSteerMessages(runtime);
       if (steerMessages.length > 0) {
@@ -7874,7 +7874,7 @@ export class ConversationService {
     const reason = turnEndReason(outcome, {
       messagesQueued: runtime.queuedMessages.length > 0,
       resumedByAJob: this.resumedByAJob(conversationId),
-      holdsQueue: runtime.holdingQueue || this.holdsQueue(runtime, { ignoreSteer: true }),
+      holdsQueue: runtime.holdingQueue || this.holdsQueue(runtime, { ignoreSteer: true }) || this.keepsQueueForSomeoneToAsk(conversationId),
     });
     if (!reason || this.stopping) return;
     const conversation = this.get(conversationId);
@@ -7914,20 +7914,25 @@ export class ConversationService {
     return this.store.hasConversation(callerId) && this.pluginTellsItsCaller(plugin);
   }
 
-  /** Its plugin told the caller, which hears only once, how its work ended, and no person asked it for anything since: the caller has long handed the work on or done it itself. */
+  /** Its plugin told the caller, which hears only once, how its work ended, and nobody asked it for anything since: the caller has long handed the work on or done it itself. */
   private nobodyWouldHearOfMore(conversationId: string) {
     const startedBy = this.store.findConversation(conversationId)?.startedBy;
-    return startedBy !== undefined && startedBy.reply !== null && this.hasCallerToTell(startedBy) && !this.aPersonAskedLast(conversationId);
+    return startedBy !== undefined && startedBy.reply !== null && this.hasCallerToTell(startedBy) && !this.someoneAskedLast(conversationId);
   }
 
-  /** A person's own message, or their Continue now, is the last thing asked of it; the message a plugin's tool started it with is nobody's. */
-  private aPersonAskedLast(conversationId: string) {
-    if (this.runtime(conversationId).queuedMessages.some(({ authorId }) => authorId !== undefined)) return true;
+  /** At its usage limit, what a plugin or Mirador queued would only be refused, so it goes once someone asks the conversation to go on, or for something else. */
+  private keepsQueueForSomeoneToAsk(conversationId: string) {
+    return this.runtimes.get(conversationId)?.usageLimit !== undefined && this.nobodyWouldHearOfMore(conversationId);
+  }
+
+  /** The last thing asked of it came from someone who waits for what it does; the message a plugin's tool started it with is nobody's. */
+  private someoneAskedLast(conversationId: string) {
+    if (this.runtime(conversationId).queuedMessages.some(isAskedBySomeone)) return true;
     const asked = this.store
       .listEventsOfTypes(conversationId, ["user-message"])
       .flatMap(({ event }) => (event.type === "user-message" ? [event] : []))
-      .findLast(({ authorId, fromScript, fromMirador, continuesTurn }) => authorId !== undefined || (!fromScript && !fromMirador && !continuesTurn));
-    return asked?.authorId !== undefined;
+      .findLast((message) => isAskedBySomeone(message) || (!message.fromScript && !message.fromMirador && !message.continuesTurn));
+    return asked !== undefined && isAskedBySomeone(asked);
   }
 
   private forgetUnseenTurnEnd(conversationId: string) {
@@ -8343,6 +8348,9 @@ interface WorkUnderWay {
 const restartCutsOff = ({ running, restsOnAnswer, subagentTasks, betweenTurns }: WorkUnderWay) => subagentTasks > 0 || betweenTurns || (running && !restsOnAnswer);
 
 const isFromUser = ({ fromScript, fromMirador, fromPlugin }: QueuedMessage) => !fromScript && !fromMirador && !fromPlugin;
+
+/** By a person, also with Continue now, or by `mirador ask`, which waits for the answer. */
+const isAskedBySomeone = ({ authorId, fromScript, text }: Pick<QueuedMessage, "authorId" | "fromScript" | "text">) => authorId !== undefined || (fromScript === true && isAskedFromCommandLine(text));
 
 const isAllowPermissionOption = (options: acp.PermissionOption[], optionId: string | null) =>
   optionId !== null && options.some((option) => option.optionId === optionId && (option.kind === "allow_once" || option.kind === "allow_always"));

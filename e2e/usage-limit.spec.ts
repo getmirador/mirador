@@ -1,4 +1,4 @@
-import { cpSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
@@ -13,7 +13,32 @@ const AUTO_COMPACT_WINDOW = 100_000;
 /** Claude Code names the window it hit, such as "session limit" or "5-hour limit". */
 const LIMIT_REACHED = /You've hit your .+ limit · resets/;
 
+/** A plugin whose tool sends the conversation that calls it a message of the plugin's own, once its turn is over. */
+function writeRemindersPlugin(folder: string) {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "plugin.json"), JSON.stringify({ name: "reminders", title: "Reminders", version: "1.0.0", api: 9, canvas: { host: "host.ts", view: "view.js" } }));
+  writeFileSync(join(folder, "view.js"), "export {};\n");
+  writeFileSync(
+    join(folder, "host.ts"),
+    `export default {
+  items: {},
+  tools: {
+    remind_after_turn: {
+      description: "Remind the conversation of something once its turn is over.",
+      input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+      async run({ text }, context) {
+        void context.prompt(text, { afterTurn: true });
+        return "It will be.";
+      },
+    },
+  },
+};
+`,
+  );
+}
+
 test.beforeAll(async () => {
+  writeRemindersPlugin(join(host.dataDir, "plugins", "reminders"));
   cpSync(join(import.meta.dirname, "..", "tests", "fixtures", "canvas-plugins", "board"), join(host.dataDir, "plugins", "board"), { recursive: true });
   await api.start();
   await host.start();
@@ -27,6 +52,11 @@ test.afterAll(async () => {
 const notice = (page: Page) => page.getByRole("region", { name: "Usage limit" });
 const queued = (page: Page) => page.locator(".queue .queued-text");
 const userMessages = (page: Page) => page.locator(".message.user");
+
+async function handOver(callerId: string, task: string) {
+  const handedOver = await callCanvasTool(host, callerId, "hand_over", { profile: PROFILE, task });
+  return handedOver.match(/^Handed over to ([0-9a-f-]+)\.$/)![1]!;
+}
 
 test("at Claude's usage limit, queued messages wait for the reset instead of failing one after another, also across a host restart", async ({ page }) => {
   test.setTimeout(300_000);
@@ -164,8 +194,7 @@ test("a limit that stops a handed-over task and its caller lets only the caller 
   await page.getByRole("navigation").getByLabel("Agent", { exact: true }).selectOption({ label: `${PROFILE} · Claude Code` });
   const callerId = await startConversation(page);
 
-  const handedOver = await callCanvasTool(host, callerId, "hand_over", { profile: PROFILE, task: "look for the callers" });
-  const taskId = handedOver.match(/^Handed over to ([0-9a-f-]+)\.$/)![1]!;
+  const taskId = await handOver(callerId, "look for the callers");
   await expect(page.locator(".timeline:visible .message.user")).toContainText("The handed-over task failed", { timeout: 120_000 });
   await expect(shownNotice).toContainText("the agent continues by itself at", { timeout: 120_000 });
 
@@ -180,5 +209,40 @@ test("a limit that stops a handed-over task and its caller lets only the caller 
   await shownNotice.getByRole("button", { name: "Continue now" }).click();
   await expect(page.locator(".timeline:visible .message.user")).toHaveText(["look for the callers", CONTINUE], { timeout: 120_000 });
   await expect(lastAgentMessage(page)).toContainText("Answered: ", { timeout: 120_000 });
+  await waitForTurnToEnd(page);
+});
+
+test("what a plugin queued for a handed-over task waits there once the limit stops it, rather than be sent into the limit, and follows when you say Continue now", async ({ page }) => {
+  test.setTimeout(300_000);
+  const TASK = "look for the slow tests";
+  const REMINDER = "Say which test is the slowest.";
+  const taskMessages = page.locator(".timeline:visible .message.user");
+  const shownNotice = notice(page).filter({ visible: true });
+  api.limited = false;
+  api.resetsAt = Math.floor(Date.now() / 1000) + 3 * 60 * 60;
+  await signIn(page, host);
+  await page.getByRole("navigation").getByLabel("Agent", { exact: true }).selectOption({ label: `${PROFILE} · Claude Code` });
+  const callerId = await startConversation(page);
+
+  api.hold();
+  const taskId = await handOver(callerId, TASK);
+  await expect.poll(() => api.held, { timeout: 120_000 }).toContain(TASK);
+  await page.goto(`${host.origin}/#/c/${taskId}`);
+  await callCanvasTool(host, taskId, "remind_after_turn", { text: REMINDER });
+  await expect(queued(page).filter({ visible: true })).toHaveText([REMINDER]);
+  api.limited = true;
+  api.answerHeld();
+  await expect(shownNotice).toContainText("it resets at", { timeout: 120_000 });
+  await host.restart();
+  await reloadFromRestartedHost(page);
+  await expect(shownNotice).toContainText("it resets at", { timeout: 60_000 });
+  await expect(queued(page).filter({ visible: true })).toHaveText([REMINDER]);
+  await expect(page.locator(".timeline:visible .usage-limit-line")).toHaveCount(1);
+  expect(api.refused).not.toContain(REMINDER);
+
+  api.limited = false;
+  await shownNotice.getByRole("button", { name: "Continue now" }).click();
+  await expect(taskMessages).toHaveText([TASK, CONTINUE, REMINDER], { timeout: 120_000 });
+  await expect(lastAgentMessage(page)).toHaveText(`Answered: ${REMINDER}`, { timeout: 120_000 });
   await waitForTurnToEnd(page);
 });
