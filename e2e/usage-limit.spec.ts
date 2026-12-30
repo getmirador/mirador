@@ -1,6 +1,8 @@
+import { cpSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { FakeClaudeApi, subscriptionEnvironment } from "./fake-claude-api.ts";
-import { addWorkspace, createProfile, lastAgentMessage, reloadFromRestartedHost, sendMessage, signIn, startConversation, startInManualMode, turnOnYolo, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, createProfile, lastAgentMessage, reloadFromRestartedHost, sendMessage, signIn, startConversation, startInManualMode, turnOnYolo, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
 const host = new TestHost();
@@ -12,6 +14,7 @@ const AUTO_COMPACT_WINDOW = 100_000;
 const LIMIT_REACHED = /You've hit your .+ limit · resets/;
 
 test.beforeAll(async () => {
+  cpSync(join(import.meta.dirname, "..", "tests", "fixtures", "canvas-plugins", "board"), join(host.dataDir, "plugins", "board"), { recursive: true });
   await api.start();
   await host.start();
 });
@@ -150,4 +153,32 @@ test("a limit that reaches the agent after its background subagent's own waits f
   api.answerEndedCommands();
   await waitForTurnToEnd(page);
   await expect(page.locator(".timeline:visible .usage-limit-line")).toHaveCount(1);
+});
+
+test("a limit that stops a handed-over task and its caller lets only the caller go on by itself, as it heard the task failed; the task goes on when you say so", async ({ page }) => {
+  test.setTimeout(300_000);
+  api.limited = true;
+  api.resetsAt = Math.floor(Date.now() / 1000) + 3 * 60 * 60;
+  const shownNotice = notice(page).filter({ visible: true });
+  await signIn(page, host);
+  await page.getByRole("navigation").getByLabel("Agent", { exact: true }).selectOption({ label: `${PROFILE} · Claude Code` });
+  const callerId = await startConversation(page);
+
+  const handedOver = await callCanvasTool(host, callerId, "hand_over", { profile: PROFILE, task: "look for the callers" });
+  const taskId = handedOver.match(/^Handed over to ([0-9a-f-]+)\.$/)![1]!;
+  await expect(page.locator(".timeline:visible .message.user")).toContainText("The handed-over task failed", { timeout: 120_000 });
+  await expect(shownNotice).toContainText("the agent continues by itself at", { timeout: 120_000 });
+
+  await page.goto(`${host.origin}/#/c/${taskId}`);
+  await expect(page.locator(".timeline:visible .usage-limit-line")).toContainText(LIMIT_REACHED);
+  await expect(shownNotice).toContainText("it resets at");
+  await host.restart();
+  await reloadFromRestartedHost(page);
+  await expect(shownNotice).toContainText("it resets at", { timeout: 60_000 });
+
+  api.limited = false;
+  await shownNotice.getByRole("button", { name: "Continue now" }).click();
+  await expect(page.locator(".timeline:visible .message.user")).toHaveText(["look for the callers", CONTINUE], { timeout: 120_000 });
+  await expect(lastAgentMessage(page)).toContainText("Answered: ", { timeout: 120_000 });
+  await waitForTurnToEnd(page);
 });

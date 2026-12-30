@@ -343,6 +343,86 @@ test("a conversation a plugin started waits for the reset, and offers the fallba
   expect(spare!.prompts).toEqual([]);
 });
 
+const OWNER = { authorId: "owner" };
+const WAITS_FOR_THE_USER = null;
+const BY_ITSELF = expect.any(Number);
+
+/** A caller whose plugin has a conversation on the profile `work`, at its usage limit, do a task, and hears how that ended. */
+async function delegatedAtTheLimit({ pluginTellsItsCaller = true, whileItWorks = async (_conversations: ConversationService, _id: string) => {} } = {}) {
+  const service = serviceOn([{ id: "work", fallback: asks("spare") }, { id: "spare" }]);
+  const [work, spare] = service.agents;
+  const resetsAt = resetIn(2);
+  work!.limitedUntil = resetsAt;
+  const heard: string[] = [];
+  const hearsReplies = (conversations: ConversationService) => conversations.hearRepliesWith((_started, _startedBy, { ended }) => void heard.push(ended), () => pluginTellsItsCaller);
+  hearsReplies(service.conversations);
+  const caller = service.conversations.create("w1", { harness: "claude", profileId: "spare" });
+  const { id } = service.conversations.startBeside(caller.id, "delegate", "work", "write the parser");
+  await whileItWorks(service.conversations, id);
+  await until(() => service.conversations.get(id).usageLimit !== null && service.conversations.get(id).status === "idle");
+  const afterRestart = () => {
+    const restarted = service.startHost();
+    hearsReplies(restarted);
+    restarted.resumeAfterRestart([]);
+    return restarted.get(id);
+  };
+  return { ...service, id, work: work!, spare: spare!, resetsAt, heard, afterRestart };
+}
+
+test("a delegated conversation whose caller heard that it failed leaves going on at the reset to the user, also after a host restart", async () => {
+  const { conversations, id, spare, resetsAt, heard, afterRestart, userMessages } = await delegatedAtTheLimit();
+  const waitsForTheUser = { profileId: "work", usageLimit: { resetsAt, continuesAt: WAITS_FOR_THE_USER, fallbackProfileId: "spare" } };
+  await until(() => heard.length === 1);
+  expect(heard).toEqual(["failed"]);
+  expect(conversations.get(id)).toMatchObject(waitsForTheUser);
+  expect(afterRestart()).toMatchObject(waitsForTheUser);
+
+  await conversations.continueOnProfile(id, "spare", OWNER.authorId);
+  await until(() => spare.prompts.length === 1 && conversations.get(id).status === "idle");
+  expect(userMessages(id)).toEqual(["write the parser", CONTINUE]);
+  expect(heard).toEqual(["failed"]);
+});
+
+test("a delegated conversation goes on by itself at the reset again once the user continued it or wrote there, also after a host restart", async () => {
+  const usersWays: ((conversations: ConversationService, id: string) => unknown)[] = [
+    (conversations, id) => conversations.continueAfterUsageLimit(id, OWNER),
+    (conversations, id) => conversations.send(id, "and its tests", [], OWNER),
+  ];
+  for (const takeItUp of usersWays) {
+    const { conversations, id, work, resetsAt, afterRestart } = await delegatedAtTheLimit();
+    takeItUp(conversations, id);
+    await until(() => work.prompts.length === 2 && conversations.get(id).status === "idle");
+    expect(conversations.get(id)).toMatchObject({ usageLimit: { resetsAt, continuesAt: BY_ITSELF } });
+    expect(afterRestart()).toMatchObject({ usageLimit: { resetsAt, continuesAt: BY_ITSELF } });
+  }
+});
+
+test("a message the user queued for a delegated conversation waits for the reset with it", async () => {
+  const { conversations, id, work } = await delegatedAtTheLimit({ whileItWorks: (conversations, id) => conversations.send(id, "and its tests", [], { ...OWNER, afterTurn: true }) });
+  await settled();
+  expect(conversations.get(id)).toMatchObject({ usageLimit: { continuesAt: BY_ITSELF }, queuedMessages: [{ text: "and its tests" }] });
+  expect(work.prompts).toHaveLength(1);
+});
+
+test("a conversation whose plugin doesn't tell its caller goes on by itself at the reset, as the user hears of it", async () => {
+  const { conversations, id, afterRestart } = await delegatedAtTheLimit({ pluginTellsItsCaller: false });
+  expect(conversations.get(id)).toMatchObject({ usageLimit: { continuesAt: BY_ITSELF } });
+  expect(afterRestart()).toMatchObject({ usageLimit: { continuesAt: BY_ITSELF } });
+});
+
+test("a delegated conversation that still waits for a job goes on by itself at the reset, until the job's wait is stopped and its caller hears that it failed", async () => {
+  const { conversations, id, resetsAt, heard } = await delegatedAtTheLimit({
+    whileItWorks: async (conversations, id) => void (await conversations.waitForJob(id, { job: { kind: "process", pid: process.pid }, sshHost: null, message: "The tests ended.", resume: true })),
+  });
+  expect(heard).toEqual([]);
+  expect(conversations.get(id)).toMatchObject({ usageLimit: { continuesAt: BY_ITSELF } });
+
+  conversations.stopWaitingForJob(id, conversations.get(id).jobWaits[0]!.id);
+  await until(() => heard.length === 1);
+  expect(heard).toEqual(["failed"]);
+  expect(conversations.get(id)).toMatchObject({ usageLimit: { resetsAt, continuesAt: WAITS_FOR_THE_USER } });
+});
+
 const staysOnWork = (conversation: Conversation, resetsAt: number) => {
   expect(conversation).toMatchObject({ profileId: "work", usageLimit: { resetsAt } });
   expect(conversation.usageLimit).not.toHaveProperty("fallbackProfileId");

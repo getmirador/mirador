@@ -1765,6 +1765,7 @@ export class ConversationService {
     const untrack = () => this.untrackReplyBeingDelivered(startedBy.conversationId, conversationId);
     if (tellsCaller && hasCaller) this.trackReplyBeingDelivered(startedBy.conversationId, conversationId);
     this.store.recordDelegatedReply(conversationId, { ended: told.ended, opening: told.text && cutWithEllipsis(told.text, REPLY_OPENING_GRAPHEMES) });
+    this.lookAgainWhetherToContinue(conversationId);
     this.republish(conversationId);
     if (!hasCaller) return;
     const started = this.startedOf(conversation);
@@ -7708,7 +7709,7 @@ export class ConversationService {
 
   private waitForUsageLimitReset(conversationId: string, resetsAt: number | null) {
     const runtime = this.runtime(conversationId);
-    const continuesAt = this.automaticContinueAt(runtime, resetsAt);
+    const continuesAt = this.automaticContinueAt(conversationId, resetsAt);
     const timer =
       continuesAt === null
         ? undefined
@@ -7716,9 +7717,18 @@ export class ConversationService {
     runtime.usageLimit = { wait: { resetsAt, continuesAt }, timer };
   }
 
-  /** A reset further off than a timer can wait is surely misread, so then the user continues by hand. */
-  private automaticContinueAt(runtime: Runtime, resetsAt: number | null) {
-    if (resetsAt === null || runtime.automaticContinues >= AUTOMATIC_CONTINUES_IN_A_ROW) return null;
+  /** For a conversation that waits for a usage limit's reset as its caller is told how its work ended. */
+  private lookAgainWhetherToContinue(conversationId: string) {
+    const runtime = this.runtimes.get(conversationId);
+    const resetsAt = runtime?.usageLimit?.wait.resetsAt;
+    if (!runtime || resetsAt === undefined) return;
+    this.endUsageLimitWait(runtime);
+    this.waitForUsageLimitReset(conversationId, resetsAt);
+  }
+
+  /** Null leaves continuing to the user: where nobody would hear of what it went on to do, or for a reset further off than a timer can wait, which is surely misread. */
+  private automaticContinueAt(conversationId: string, resetsAt: number | null) {
+    if (resetsAt === null || this.runtime(conversationId).automaticContinues >= AUTOMATIC_CONTINUES_IN_A_ROW || this.nobodyWouldHearOfMore(conversationId)) return null;
     const continuesAt = resetsAt + USAGE_LIMIT_RESET_MARGIN_MS;
     return continuesAt - Date.now() <= LONGEST_TIMER_MS ? continuesAt : null;
   }
@@ -7897,9 +7907,27 @@ export class ConversationService {
    */
   private itsPluginTellsTheCaller(conversationId: string) {
     const startedBy = this.store.findConversation(conversationId)?.startedBy;
-    return (
-      startedBy !== undefined && startedBy.reply === null && this.store.hasConversation(startedBy.conversationId) && this.pluginTellsItsCaller(startedBy.plugin)
-    );
+    return startedBy !== undefined && startedBy.reply === null && this.hasCallerToTell(startedBy);
+  }
+
+  private hasCallerToTell({ conversationId: callerId, plugin }: StartedBy) {
+    return this.store.hasConversation(callerId) && this.pluginTellsItsCaller(plugin);
+  }
+
+  /** Its plugin told the caller, which hears only once, how its work ended, and no person asked it for anything since: the caller has long handed the work on or done it itself. */
+  private nobodyWouldHearOfMore(conversationId: string) {
+    const startedBy = this.store.findConversation(conversationId)?.startedBy;
+    return startedBy !== undefined && startedBy.reply !== null && this.hasCallerToTell(startedBy) && !this.aPersonAskedLast(conversationId);
+  }
+
+  /** A person's own message, or their Continue now, is the last thing asked of it; the message a plugin's tool started it with is nobody's. */
+  private aPersonAskedLast(conversationId: string) {
+    if (this.runtime(conversationId).queuedMessages.some(({ authorId }) => authorId !== undefined)) return true;
+    const asked = this.store
+      .listEventsOfTypes(conversationId, ["user-message"])
+      .flatMap(({ event }) => (event.type === "user-message" ? [event] : []))
+      .findLast(({ authorId, fromScript, fromMirador, continuesTurn }) => authorId !== undefined || (!fromScript && !fromMirador && !continuesTurn));
+    return asked?.authorId !== undefined;
   }
 
   private forgetUnseenTurnEnd(conversationId: string) {
