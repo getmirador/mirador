@@ -2733,7 +2733,7 @@ export function startServer(services: HostServices) {
         return guidedStart.look();
       case "guided-start.begin":
         if (!starterAccounts.includes(message.account)) return;
-        return guidedStart.begin(message.account, { pageOnHost: pageOnHost(socket.data) });
+        return guidedStart.begin(message.account, { pageOnHost: pageOnHost(socket.data), signInAgain: message.signInAgain === true });
       case "guided-start.paste-code":
         return guidedStart.pasteCode(String(message.code));
       case "guided-start.cancel":

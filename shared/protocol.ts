@@ -249,7 +249,7 @@ export type ClientMessage =
   /** What the first screen offers: which accounts' programs are installed and signed in here, and how setting one up goes. */
   | { type: "guided-start.look" }
   /** Installs the account's program if it is missing, signs it in if it is signed out, and makes its profile. */
-  | { type: "guided-start.begin"; account: StarterAccount }
+  | { type: "guided-start.begin"; account: StarterAccount; signInAgain?: boolean }
   | { type: "guided-start.paste-code"; code: string }
   | { type: "guided-start.cancel" }
   /** A plugin's check of what the Profiles dialog holds for it, saved or not; answered with "plugin.profile-checked". */

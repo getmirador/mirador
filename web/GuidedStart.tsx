@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
+  hasStarterProfile,
   starterAccounts,
   type AccountState,
   type DownloadProgress,
@@ -7,6 +8,7 @@ import {
   type GuidedStartStep,
   type StarterAccount,
 } from "../shared/guided-start.ts";
+import type { Profile } from "../shared/model.ts";
 import { connection } from "./connection.ts";
 import { CopyButton } from "./CopyButton.tsx";
 import { t } from "./i18n/index.ts";
@@ -46,22 +48,59 @@ function useGuidedStartFollowed() {
   }, []);
 }
 
-const begin = (account: StarterAccount) => connection.send({ type: "guided-start.begin", account });
+const begin = (account: StarterAccount, { signInAgain }: { signInAgain?: boolean } = {}) =>
+  connection.send({ type: "guided-start.begin", account, ...(signInAgain && { signInAgain: true }) });
 
 const titleOf = (account: StarterAccount) => (account === "free" ? words.tryWithoutAccount : words.settingUp(words.accounts[account].name));
 
 /** "None of these" stays last; above it, what is nearest to ready comes first. */
 const distanceFromReady = ({ account, installed, signedIn }: AccountState) => (account === "free" ? 3 : installed && signedIn ? 0 : installed ? 1 : 2);
 
-function GuidedStart({ accounts, run, hostIsWindows, onByHand }: { accounts: AccountState[]; run: Run | null; hostIsWindows: boolean; onByHand: () => void }) {
+export function GuidedStart({
+  accounts,
+  run,
+  hostIsWindows,
+  onByHand,
+  profiles,
+  inProfiles = false,
+  onReady,
+}: {
+  accounts: AccountState[];
+  run: Run | null;
+  hostIsWindows: boolean;
+  onByHand?: () => void;
+  profiles?: Profile[];
+  inProfiles?: boolean;
+  onReady?: (profileId: string, account: StarterAccount) => void;
+}) {
   useGuidedStartFollowed();
   const [chosen, setChosen] = useState<StarterAccount | null>(null);
+  const watchingRun = useRef(false);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
+  const start = (account: StarterAccount, options: { signInAgain?: boolean } = {}) => begin(account, options);
+  useEffect(() => {
+    if (!run || run.step.phase === "failed") {
+      watchingRun.current = false;
+      return;
+    }
+    if (run.step.phase !== "ready") {
+      watchingRun.current = true;
+      return;
+    }
+    if (watchingRun.current) {
+      watchingRun.current = false;
+      setChosen(null);
+      onReadyRef.current?.(run.step.profileId, run.account);
+    }
+  }, [run]);
   const stateOf = (account: StarterAccount) => accounts.find((state) => state.account === account) ?? { account, installed: false, signedIn: null };
   const chooseAnother = () => {
     setChosen(null);
     connection.send({ type: "guided-start.cancel" });
   };
-  const choose = ({ account, installed, signedIn }: AccountState) => (account !== "free" && installed && signedIn ? begin(account) : setChosen(account));
+  const choose = ({ account, installed, signedIn }: AccountState) =>
+    !inProfiles && account !== "free" && installed && signedIn ? start(account) : setChosen(account);
   const downloadText = (account: StarterAccount) => {
     const { program, vendor } = officialPrograms[account];
     return (
@@ -74,51 +113,199 @@ function GuidedStart({ accounts, run, hostIsWindows, onByHand }: { accounts: Acc
   const page = () => {
     if (run && run.step.phase !== "ready") {
       return run.step.phase === "failed" ? (
-        <Failed account={run.account} step={run.step} onRetry={() => begin(run.account)} onChooseAnother={chooseAnother} />
+        <Failed account={run.account} step={run.step} onRetry={() => start(run.account, { signInAgain: run.signInAgain })} onChooseAnother={chooseAnother} />
       ) : (
         <Progress account={run.account} step={run.step} downloadText={downloadText(run.account)} onChooseAnother={chooseAnother} />
       );
     }
-    if (chosen) return <Plan state={stateOf(chosen)} downloadText={downloadText(chosen)} onBegin={() => begin(chosen)} onBack={() => setChosen(null)} />;
+    if (chosen) {
+      return (
+        <Plan
+          state={stateOf(chosen)}
+          profiles={profiles}
+          inProfiles={inProfiles}
+          downloadText={downloadText(chosen)}
+          onBegin={(options) => start(chosen, options)}
+          onBack={() => setChosen(null)}
+        />
+      );
+    }
     const nearestFirst = starterAccounts.map(stateOf).sort((a, b) => distanceFromReady(a) - distanceFromReady(b));
-    return <Accounts accounts={nearestFirst} onChoose={choose} onByHand={onByHand} />;
+    return <Accounts accounts={nearestFirst} profiles={profiles} inProfiles={inProfiles} onChoose={choose} onByHand={onByHand} />;
   };
   return (
-    <div className="guided">
+    <div className={inProfiles ? "guided in-profiles" : "guided"}>
       <div className="guided-column">{page()}</div>
     </div>
   );
 }
 
-function Accounts({ accounts, onChoose, onByHand }: { accounts: AccountState[]; onChoose: (state: AccountState) => void; onByHand: () => void }) {
+function Accounts({
+  accounts,
+  profiles,
+  inProfiles,
+  onChoose,
+  onByHand,
+}: {
+  accounts: AccountState[];
+  profiles?: Profile[];
+  inProfiles: boolean;
+  onChoose: (state: AccountState) => void;
+  onByHand?: () => void;
+}) {
   return (
     <>
-      <h2>{words.question}</h2>
-      <p>{words.intro}</p>
+      <h2>{inProfiles ? words.addHeading : words.question}</h2>
+      <p>{inProfiles ? words.addIntro : words.intro}</p>
       <ul className="guided-accounts">
         {accounts.map((state) => {
           const { account, installed, signedIn } = state;
           const badge = installed && signedIn ? words.signedIn : installed ? words.installed : null;
+          const hasProfile = inProfiles && Boolean(profiles && hasStarterProfile(profiles, account));
           return (
             <li key={account}>
               <button type="button" className="guided-account" data-account={account} onClick={() => onChoose(state)}>
                 <span className="guided-account-name">{words.accounts[account].name}</span>
                 <span className="guided-account-line">{words.accounts[account].line}</span>
-                {badge && <span className={signedIn ? "guided-badge ready" : "guided-badge"}>{badge}</span>}
+                {(badge || hasProfile) && (
+                  <span className="guided-badges">
+                    {badge && <span className={signedIn ? "guided-badge ready" : "guided-badge"}>{badge}</span>}
+                    {hasProfile && <span className="guided-badge ready">{words.profileSetUp}</span>}
+                  </span>
+                )}
               </button>
             </li>
           );
         })}
       </ul>
-      <button type="button" className="link" onClick={onByHand}>
-        {words.developer}
-      </button>
+      {onByHand && (
+        <button type="button" className="link" onClick={onByHand}>
+          {words.developer}
+        </button>
+      )}
     </>
   );
 }
 
-function Plan({ state, downloadText, onBegin, onBack }: { state: AccountState; downloadText: ReactNode; onBegin: () => void; onBack: () => void }) {
+function Plan({
+  state,
+  profiles,
+  inProfiles,
+  downloadText,
+  onBegin,
+  onBack,
+}: {
+  state: AccountState;
+  profiles?: Profile[];
+  inProfiles: boolean;
+  downloadText: ReactNode;
+  onBegin: (options?: { signInAgain?: boolean }) => void;
+  onBack: () => void;
+}) {
   const { account, installed, signedIn } = state;
+  if (inProfiles) {
+    const hasProfile = Boolean(profiles && hasStarterProfile(profiles, account));
+    const alreadySignedIn = account !== "free" && installed && signedIn === true;
+    const downloadStep = (
+      <li>
+        <h3>{words.download}</h3>
+        {downloadText}
+      </li>
+    );
+    const signInStep = (
+      <li>
+        <h3>{words.signInStep}</h3>
+        <p>{words.signInText}</p>
+      </li>
+    );
+    if (account === "free") {
+      const label = !installed ? words.downloadAndAdd : hasProfile ? words.checkAgain : words.addProfile;
+      return (
+        <>
+          <h2>{titleOf(account)}</h2>
+          <p>{words.freeNotice}</p>
+          <ol className="guided-steps">{!installed && downloadStep}</ol>
+          <div className="guided-actions">
+            <button type="button" className="primary" autoFocus onClick={() => onBegin()}>
+              {label}
+            </button>
+            <button type="button" onClick={onBack}>
+              {words.chooseAnother}
+            </button>
+          </div>
+        </>
+      );
+    }
+    if (alreadySignedIn) {
+      if (!hasProfile) {
+        return (
+          <>
+            <h2>{titleOf(account)}</h2>
+            <p>{words.alreadySignedInAdd}</p>
+            <div className="guided-actions">
+              <button type="button" className="primary" autoFocus onClick={() => onBegin()}>
+                {words.addProfile}
+              </button>
+              <button type="button" onClick={() => onBegin({ signInAgain: true })}>
+                {words.signInAgain}
+              </button>
+              <button type="button" onClick={onBack}>
+                {words.chooseAnother}
+              </button>
+            </div>
+          </>
+        );
+      }
+      return (
+        <>
+          <h2>{titleOf(account)}</h2>
+          <p>{words.alreadySetUp}</p>
+          <ol className="guided-steps">{signInStep}</ol>
+          <div className="guided-actions">
+            <button type="button" className="primary" autoFocus onClick={() => onBegin({ signInAgain: true })}>
+              {words.signInAgain}
+            </button>
+            <button type="button" onClick={onBack}>
+              {words.chooseAnother}
+            </button>
+          </div>
+        </>
+      );
+    }
+    if (!installed) {
+      return (
+        <>
+          <h2>{titleOf(account)}</h2>
+          <ol className="guided-steps">
+            {downloadStep}
+            {signInStep}
+          </ol>
+          <div className="guided-actions">
+            <button type="button" className="primary" autoFocus onClick={() => onBegin()}>
+              {words.downloadAndSignIn}
+            </button>
+            <button type="button" onClick={onBack}>
+              {words.chooseAnother}
+            </button>
+          </div>
+        </>
+      );
+    }
+    return (
+      <>
+        <h2>{titleOf(account)}</h2>
+        <ol className="guided-steps">{signInStep}</ol>
+        <div className="guided-actions">
+          <button type="button" className="primary" autoFocus onClick={() => onBegin({ signInAgain: hasProfile })}>
+            {hasProfile && signedIn === null ? words.signInAgain : words.signIn}
+          </button>
+          <button type="button" onClick={onBack}>
+            {words.chooseAnother}
+          </button>
+        </div>
+      </>
+    );
+  }
   const downloads = !installed;
   const signsIn = account !== "free" && !(installed && signedIn);
   const beginLabel = signsIn ? (downloads ? words.downloadAndSignIn : words.signIn) : downloads ? words.downloadAndStart : words.start;
@@ -141,7 +328,7 @@ function Plan({ state, downloadText, onBegin, onBack }: { state: AccountState; d
         )}
       </ol>
       <div className="guided-actions">
-        <button type="button" className="primary" autoFocus onClick={onBegin}>
+        <button type="button" className="primary" autoFocus onClick={() => onBegin()}>
           {beginLabel}
         </button>
         <button type="button" onClick={onBack}>

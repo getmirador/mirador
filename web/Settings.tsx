@@ -163,6 +163,7 @@ export function SettingsDialog({
   configFile,
   layoutDefault,
   onChange,
+  onSetUpAccount,
   onClose,
 }: {
   page: SettingsPage | undefined;
@@ -206,6 +207,7 @@ export function SettingsDialog({
   configFile: ConfigFileStatus | null | undefined;
   layoutDefault: LayoutDefault;
   onChange: (layoutDefault: LayoutDefault) => void;
+  onSetUpAccount?: () => void;
   onClose: () => void;
 }) {
   const [page, setPage] = useState<SettingsPage>(openedAt ?? "appearance");
@@ -253,7 +255,7 @@ export function SettingsDialog({
     host: () => (
       <>
         <AgentSettings claudeProgram={claudeProgram} />
-        <AgentUpdateSettings />
+        <AgentUpdateSettings onSetUpAccount={onSetUpAccount} />
         <KeepAwakeSettings keepAwake={keepAwake} />
         <SandboxEngineSettings engines={sandboxEngines} baseImage={sandboxBaseImage} startsAfresh={sandboxStartsAfresh} />
         <SandboxDiskSettings workspaces={workspaces} rooms={rooms} profiles={profiles} />

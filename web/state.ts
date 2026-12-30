@@ -62,7 +62,7 @@ export type Overlay =
   | { kind: "help" }
   | { kind: "search" }
   /** `pluginRow` opens that profile on its Plugins tab, with that plugin's row open. */
-  | { kind: "profiles"; pluginRow?: { profileId: string; plugin: string } }
+  | { kind: "profiles"; pluginRow?: { profileId: string; plugin: string }; setup?: boolean }
   | { kind: "machines"; invite?: string }
   | { kind: "plugins" }
   | { kind: "sessions"; workspaceId: string }

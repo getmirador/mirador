@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { InstallerCommand } from "../host/guided-start/installers.ts";
 import { GuidedStartService, type GuidedStartDependencies } from "../host/guided-start/service.ts";
 import { FREE_MODEL, freeProfileDraft, isOffFreeModel, starterProfileDraft, withFreeModelAlone } from "../host/guided-start/starter-profiles.ts";
-import type { AccountState, GuidedStart, StarterHarness } from "../shared/guided-start.ts";
+import { hasStarterProfile, type AccountState, type GuidedStart, type StarterHarness } from "../shared/guided-start.ts";
 import type { Profile } from "../shared/model.ts";
 import type { ProfileDraft } from "../shared/protocol.ts";
 import { parseEnvironment } from "../shared/profile-environment.ts";
@@ -498,4 +498,78 @@ posixTest("what a cancelled installer still draws is not published", async () =>
 
   expect(guided.published.at(-1)).toBeNull();
   expect(guided.downloads()).toEqual([undefined, undefined, 10]);
+});
+
+posixTest("signing in again runs sign-in on an already signed-in program, reuses the plain profile, and updates accounts", async () => {
+  const custom = { ...starterProfileDraft("codex"), id: "custom", environment: "CODEX_HOME=/tmp/work", createdAt: 1 } as Profile;
+  const plain = { ...starterProfileDraft("codex"), id: "plain", environment: "", createdAt: 2 } as Profile;
+  const guided = setUp({ installed: ["codex"], signedIn: true, profiles: [custom, plain] });
+  const chatgpt = () => guided.accountLists.at(-1)?.find(({ account }) => account === "chatgpt");
+  guided.service.look();
+  await until(() => chatgpt()?.signedIn === true);
+
+  guided.service.begin("chatgpt", { pageOnHost: true, signInAgain: true });
+  await until(() => Boolean((guided.step() as { link?: string } | undefined)?.link));
+  expect(guided.published.at(-1)?.signInAgain).toBe(true);
+  expect(existsSync(join(guided.state, "sign-in-args"))).toBe(true);
+
+  guided.approve();
+  await guided.reaches("ready");
+
+  expect(guided.phases()).toEqual(["checking", "signing-in", "checking", "ready"]);
+  expect(guided.step()).toEqual({ phase: "ready", profileId: "plain" });
+  expect(guided.published.at(-1)?.signInAgain).toBe(true);
+  expect(guided.saved).toEqual([]);
+  expect(chatgpt()).toEqual({ account: "chatgpt", installed: true, signedIn: true });
+});
+
+posixTest("a failed sign-in again keeps signInAgain on the published state", async () => {
+  const guided = setUp({ installed: ["antigravity"], signedIn: true });
+
+  guided.service.begin("google", { pageOnHost: true, signInAgain: true });
+  await until(() => Boolean((guided.step() as { link?: string } | undefined)?.link));
+  guided.service.pasteCode("wrong-code");
+  const failed = await guided.reaches("failed");
+
+  expect(failed.during).toBe("sign-in");
+  expect(guided.published.at(-1)?.signInAgain).toBe(true);
+});
+
+posixTest("a normal run omits signInAgain and updates looked accounts on completion", async () => {
+  const guided = setUp({ installed: ["codex"], signedIn: false });
+  const chatgpt = () => guided.accountLists.at(-1)?.find(({ account }) => account === "chatgpt");
+  guided.service.look();
+  await until(() => chatgpt()?.signedIn === false);
+
+  guided.service.begin("chatgpt", { pageOnHost: true });
+  await guided.reaches("signing-in");
+  expect("signInAgain" in guided.published.at(-1)!).toBe(false);
+
+  guided.approve();
+  await guided.reaches("ready");
+
+  expect("signInAgain" in guided.published.at(-1)!).toBe(false);
+  expect(chatgpt()).toEqual({ account: "chatgpt", installed: true, signedIn: true });
+});
+
+posixTest("signInAgain is ignored for the free account, and custom-env profiles are reused when no plain one exists", async () => {
+  const freeGuided = setUp({ installed: ["opencode"] });
+  freeGuided.service.begin("free", { pageOnHost: true, signInAgain: true });
+  await freeGuided.reaches("ready");
+  expect("signInAgain" in freeGuided.published.at(-1)!).toBe(false);
+
+  const customOnly = { ...starterProfileDraft("codex"), id: "custom", environment: "CODEX_HOME=/tmp/work", createdAt: 1 } as Profile;
+  const codexGuided = setUp({ installed: ["codex"], signedIn: true, profiles: [customOnly] });
+  codexGuided.service.begin("chatgpt", { pageOnHost: true });
+  await codexGuided.reaches("ready");
+  expect(codexGuided.step()).toEqual({ phase: "ready", profileId: "custom" });
+  expect(codexGuided.saved).toEqual([]);
+});
+
+test("hasStarterProfile recognizes the pinned free profile and ignores unrelated local opencode profiles", () => {
+  const localFree = { ...starterProfileDraft("opencode"), freeModel: true, environment: "OPENCODE_CONFIG=/tmp/local.json" };
+  expect(hasStarterProfile([localFree], "free")).toBe(false);
+  expect(hasStarterProfile([freeProfileDraft()], "free")).toBe(true);
+  expect(hasStarterProfile([starterProfileDraft("codex")], "chatgpt")).toBe(true);
+  expect(hasStarterProfile([starterProfileDraft("codex")], "copilot")).toBe(false);
 });

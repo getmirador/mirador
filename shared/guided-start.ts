@@ -43,4 +43,29 @@ export type GuidedStartStep =
   | { phase: "ready"; profileId: string }
   | { phase: "failed"; during: "install" | "sign-in" | "check"; problem?: HostProblem; message: string; log: string };
 
-export type GuidedStart = { account: StarterAccount; step: GuidedStartStep };
+export type GuidedStart = { account: StarterAccount; step: GuidedStartStep; signInAgain?: boolean };
+
+/** opencode's one free model whose provider says it keeps nothing and learns from nothing sent to it. */
+export const FREE_MODEL = "opencode/deepseek-v4.1-flash-free";
+
+const [FREE_MODEL_PROVIDER, FREE_MODEL_NAME] = FREE_MODEL.split("/") as [string, string];
+
+/**
+ * opencode names conversations with `small_model`, which would otherwise send their text to another free model. Left to
+ * think, even at its lowest effort, the model can spend minutes and all of its output on that, before it writes anything.
+ */
+const FREE_MODEL_SETTINGS = {
+  model: FREE_MODEL,
+  small_model: FREE_MODEL,
+  provider: { [FREE_MODEL_PROVIDER]: { models: { [FREE_MODEL_NAME]: { options: { reasoningEffort: "none" } } } } },
+};
+
+export const PINNED_FREE_MODEL = `OPENCODE_CONFIG_CONTENT='${JSON.stringify(FREE_MODEL_SETTINGS)}'`;
+
+export type FreeProfileMarks = { harness: HarnessId; freeModel?: boolean; environment: string };
+
+export const isFreeProfile = ({ harness, freeModel, environment }: FreeProfileMarks) =>
+  harness === "opencode" && freeModel === true && environment.split(/\r?\n/).includes(PINNED_FREE_MODEL);
+
+export const hasStarterProfile = (profiles: FreeProfileMarks[], account: StarterAccount) =>
+  account === "free" ? profiles.some(isFreeProfile) : profiles.some(({ harness }) => harness === harnessOfAccount[account]);

@@ -6,9 +6,11 @@ import { harnessIds, harnessLabels, type AskMode, type Conversation, type Harnes
 import { maskSecrets, parseEnvironment } from "../shared/profile-environment.ts";
 import { nameBesideAgent } from "../shared/profile-label.ts";
 import type { ProfileDraft, ProfileTestResult } from "../shared/protocol.ts";
+import type { AccountState, GuidedStart as GuidedStartRun, StarterAccount } from "../shared/guided-start.ts";
 import { ColorSwatches } from "./ColorSwatches.tsx";
 import { ConfirmButton } from "./ConfirmButton.tsx";
 import { connection } from "./connection.ts";
+import { GuidedStart } from "./GuidedStart.tsx";
 import { hostErrorText } from "./host-error.ts";
 import { hints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
@@ -20,11 +22,13 @@ import { ProfileDot } from "./ProfileDot.tsx";
 import { rememberProfilesSize } from "./paneLayouts.ts";
 import { useTypingAidAttributes } from "./typing-aids.ts";
 import { randomId } from "../shared/random-id.ts";
+import { isWindowsPath } from "./workspace-folder.ts";
 
 const words = t.profiles;
 const environmentFormat = words.environmentFormat;
 
 const NEW_PROFILE = "new";
+const SET_UP_ACCOUNT = "setup";
 
 const environmentPlaceholders: Record<HarnessId, string> = {
   claude: `ANTHROPIC_BASE_URL=http://localhost:8080
@@ -287,6 +291,7 @@ function ProfileEditor({
   isOnlyProfile = false,
   inConfigFile = false,
   openPlugin,
+  readyNotice,
   onMoreOptions,
   onSaved,
 }: {
@@ -304,6 +309,7 @@ function ProfileEditor({
   inConfigFile?: boolean;
   /** The plugin whose row the Plugins tab opens with. */
   openPlugin?: string;
+  readyNotice?: string | null;
   /** Given while the editor shows only what a first profile needs. */
   onMoreOptions?: () => void;
   onSaved: (profileId: string) => void;
@@ -482,6 +488,11 @@ function ProfileEditor({
         {name.trim() || words.newProfileHeading}
         <span className="profile-agent">{harnessLabels[harness]}</span>
       </h3>
+      {readyNotice && (
+        <p className="saved profile-ready-notice" role="status">
+          {readyNotice}
+        </p>
+      )}
       <div className="profile-tabs" role="tablist" aria-label={words.tabsLabel}>
         {shownTabs.map((each) => (
           <button key={each} type="button" role="tab" id={tabId(each)} aria-selected={each === openTab} onClick={() => onTab(each)}>
@@ -736,6 +747,10 @@ export function ProfilesDialog({
   conversations,
   installedAgents,
   configFileProfileIds,
+  guidedAccounts,
+  guidedStart,
+  homeDir,
+  openSetup = false,
   pluginRow: openedAt,
   guardLeave,
   onClose,
@@ -744,6 +759,10 @@ export function ProfilesDialog({
   conversations: Conversation[];
   installedAgents: HarnessId[];
   configFileProfileIds: string[];
+  guidedAccounts: AccountState[];
+  guidedStart: GuidedStartRun | null;
+  homeDir: string;
+  openSetup?: boolean;
   /** The plugin row to open on the profile's Plugins tab, until another profile is picked. */
   pluginRow?: { profileId: string; plugin: string };
   /** Set while there are unsaved edits so another overlay opening asks before dropping them. */
@@ -752,10 +771,12 @@ export function ProfilesDialog({
 }) {
   useInstalledAgentsKeptCurrent();
   const [pluginRow, setPluginRow] = useState(openedAt);
-  const [selectedId, setSelectedId] = useState(openedAt?.profileId ?? profiles[0]?.id ?? NEW_PROFILE);
+  const [selectedId, setSelectedId] = useState(openedAt?.profileId ?? (openSetup ? SET_UP_ACCOUNT : (profiles[0]?.id ?? NEW_PROFILE)));
   const [tab, setTab] = useState<EditorTab>(openedAt ? "plugins" : "launch");
   const [drafts, setDrafts] = useState<Record<string, ProfileForm>>({});
   const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
+  const [readyNotice, setReadyNotice] = useState<{ profileId: string; text: string } | null>(null);
+  const [pendingReadyProfileId, setPendingReadyProfileId] = useState<string | null>(null);
   const selected = profiles.find(({ id }) => id === selectedId);
   const selectedKey = selected?.id ?? NEW_PROFILE;
 
@@ -771,15 +792,44 @@ export function ProfilesDialog({
   const select = (key: string) => {
     setSelectedId(key);
     setPluginRow(undefined);
+    setReadyNotice(null);
+    setPendingReadyProfileId(null);
+  };
+  const handleAccountReady = (profileId: string, account: StarterAccount) => {
+    if (connection.status === "open") connection.send({ type: "settings.ask-installed-agents" });
+    const text = account === "free" ? t.guidedStart.freeAccountReady : t.guidedStart.accountReady(t.guidedStart.accounts[account].name);
+    setReadyNotice({ profileId, text });
+    if (profiles.some((profile) => profile.id === profileId)) {
+      setSelectedId(profileId);
+      setPendingReadyProfileId(null);
+    } else {
+      setPendingReadyProfileId(profileId);
+    }
   };
   const changeSelectedForm: ChangeForm = (change) => setDrafts((current) => ({ ...current, [selectedKey]: change(current[selectedKey] ?? savedFormOf(selectedKey)) }));
   const forgetDraftOnceSaved = (profileId: string) => {
     setDrafts(({ [selectedKey]: savedDraft, ...others }) => others);
+    setReadyNotice(null);
     setSelectedId(profileId);
   };
 
   useEffect(() => {
-    if (selectedId !== NEW_PROFILE && !selected) setSelectedId(profiles[0]?.id ?? NEW_PROFILE);
+    if (!openSetup) return;
+    setSelectedId(SET_UP_ACCOUNT);
+    setPluginRow(undefined);
+    setReadyNotice(null);
+    setPendingReadyProfileId(null);
+  }, [openSetup]);
+
+  useEffect(() => {
+    if (pendingReadyProfileId && profiles.some((profile) => profile.id === pendingReadyProfileId)) {
+      setSelectedId(pendingReadyProfileId);
+      setPendingReadyProfileId(null);
+    }
+  }, [pendingReadyProfileId, profiles]);
+
+  useEffect(() => {
+    if (selectedId !== NEW_PROFILE && selectedId !== SET_UP_ACCOUNT && !selected) setSelectedId(profiles[0]?.id ?? NEW_PROFILE);
   }, [selectedId, selected, profiles]);
 
   useEffect(() => {
@@ -858,23 +908,38 @@ export function ProfilesDialog({
               {words.newProfile}
               {hasUnsavedEdits(NEW_PROFILE) && <UnsavedMark />}
             </li>
+            <li className={selectedId === SET_UP_ACCOUNT ? "selected" : ""} onClick={() => select(SET_UP_ACCOUNT)}>
+              {t.guidedStart.setUpAccount}
+            </li>
           </ul>
-          <ProfileEditor
-            key={selectedKey}
-            profile={selected}
-            form={drafts[selectedKey] ?? savedFormOf(selectedKey)}
-            saved={savedFormOf(selectedKey)}
-            onChange={changeSelectedForm}
-            tab={tab}
-            onTab={setTab}
-            profiles={profiles}
-            conversations={conversations}
-            installedAgents={installedAgents}
-            isOnlyProfile={profiles.length === 1 && selected !== undefined}
-            inConfigFile={configFileProfileIds.includes(selectedKey)}
-            openPlugin={pluginRow?.profileId === selectedKey ? pluginRow.plugin : undefined}
-            onSaved={forgetDraftOnceSaved}
-          />
+          {selectedId === SET_UP_ACCOUNT ? (
+            <GuidedStart
+              accounts={guidedAccounts}
+              run={guidedStart}
+              profiles={profiles}
+              hostIsWindows={isWindowsPath(homeDir)}
+              inProfiles
+              onReady={handleAccountReady}
+            />
+          ) : (
+            <ProfileEditor
+              key={selectedKey}
+              profile={selected}
+              form={drafts[selectedKey] ?? savedFormOf(selectedKey)}
+              saved={savedFormOf(selectedKey)}
+              onChange={changeSelectedForm}
+              tab={tab}
+              onTab={setTab}
+              profiles={profiles}
+              conversations={conversations}
+              installedAgents={installedAgents}
+              isOnlyProfile={profiles.length === 1 && selected !== undefined}
+              inConfigFile={configFileProfileIds.includes(selectedKey)}
+              openPlugin={pluginRow?.profileId === selectedKey ? pluginRow.plugin : undefined}
+              readyNotice={readyNotice && readyNotice.profileId === selected?.id ? readyNotice.text : null}
+              onSaved={forgetDraftOnceSaved}
+            />
+          )}
         </div>
       </div>
     </div>

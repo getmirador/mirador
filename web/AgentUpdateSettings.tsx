@@ -30,7 +30,7 @@ type ActiveUpdate =
   | { kind: "follow"; harness: UpdatableHarness; profileId: string; terminalId: string };
 
 /** Each agent program the profiles run, at its version, with the newer release out and a button that runs its updater. */
-export function AgentUpdateSettings() {
+export function AgentUpdateSettings({ onSetUpAccount }: { onSetUpAccount?: () => void } = {}) {
   const [programs, setPrograms] = useState<AgentProgram[] | null>(null);
   const [updating, setUpdating] = useState<ActiveUpdate | null>(null);
   const lookUp = useCallback(
@@ -69,6 +69,13 @@ export function AgentUpdateSettings() {
             />
           ))}
         </ul>
+      )}
+      {onSetUpAccount && (
+        <div className="agent-updates-actions">
+          <button type="button" onClick={onSetUpAccount}>
+            {t.guidedStart.setUpAccount}
+          </button>
+        </div>
       )}
       {updating && <AgentUpdatePanel key={updating.kind === "follow" ? updating.terminalId : updating.profileId} update={updating} onClose={updated} />}
     </SettingsSection>

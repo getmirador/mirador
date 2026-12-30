@@ -478,6 +478,8 @@ const ConversationBusy = createContext(false);
 /** The error whose failed turn can go on with another profile, and that profile. */
 const FallbackAfterError = createContext<{ errorSeq: number; profile: Profile } | null>(null);
 
+const OpenAccountSetup = createContext<(() => void) | null>(null);
+
 /** Read by someone other than the machine's owner: nothing in the timeline then acts on the conversation or opens files on the owner's machine. */
 const OnlyReadsTimeline = createContext(false);
 const SandboxSignInContext = createContext({ inSandbox: false, profileSandboxSignedIn: false });
@@ -1384,6 +1386,7 @@ function ForkThroughTurnButton({ turnSeq }: { turnSeq: number }) {
 function TimelineEntry({ block, conversationId, harness, canRewind, endsReply }: { block: TimelineBlock; conversationId: string; harness: HarnessId; canRewind: boolean; endsReply?: ReplyEnd }) {
   const askToRevert = useContext(AskToRevert);
   const onlyReads = useContext(OnlyReadsTimeline);
+  const openAccountSetup = useContext(OpenAccountSetup);
   const { inSandbox, profileSandboxSignedIn } = useContext(SandboxSignInContext);
   const filesOpenIn = onlyReads ? undefined : conversationId;
   switch (block.kind) {
@@ -1495,6 +1498,16 @@ function TimelineEntry({ block, conversationId, harness, canRewind, endsReply }:
             <span>{errorText(block, t.problems)}</span>
             <button type="button" data-hint={hints.signInForSandbox} onClick={() => requestSandboxSignIn(conversationId)}>
               {words.entry.signInForSandbox}
+            </button>
+          </div>
+        );
+      }
+      if (block.problem?.code === "free-model-gone" && !onlyReads && openAccountSetup) {
+        return (
+          <div className="error-line sign-in-line">
+            <span>{errorText(block, t.problems)}</span>
+            <button type="button" onClick={openAccountSetup}>
+              {t.guidedStart.setUpAccount}
             </button>
           </div>
         );
@@ -3254,6 +3267,7 @@ export function ChatPanel({
   const sideChatShown = conversation.id in useSideChatsShown();
   const readingAs = replyReadingOf(voiceSettings);
   const messageWriters = useMemo(() => ({ people, ownerId, ownerPicture: userPicture, you: ownerId }), [people, ownerId, userPicture]);
+  const openAccountSetup = useMemo(() => () => dispatch({ type: "open-overlay", overlay: { kind: "profiles", setup: true } }), [dispatch]);
   useEffect(() => readWhenSpokenTurnEnds(conversation.id, open.events, timeline, readingAs), [timeline]);
   useEffect(
     () => () => {
@@ -3373,6 +3387,7 @@ export function ChatPanel({
                       <SubagentToShow.Provider value={subagentToShow}>
                         <ForkThroughTurn.Provider value={!side && canFork(conversation, open) ? onFork : null}>
                           <SandboxSignInContext.Provider value={sandboxSignIn}>
+                          <OpenAccountSetup.Provider value={openAccountSetup}>
                           <FallbackAfterError.Provider value={fallbackAfterError}>
                           <TurnsReachedOfTimeline.Provider value={reached}>
                           <div className="timeline" ref={ref} onScroll={onTimelineScroll}>
@@ -3418,6 +3433,7 @@ export function ChatPanel({
                           </div>
                           </TurnsReachedOfTimeline.Provider>
                           </FallbackAfterError.Provider>
+                          </OpenAccountSetup.Provider>
                           </SandboxSignInContext.Provider>
                         </ForkThroughTurn.Provider>
                       </SubagentToShow.Provider>

@@ -482,6 +482,9 @@ function paletteEntries(
     { id: "add-workspace", label: words.addWorkspace, kind: "action", run: () => dispatch({ type: "open-overlay", overlay: { kind: "add-workspace" } }) },
     { id: "add-workspace-group", label: words.newGroup, detail: words.ofWorkspaces, kind: "action", run: () => dispatch({ type: "open-overlay", overlay: { kind: "add-workspace-group", parentId: null } }) },
     { id: "profiles", label: words.profiles, kind: "action", run: () => dispatch({ type: "open-overlay", overlay: { kind: "profiles" } }) },
+    ...(state.profiles.length > 0
+      ? [{ id: "set-up-account", label: t.guidedStart.setUpAccount, kind: "action" as const, run: () => dispatch({ type: "open-overlay", overlay: { kind: "profiles", setup: true } }) }]
+      : []),
     { id: "machines", label: words.machines, kind: "action", run: () => dispatch({ type: "open-overlay", overlay: { kind: "machines" } }) },
     { id: "plugins", label: words.plugins, kind: "action", run: () => dispatch({ type: "open-overlay", overlay: { kind: "plugins" } }) },
     { id: "media-studio", label: t.media.studio.title, kind: "action", run: panes.openMediaStudio },
@@ -1686,6 +1689,10 @@ export function App() {
           conversations={state.conversations}
           installedAgents={state.installedAgents}
           configFileProfileIds={state.configFile?.profileIds ?? []}
+          guidedAccounts={state.guidedAccounts}
+          guidedStart={state.guidedStart}
+          homeDir={state.homeDir}
+          openSetup={overlay.setup}
           pluginRow={overlay.pluginRow}
           guardLeave={guardLeavingProfiles}
           onClose={closeOverlay}
@@ -1764,6 +1771,7 @@ export function App() {
           configFile={state.configFile}
           layoutDefault={conversationLayouts.layoutDefault}
           onChange={conversationLayouts.setLayoutDefault}
+          onSetUpAccount={state.profiles.length > 0 ? () => dispatch({ type: "open-overlay", overlay: { kind: "profiles", setup: true } }) : undefined}
           onClose={closeOverlay}
         />
       )}

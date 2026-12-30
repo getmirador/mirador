@@ -1020,6 +1020,16 @@ button.home-row-title,
   overflow-wrap: anywhere;
 }
 
+.guided.in-profiles .guided-column {
+  margin: 0;
+  padding: 0 4px 12px 0;
+}
+
+.guided.in-profiles h2 {
+  margin: 0 0 8px;
+  font-size: calc(18px * var(--font-scale));
+}
+
 .guided h2 {
   margin: 0 0 8px;
   font-size: calc(18px * var(--font-scale));
@@ -1070,8 +1080,14 @@ button.home-row-title,
   font-weight: 400;
 }
 
-.guided-badge {
+.guided-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-top: 4px;
+}
+
+.guided-badge {
   padding: 1px 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -3134,6 +3150,11 @@ label.plugin-switch:has(input:disabled),
   font-size: calc(12px * var(--font-scale));
 }
 
+.profile-ready-notice {
+  margin: 0;
+  flex: none;
+}
+
 @media (max-width: 640px) {
   .profiles-body {
     grid-template: minmax(0, auto) minmax(0, 1fr) / minmax(0, 1fr);
@@ -5151,6 +5172,10 @@ input.picker-search {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.agent-updates-actions {
+  margin-top: 10px;
 }
 
 .sandbox-sign-in-buttons {

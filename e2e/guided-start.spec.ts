@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers.ts";
+import { openProfiles, openSettings, primaryModifier, reloadFromRestartedHost, sendMessage, signIn } from "./helpers.ts";
 import { bunProgramPath, pathOf, programOnPath, programOnRegistryPath, scratchPath, TestHost, writeBunProgram } from "./test-host.ts";
 
 const onWindows = process.platform === "win32";
@@ -263,6 +263,137 @@ test("a developer sets up by hand, and can go back", async ({ page }) => {
   await expect(heading(page, "Install an agent to start")).toBeVisible();
   await button(page, "Back to choosing an account").click();
   await expect(firstQuestion(page)).toBeVisible();
+});
+
+test("after setup, Profiles sets up a second account and fits cleanly on mobile", async ({ page }) => {
+  computer.installOpencode({ freeModel: true });
+  await signIn(page, computer.host);
+  await account(page, "free").click();
+  await button(page, "Start").click();
+  await expect(starterQuestion(page)).toBeVisible();
+
+  const dialog = await openProfiles(page);
+  await dialog.locator(".profile-list li", { hasText: "Set up an account" }).click();
+  await expect(dialog.getByRole("heading", { name: "Set up an account", exact: true })).toBeVisible();
+  await expect(dialog.locator('.guided-account[data-account="free"]')).toContainText("Profile set up");
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  expect(await dialog.locator(".guided.in-profiles").evaluate((guided) => guided.scrollWidth - guided.clientWidth)).toBe(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  await dialog.locator('.guided-account[data-account="copilot"]').click();
+  computer.holdDownload();
+  await dialog.getByRole("button", { name: "Download and sign in", exact: true }).click();
+  await expect(dialog.locator(".guided-busy")).toHaveText("Downloading…");
+  computer.releaseDownload();
+
+  await expect(dialog.locator(".guided-code strong")).toHaveText("ABCD-1234");
+  computer.approveDevice();
+
+  await expect(dialog.getByRole("status")).toHaveText("GitHub Copilot is ready.");
+  await expect(dialog.locator(".profile-list li.selected")).toContainText("Copilot");
+});
+
+test("after setup, an already signed-in account can add a profile and sign in again without duplicating it", async ({ page }) => {
+  computer.installOpencode({ freeModel: true });
+  computer.install("copilot");
+  computer.markSignedIn("copilot");
+  await signIn(page, computer.host);
+  await account(page, "free").click();
+  await button(page, "Start").click();
+  await expect(starterQuestion(page)).toBeVisible();
+
+  const dialog = await openProfiles(page);
+  await dialog.locator(".profile-list li", { hasText: "Set up an account" }).click();
+  const copilot = dialog.locator('.guided-account[data-account="copilot"]');
+  await expect(copilot).toContainText("You're signed in");
+  await copilot.click();
+
+  await expect(dialog.getByText("You're already signed in. Add a profile to use it in Mirador, or sign in with another account.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Sign in again", exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Add profile", exact: true }).click();
+
+  await expect(dialog.getByRole("status")).toHaveText("GitHub Copilot is ready.");
+  await expect(dialog.locator(".profile-list li.selected")).toContainText("Copilot");
+
+  await dialog.locator(".profile-list li", { hasText: "Set up an account" }).click();
+  await expect(copilot).toContainText("You're signed in");
+  await expect(copilot).toContainText("Profile set up");
+  await copilot.click();
+
+  await expect(dialog.getByText("This account is already set up. You can sign in again to refresh it or switch accounts.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Sign in again", exact: true }).click();
+  await expect(dialog.locator(".guided-code strong")).toHaveText("ABCD-1234");
+  computer.approveDevice();
+
+  await expect(dialog.getByRole("status")).toHaveText("GitHub Copilot is ready.");
+  await expect(dialog.locator(".profile-list li", { hasText: "Copilot" })).toHaveCount(1);
+});
+
+test("after setup, setting up the free account and retrying a failed sign-in again work from Profiles", async ({ page }) => {
+  computer.install("agy");
+  computer.markSignedIn("agy");
+  computer.installOpencode({ freeModel: true });
+  await signIn(page, computer.host);
+  await expect(account(page, "google")).toContainText("You're signed in");
+  await account(page, "google").click();
+  await expect(starterQuestion(page)).toBeVisible();
+
+  const dialog = await openProfiles(page);
+  await dialog.locator(".profile-list li", { hasText: "Set up an account" }).click();
+  await dialog.locator('.guided-account[data-account="free"]').click();
+  await dialog.getByRole("button", { name: "Add profile", exact: true }).click();
+  await expect(dialog.getByRole("status")).toHaveText("The free model is ready.");
+  await expect(dialog.locator(".profile-list li.selected")).toContainText("opencode (free)");
+
+  await dialog.locator(".profile-list li", { hasText: "Set up an account" }).click();
+  const google = dialog.locator('.guided-account[data-account="google"]');
+  await expect(google).toContainText("You're signed in");
+  await expect(google).toContainText("Profile set up");
+  await google.click();
+  await dialog.getByRole("button", { name: "Sign in again", exact: true }).click();
+  await dialog.getByLabel("Did the page give you a code? Paste it here.").fill("wrong-code");
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: "The sign-in didn't finish", exact: true })).toBeVisible();
+
+  await dialog.getByRole("button", { name: "Try again", exact: true }).click();
+  await dialog.getByLabel("Did the page give you a code? Paste it here.").fill(PASTED_CODE);
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Google Gemini is ready.");
+  await expect(dialog.locator(".profile-list li", { hasText: "Antigravity" })).toHaveCount(1);
+});
+
+test("easy setup opens from the command palette, Settings, and a gone free model error", async ({ page }) => {
+  computer.installOpencode({ freeModel: true });
+  await signIn(page, computer.host);
+  await account(page, "free").click();
+  await button(page, "Start").click();
+  await expect(starterQuestion(page)).toBeVisible();
+  const request = page.getByRole("textbox", { name: "Write here what you need help with…" });
+  await request.fill("CHOICES");
+  await request.press("Enter");
+  await expect(page.locator(".timeline:visible .message.agent")).toContainText(`On model ${FREE_MODEL}`);
+
+  const primary = await primaryModifier(page);
+  await page.keyboard.press(`${primary}+KeyK`);
+  await page.locator(".palette").getByText("Set up an account", { exact: true }).click();
+  const profiles = page.getByRole("dialog", { name: "Profiles" });
+  await expect(profiles.getByRole("heading", { name: "Set up an account", exact: true })).toBeVisible();
+  await profiles.getByRole("button", { name: "Close" }).click();
+
+  const settings = await openSettings(page, "Host");
+  await settings.getByRole("button", { name: "Set up an account", exact: true }).click();
+  await expect(profiles.getByRole("heading", { name: "Set up an account", exact: true })).toBeVisible();
+  await profiles.getByRole("button", { name: "Close" }).click();
+
+  computer.installOpencode({ freeModel: false });
+  await computer.host.restart();
+  await reloadFromRestartedHost(page);
+  await sendMessage(page, "CHOICES");
+  const errorLine = page.locator(".timeline:visible .error-line.sign-in-line");
+  await expect(errorLine).toContainText("The free model that keeps nothing you write isn't available now. Choose an account instead.");
+  await errorLine.getByRole("button", { name: "Set up an account", exact: true }).click();
+  await expect(profiles.getByRole("heading", { name: "Set up an account", exact: true })).toBeVisible();
 });
 
 test.describe("in Hungarian", () => {

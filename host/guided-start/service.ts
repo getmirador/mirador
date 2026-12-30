@@ -47,6 +47,7 @@ type Phase = Extract<GuidedStartStep, { phase: "failed" }>["during"];
 
 type Run = {
   account: StarterAccount;
+  signInAgain: boolean;
   cancelled: AbortController;
   during: Phase;
   /** What the current phase's program printed, for the sign-in page and the log. */
@@ -111,9 +112,18 @@ export class GuidedStartService {
     if (this.checks.get(account)?.state === checking) this.showAccount(state);
   }
 
-  begin(account: StarterAccount, { pageOnHost }: { pageOnHost: boolean }) {
+  begin(account: StarterAccount, { pageOnHost, signInAgain = false }: { pageOnHost: boolean; signInAgain?: boolean }) {
     this.endRun();
-    const run: Run = { account, cancelled: new AbortController(), during: "check", output: "", pasted: [], programs: new Set(), signingIn: null };
+    const run: Run = {
+      account,
+      signInAgain: signInAgain && account !== "free",
+      cancelled: new AbortController(),
+      during: "check",
+      output: "",
+      pasted: [],
+      programs: new Set(),
+      signingIn: null,
+    };
     this.run = run;
     this.show(run, { phase: this.dependencies.installedAgent(harnessOfAccount[account]) ? "checking" : "installing" });
     void this.gone.then(() => this.walk(run, pageOnHost));
@@ -157,7 +167,7 @@ export class GuidedStartService {
   }
 
   private show(run: Run, step: GuidedStartStep) {
-    if (this.run === run) this.publish({ account: run.account, step });
+    if (this.run === run) this.publish({ account: run.account, step, ...(run.signInAgain && { signInAgain: true }) });
   }
 
   private forgetReadyWithoutItsProfile() {
@@ -245,6 +255,7 @@ export class GuidedStartService {
       const agent = (await this.unlessCancelled(run, this.presentAgent(harness))) ?? (await this.install(run, harness));
       await this.signInAndCheck(run, harness, agent, pageOnHost);
       this.checks.clear();
+      if (this.accounts.length > 0) this.showAccount({ account: run.account, installed: true, signedIn: run.account === "free" ? null : true });
       this.show(run, { phase: "ready", profileId: this.profileFor(run.account).id });
     } catch (error) {
       if (!run.cancelled.signal.aborted) this.show(run, this.failure(run, error));
@@ -292,6 +303,7 @@ export class GuidedStartService {
     this.enter(run, "check");
     this.show(run, { phase: "checking" });
     if (harness === "opencode") return this.lastCheck(run, harness, agent);
+    if (run.signInAgain) return this.signInThenCheck(run, harness, agent, pageOnHost);
     const { signedIn, tested } = await this.unlessCancelled(run, this.signInState(harness, agent, run));
     if (signedIn === false) return this.signInThenCheck(run, harness, agent, pageOnHost);
     try {
@@ -349,7 +361,8 @@ export class GuidedStartService {
     const { profiles, saveProfile } = this.dependencies;
     if (account === "free") return profiles().find(isFreeProfile) ?? saveProfile(freeProfileDraft());
     const harness = harnessOfAccount[account];
-    return profiles().find((profile) => profile.harness === harness) ?? saveProfile(starterProfileDraft(harness));
+    const matching = profiles().filter((profile) => profile.harness === harness);
+    return matching.find((profile) => !profile.environment.trim()) ?? matching[0] ?? saveProfile(starterProfileDraft(harness));
   }
 
   private failure(run: Run, error: unknown): GuidedStartStep {
