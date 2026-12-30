@@ -141,6 +141,8 @@ test("a click on a question's picture, an option's file or one in its page, show
 
   for (const picture of [red, blue]) {
     const shownWidth = await drawnWidth(picture === red ? red.locator("img") : blue);
+    // A click scrolls and clicks at once, which can miss inside an option's page; scroll first and let it settle.
+    await picture.scrollIntoViewIfNeeded();
     await picture.click();
     await expect.poll(() => drawnWidth(enlarged)).toBeGreaterThan(shownWidth * 1.2);
     await page.keyboard.press("1");
@@ -188,11 +190,13 @@ test.describe("on a phone", () => {
     };
     const apart = (gap: number) => [{ x: 195 - gap / 2, y: 422 }, { x: 195 + gap / 2, y: 422 }];
 
+    await blue.scrollIntoViewIfNeeded();
     await blue.tap();
     await expect.poll(() => drawnWidth(enlarged), "it is as wide as the phone").toBe(390);
     await page.touchscreen.tap(195, 422);
     await expect(enlarged).toHaveCount(0);
 
+    await red.scrollIntoViewIfNeeded();
     await red.tap();
     await expect.poll(() => drawnWidth(enlarged)).toBe(390);
     await fingers(apart(100), apart(150), apart(200), apart(250), apart(300));
