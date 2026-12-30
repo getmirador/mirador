@@ -79,7 +79,7 @@ test("at Antigravity's quota, the conversation shows as failed rather than done,
     await expect(notice(page)).toHaveCount(0);
     await expect(userMessages(page)).toHaveText(["first task", CONTINUE, "second task", "third task"], { timeout: 120_000 });
     await expect(queued(page)).toHaveCount(0);
-    await expect(lastAgentMessage(page)).toContainText("Echo: third task", { timeout: 120_000 });
+    await expect(lastAgentMessage(page)).toContainText(/Echo: second task[\s\S]*third task/, { timeout: 120_000 });
     await waitForTurnToEnd(page);
   });
 });
