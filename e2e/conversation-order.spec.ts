@@ -59,6 +59,9 @@ test("conversations order themselves by what the menu says, with favourites on t
     await star(rowOf(page, first), "Add to favourites");
     await expect.poll(() => listedIds(page)).toEqual([first, third, second]);
     await expect(rowOf(page, first).getByRole("button", { name: "Remove from favourites" })).toHaveAttribute("aria-pressed", "true");
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect(rowOf(page, first).getByRole("button", { name: "Remove from favourites" })).toHaveCSS("opacity", "1");
     const otherWindow = await page.context().newPage();
     await otherWindow.goto(page.url());
     await expect.poll(() => listedIds(otherWindow)).toEqual([first, third, second]);
