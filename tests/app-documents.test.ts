@@ -821,7 +821,7 @@ describe("AppDocuments", () => {
     writeFileSync(join(workspacePath, "counter.json"), '{ "count": ');
     await eventually(() => expect(states.at(-1)!.problem).toBeTruthy());
     expect(states.at(-1)!.document).toEqual({ count: 2 });
-    expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow("counter.json can't be read");
+    await expect(apps.apply("c1", undefined, { op: "add", by: 1 }, { kind: "you" })).rejects.toThrow("counter.json can't be read");
     writeFileSync(join(workspacePath, "counter.json"), '{ "count": 7 }');
     await eventually(() => expect(states.at(-1)).toMatchObject({ problem: null, document: { count: 7 } }));
     apps.stop();

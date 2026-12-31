@@ -671,7 +671,7 @@ describe("the readers of a shared canvas page", () => {
       { type: "room.write", roomId: room.id, text: "hi", tags: [], threadId: null },
       { type: "canvas.item-action", requestId: "r1", itemId: sharedPage.id, action: {} },
     ];
-    expect(refused.map((sent) => refusal(() => admittedFromPerson(sent, reader)))).toEqual(refused.map(() => "only-the-owner"));
+    expect(refused.map((sent) => refusal(() => admittedFromPerson(sent, reader)))).toEqual(refused.map(() => "only-the-owner" as const));
     expect(admittedFromPerson({ type: "room.shared-page.load", requestId: "r1", roomId: room.id, itemId: otherPage.id }, reader)).toEqual({ type: "room.shared-page.load", requestId: "r1", roomId: room.id });
   });
 

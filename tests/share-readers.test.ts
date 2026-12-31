@@ -44,7 +44,7 @@ describe("a person who reads a shared conversation", () => {
       { type: "canvas.item-action", requestId: "r1", roomId, itemId: ITEM_IN_SHARE, action: {} },
     ];
     const sent = [...naming(ROOM), ...naming("")];
-    expect(sent.map((message) => refusal(() => admittedFromPerson(message, reader)))).toEqual(sent.map(() => "only-the-owner"));
+    expect(sent.map((message) => refusal(() => admittedFromPerson(message, reader)))).toEqual(sent.map(() => "only-the-owner" as const));
   });
 
   test("is refused writing, voting, acting on a page and using an app there, by the field each names the share with", () => {
@@ -54,7 +54,7 @@ describe("a person who reads a shared conversation", () => {
       { type: "canvas.item-action", requestId: "r1", itemId: ITEM_IN_SHARE, action: {} },
       { type: "room.vote", roomId: SHARE, itemId: "i1", question: 0, option: 0 },
     ];
-    expect(aimed.map((sent) => refusal(() => admittedFromPerson(sent, reader)))).toEqual(aimed.map(() => "only-the-owner"));
+    expect(aimed.map((sent) => refusal(() => admittedFromPerson(sent, reader)))).toEqual(aimed.map(() => "only-the-owner" as const));
   });
 
   test("is refused acting on, dismissing or answering a page of the share even where its room is not known", () => {
@@ -64,7 +64,7 @@ describe("a person who reads a shared conversation", () => {
       { type: "canvas.dismiss", itemId: "page-1" },
       { type: "ask.answer", itemId: "page-1", answers: [] },
     ];
-    expect(sent.map((message) => refusal(() => admittedFromPerson(message, pagesOfNoRoom)))).toEqual(sent.map(() => "only-the-owner"));
+    expect(sent.map((message) => refusal(() => admittedFromPerson(message, pagesOfNoRoom)))).toEqual(sent.map(() => "only-the-owner" as const));
   });
 
   test("follows the shared conversation by its stand-in, and pages back through it", () => {
@@ -96,7 +96,7 @@ describe("a person who reads a shared conversation", () => {
       { type: "room.mute", roomId: SHARE, muted: true },
       { type: "room.leave", roomId: SHARE },
     ];
-    expect(sent.map((message) => refusal(() => admittedFromPerson(message, reader)))).toEqual(sent.map(() => "admitted"));
+    expect(sent.map((message) => refusal(() => admittedFromPerson(message, reader)))).toEqual(sent.map(() => "admitted" as const));
   });
 
   test("asks for the conversation a room began as only in a room they are in, by the room and how far back alone", () => {

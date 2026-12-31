@@ -6,6 +6,9 @@ import type { SettingsFile } from "../shared/settings-file.ts";
 import { addWorkspaceFromSidebar, createProfile, openProfiles, openSettings, sendMessage, signIn, untilFramePainted, workspaceCard } from "./helpers.ts";
 import { scratchPath, TestHost, writeBunProgram } from "./test-host.ts";
 
+// Chrome 159 on macOS never finishes a download, so the specs that save one run in Playwright's Chromium.
+test.use({ channel: "" });
+
 const configFolder = scratchPath("config-file");
 const configFile = join(configFolder, "config.json");
 const fakeOpencode = join(import.meta.dirname, "fake-acp-agent.ts");

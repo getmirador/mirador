@@ -5,7 +5,7 @@ const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 export const runValueName = (port: number) => `Mirador-${port}`;
 
-export type SyncCommandRunner = (argv: string[]) => { exitCode: number; output: string };
+export type SyncCommandRunner = (argv: string[]) => { exitCode: number | null; output: string };
 
 const runCommandSync: SyncCommandRunner = (argv) => {
   const { exitCode, stdout, stderr } = Bun.spawnSync(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true });

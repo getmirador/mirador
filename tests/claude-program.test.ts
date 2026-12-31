@@ -163,7 +163,7 @@ test("Claude Code's agent is told which program to run, a profile may name its o
 test("a Claude Code older than Mirador needs is told by the version it says, and one that says none is not", () => {
   expect(isTooOldClaudeCode("2.1.300 (Claude Code)")).toBe(true);
   expect(isTooOldClaudeCode("2.1.326 (Claude Code)")).toBe(true);
-  expect(isTooOldClaudeCode("2.1.328-beta.1 (Claude Code)")).toBe(true);
+  expect(isTooOldClaudeCode("2.1.327-beta.1 (Claude Code)")).toBe(true);
   expect(isTooOldClaudeCode(`${OLDEST_CLAUDE_CODE} (Claude Code)`)).toBe(false);
   expect(isTooOldClaudeCode("2.2.0 (Claude Code)")).toBe(false);
   expect(isTooOldClaudeCode("command not found")).toBe(false);

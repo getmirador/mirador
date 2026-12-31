@@ -5,6 +5,9 @@ import { MAX_SHOWN_TEXT_BYTES } from "../shared/shown-file.ts";
 import { addWorkspace, callCanvasTool, chooseFromCanvasMore, chooseOtherCanvasTab, createProfile, openSettings, primaryModifier, sendMessage, signIn, untilFramePainted, untilPagePainted, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram, writeCompiledBunProgram } from "./test-host.ts";
 
+// Chrome 159 on macOS never finishes a download, so the specs that save one run in Playwright's Chromium.
+test.use({ channel: "" });
+
 const host = new TestHost({ fakePrograms: true });
 const openedLog = join(host.root, "opened.log");
 const outsideFile = join(host.root, "elsewhere", "description.md");

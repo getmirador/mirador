@@ -608,7 +608,7 @@ A **config file** at `~/.config/mirador/config.json` (`$XDG_CONFIG_HOME`, or the
 bun run typecheck
 bun run test            # unit tests
 bun run app             # builds the desktop app that runs this checkout and installs it over the one you run (see desktop/README.md)
-scripts/e2e.sh          # e2e in an isolated copy of the tree: Claude Code (FakeClaudeApi or haiku against your model server), opencode, pi, Copilot, Antigravity, DeepSeek Harness (and Codex with `MIRADOR_E2E_CODEX=1`); installed Google Chrome on macOS, Playwright's Chromium elsewhere, plus WebKit specs
+scripts/e2e.sh          # e2e in an isolated copy of the tree: Claude Code (FakeClaudeApi or haiku against your model server), opencode, pi, Copilot, Antigravity, DeepSeek Harness (and Codex with `MIRADOR_E2E_CODEX=1`); installed Google Chrome on macOS (Playwright's Chromium for the specs that download files), Playwright's Chromium elsewhere, plus WebKit specs
 bunx playwright test    # the same against the live checkout (keep for MIRADOR_SCREENSHOTS=1)
 MIRADOR_E2E_MINIMAL_ENV=1 bunx playwright test e2e/agent-flow.spec.ts   # host started with a bare environment
 MIRADOR_EXPERIMENT=1 MIRADOR_TEST_MODEL=default MIRADOR_TEST_EFFORT=default bunx playwright test e2e/experiment-unprompted.spec.ts

@@ -4,6 +4,9 @@ import type { SettingsFile } from "../shared/settings-file.ts";
 import { addWorkspace, callCanvasTool, openSettings, signIn, startConversation } from "./helpers.ts";
 import { TestHost } from "./test-host.ts";
 
+// Chrome 159 on macOS never finishes a download, so the specs that save one run in Playwright's Chromium.
+test.use({ channel: "" });
+
 const host = new TestHost();
 
 test.beforeAll(() => host.start());

@@ -44,7 +44,7 @@ async function answer(page: Page, task: string) {
 }
 
 /** What the agent's own history held when it answered this task, as the request that carried it shows. */
-const historyOf = (task: string) => api.history.find((messages) => messages.join("\n").includes(task))!.join("\n");
+const historyOf = (task: string) => api.history.findLast((messages) => messages.join("\n").includes(task))!.join("\n");
 
 test("taking a conversation back leaves the turns after it, and the files as they were then", async ({ page }) => {
   test.setTimeout(300_000);

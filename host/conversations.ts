@@ -1092,7 +1092,7 @@ export class ConversationService {
         const result = await this.runOutsideTurn(conversationId, KEEP_WARM_PROMPT, { shown: false });
         return {
           answered: result !== null && result.response.stopReason === "end_turn" && !result.failedReply,
-          usage: result?.response.usage ? turnUsageOf(result.response).usage : null,
+          usage: result ? (turnUsageOf(result.response).usage ?? null) : null,
         };
       },
       compactsAt: (conversationId, contextTokens) => this.compactsIdleAt(conversationId, contextTokens),
@@ -3830,7 +3830,7 @@ export class ConversationService {
   private keepCacheWarmAfterTurn(conversationId: string, turn: TurnInProgress, endedOnItsOwn: acp.PromptResponse) {
     const conversation = this.store.findConversation(conversationId);
     const runtime = this.runtimes.get(conversationId);
-    const reportedUsage = endedOnItsOwn.usage ? turnUsageOf(endedOnItsOwn).usage : null;
+    const reportedUsage = turnUsageOf(endedOnItsOwn).usage ?? null;
     const reportedContext = this.contextUsage.get(conversationId)?.used ?? 0;
     const singleCallInput = turn.toolCalls.length === 0 && reportedUsage ? reportedUsage.inputTokens + reportedUsage.cachedReadTokens + reportedUsage.cachedWriteTokens : 0;
     const turnInfo: TurnToKeepWarm = {
@@ -8162,7 +8162,12 @@ const isSubagentReport = (update: acp.SessionUpdate) =>
   antigravitySubagentSessionOf(update) !== null ||
   ((update._meta?.claudeCode ?? {}) as { parentToolUseId?: unknown }).parentToolUseId !== undefined;
 
-const turnUsageOf = ({ usage }: acp.PromptResponse) =>
+/** The tokens an agent sends on a prompt response to a client that takes no `token_usage` updates: ACP's schema moved `usage` off `PromptResponse` in v1.39, and the adapters still send it to such clients. */
+type PromptResponseWithUsage = acp.PromptResponse & {
+  usage?: { inputTokens: number; outputTokens: number; cachedReadTokens?: number | null; cachedWriteTokens?: number | null } | null;
+};
+
+const turnUsageOf = ({ usage }: PromptResponseWithUsage): { usage?: TurnUsage } =>
   usage
     ? {
         usage: {

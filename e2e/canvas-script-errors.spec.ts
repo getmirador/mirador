@@ -58,7 +58,7 @@ async function startWithAgent(page: Page) {
 
 const PIPE_IN_LABEL = "flowchart TD\n  E[dump] --> F[mongodump | age | s3 cp]";
 const SOUND_DIAGRAM = "flowchart TD\n  E[dump] --> F[upload]";
-const PIPE_ERROR = /^- Mermaid: Parse error on line 2:/;
+const PIPE_ERROR = /^- Mermaid: Error at line 2, column \d+:/;
 
 const mermaidLibrary = () => `<script src="http://127.0.0.1:${host.port + 1}/mermaid.min.js"></script>`;
 
@@ -173,6 +173,7 @@ test("a page's script errors reach the agent: one the browser hides says so, non
     await expect(total, "the page isn't drawn anew as its error is kept or told").toHaveText("Clicked 2");
 
     await total.click();
+    await expect(pageErrors(page)).toHaveText([/Error: No total for May/, /Error: No total for June/]);
     await sendAndWait(page, "And June?");
     expect(agentSaw()).toMatch(/after your show call had returned:\n- [^\n]*Error: No total for June[^\n]*\n\nAnd June\?\n/);
     expect(agentSaw().match(/Error: No total for May/g)).toHaveLength(1);
@@ -187,7 +188,7 @@ test("a Mermaid diagram that can't be drawn reaches the agent once, also one dra
     const result = await showUntilReported(conversationId, "Backup", diagramsDrawnOnLoad(SOUND_DIAGRAM, PIPE_IN_LABEL));
     expect(result).toContain("but the page reported errors:");
     expect(reportedErrors(result)).toEqual([expect.stringMatching(PIPE_ERROR)]);
-    await expect(pageErrors(page)).toHaveText([/^Mermaid: Parse error on line 2:[\s\S]*got 'PIPE'/]);
+    await expect(pageErrors(page)).toHaveText([/^Mermaid: Error at line 2, column \d+:[\s\S]*got `\|`/]);
   });
 
   await test.step("a slow page is drawn whole before it reports", async () => {
@@ -222,7 +223,7 @@ test("an agent waiting for an answer hears at once that its question's pages are
     expect(result).toContain("but its pages reported errors:");
     expect(result).toContain("Fix them and ask again: the new question takes this one's place.");
     expect(reportedErrors(result).toSorted()).toEqual([
-      expect.stringMatching(/^- option "Diagram": Mermaid: Parse error on line 2:/),
+      expect.stringMatching(/^- option "Diagram": Mermaid: Error at line 2, column \d+:/),
       expect.stringMatching(/^- the page above the options: Uncaught SyntaxError: /),
     ]);
     await expect(askHeading(page)).toHaveText("Which backup?");
@@ -261,7 +262,7 @@ test("an agent whose answers come as the next message hears of broken pages in t
     await expect
       .poll(async () => (result = await callCanvasTool(host, conversationId, "ask", brokenAsk("Seen at once?"))), { timeout: 90_000 })
       .toContain("but its pages reported errors:");
-    expect(reportedErrors(result)).toEqual([expect.stringMatching(/^- option "Diagram": Mermaid: Parse error on line 2:/)]);
+    expect(reportedErrors(result)).toEqual([expect.stringMatching(/^- option "Diagram": Mermaid: Error at line 2, column \d+:/)]);
   });
 
   await test.step("nobody is", async () => {
@@ -275,7 +276,7 @@ test("an agent whose answers come as the next message hears of broken pages in t
     await answerCanvasQuestion(page, "Text");
     await expect(status(page)).toHaveText("idle", { timeout: 60_000 });
     await expect.poll(agentSaw).toMatch(
-      /The pages of your question "Seen later\?" \(canvas item [\w-]+\) reported errors:\n- option "Diagram": Mermaid: Parse error on line 2:[\s\S]*My answer to your question "Seen later\?": Text/,
+      /The pages of your question "Seen later\?" \(canvas item [\w-]+\) reported errors:\n- option "Diagram": Mermaid: Error at line 2, column \d+:[\s\S]*My answer to your question "Seen later\?": Text/,
     );
   });
 });

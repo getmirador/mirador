@@ -77,6 +77,7 @@ describe("getAvailableModels with unlisted settings.model", () => {
     resumedModelHint?: string,
     narrowedByGateway?: boolean,
     cliSettings?: Record<string, unknown>,
+    clientModel?: string,
     configuredSettings?: Record<string, unknown>,
   ) => Promise<{ availableModels: { modelId: string }[]; currentModelId: string }>;
   const runGetAvailableModels = getAvailableModels as unknown as GetAvailableModels;
@@ -123,6 +124,7 @@ describe("getAvailableModels with unlisted settings.model", () => {
       "s1",
       undefined,
       false,
+      undefined,
       undefined,
       { model: "claude-opus-5-5[1m]" },
     );

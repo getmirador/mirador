@@ -1,8 +1,8 @@
 diff --git a/dist/index.js b/dist/index.js
-index 4892bf588e6a9cdcd3b4292c765add5c8add175e..b221e80e515a5158a48f169809f2955ebe1e36bd 100755
+index 632a29c..ac3e45c 100755
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -46137,7 +46137,7 @@ ${params.turnId}`;
+@@ -46602,7 +46602,7 @@ ${params.turnId}`;
          ));
        case "account/rateLimits/updated":
          this.handleRateLimitsUpdated(notification.params);
@@ -11,7 +11,7 @@ index 4892bf588e6a9cdcd3b4292c765add5c8add175e..b221e80e515a5158a48f169809f2955e
        case "account/updated":
          return null;
        case "configWarning":
-@@ -46744,9 +46744,20 @@ ${event.details}` : event.summary;
+@@ -47219,9 +47219,20 @@ ${event.details}` : event.summary;
      return {
        sessionUpdate: "usage_update",
        used: last.totalTokens,

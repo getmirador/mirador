@@ -5,6 +5,9 @@ import { addWorkspace, callCanvasTool, chooseFromCanvasMore, chooseInSettings, f
 import { FakeClaudeApi, fakeClaudeEnvironment } from "./fake-claude-api.ts";
 import { TestHost } from "./test-host.ts";
 
+// Chrome 159 on macOS never finishes a download, so the specs that save one run in Playwright's Chromium.
+test.use({ channel: "" });
+
 /** Agents are told the public canvas address, but this browser reaches the host locally and draws pages from the local one. */
 // The export asks the agent in a message; the spec checks the message, so a scripted Claude answering it is enough.
 const api = new FakeClaudeApi();

@@ -511,6 +511,8 @@ describe("a sandbox's VM holds only so many connections", () => {
       const idle = [await held(path), await held(path, refusedOnce), await held(path, "GET /half")];
       await untilAnswered(503, ask);
       expect(await ask()).toContain("too many connections at once");
+      // The gate hears a turned-away probe's close only once the loop turns, and a probe still counted takes the place of one waiting connection.
+      await Bun.sleep(20);
 
       const waiting = await Promise.all(Array.from({ length: TURNED_AWAY }, () => held(path)));
       await untilTurnedAwayWithoutAWord(ask);
