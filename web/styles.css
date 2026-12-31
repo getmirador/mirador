@@ -1967,7 +1967,6 @@ button.icon.favourite-star.on,
 :is(.workspace, .rooms) li:not(:hover, .selected) .favourite-star.on,
 :is(.workspace, .rooms) li.waiting:not(:hover, .selected) .favourite-star.on {
   display: inline-block;
-  visibility: visible;
   opacity: 1;
   color: var(--accent);
 }
