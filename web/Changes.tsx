@@ -14,11 +14,13 @@ import {
 } from "../shared/changes.ts";
 import { fileTree, type TreeFolder, type TreeNode } from "../shared/file-tree.ts";
 import { isAbsolutePath } from "../shared/file-paths.ts";
+import { projectImageUrl } from "../shared/images.ts";
 import { EditInEditorButton, EditInEditorLink } from "./EditInEditor.tsx";
 import { changesRequest } from "./changes-request.ts";
 import { ChangesCodeView, FileCodeBlock, SymbolHoverTip, SymbolJumpPopover } from "./ChangesCodeView.tsx";
 import { CanvasShown } from "./Canvas.tsx";
 import { CommitChangesDialog } from "./CommitChanges.tsx";
+import { besideThePage } from "./connection.ts";
 import { changedFiles, drawnPastFirstRows, firstChangedLine, holdsSelection, isBigFolder, projectFilesWithChanges, ROWS_AT_ONCE, startsFolded, type ListedFile } from "./changes.ts";
 import {
   activeCodeOf,
@@ -44,6 +46,7 @@ import { DiffStyleChoice, diffStyle, EditedFile } from "./EditApproval.tsx";
 import { hints } from "./hints.ts";
 import { describedText } from "./host-error.ts";
 import { formatNumber, t } from "./i18n/index.ts";
+import { useImagePreview } from "./ImagePreview.tsx";
 import { MergeIntoBranchDialog } from "./MergeIntoBranch.tsx";
 import { MOUSE_STEP_EVENT } from "./mouse-steps.ts";
 import { storedChoice } from "./stored-choice.ts";
@@ -369,6 +372,20 @@ function FileSection({ title, hint, files, asTree, rows, folding }: { title: str
   );
 }
 
+/** An image of the project as it is now, as wide as the view has room for; a click shows it over the page, to zoom into. */
+function ProjectImage({ conversationId, path, version }: { conversationId: string; path: string; version: string }) {
+  const [preview, open] = useImagePreview();
+  const source = besideThePage(projectImageUrl(conversationId, path, version)).toString();
+  return (
+    <>
+      <button type="button" className="project-image" aria-label={words.enlargeImage(path)} onClick={() => open(source)}>
+        <img src={source} alt="" />
+      </button>
+      {preview}
+    </>
+  );
+}
+
 function UnchangedFile({
   conversationId,
   path,
@@ -401,6 +418,8 @@ function UnchangedFile({
       </div>
       {loaded && "error" in loaded ? (
         <p className="review-empty">{loaded.error}</p>
+      ) : file?.imageVersion ? (
+        <ProjectImage conversationId={conversationId} path={path} version={file.imageVersion} />
       ) : file?.hiddenBecause ? (
         <p className="review-empty">{t.chat.edits.notShown(describedText(file.hiddenBecause, file.hiddenBecauseAbout))}</p>
       ) : rows ? (
@@ -452,14 +471,20 @@ function SelectedFile({
             </button>
           </>
         )}
-        <DiffStyleChoice style={style} />
+        {!changes?.imageVersion && <DiffStyleChoice style={style} />}
       </div>
       {loaded && "error" in loaded && <p className="review-empty">{loaded.error}</p>}
-      {changes?.source === "agent" && <p className="hint">{words.agentsOwnEdits}</p>}
-      {changes && changes.diffs.length === 0 && <p className="review-empty">{words.noLineChanges}</p>}
-      {changes?.diffs.map((diff, index) => (
-        <EditedFile key={index} edit={{ ...diff, path: withHomeAsTilde(diff.path, homeDir) }} style={style} unlocatedHint={null} navigation={navigation} />
-      ))}
+      {changes?.imageVersion ? (
+        <ProjectImage conversationId={conversationId} path={file.path} version={changes.imageVersion} />
+      ) : (
+        <>
+          {changes?.source === "agent" && <p className="hint">{words.agentsOwnEdits}</p>}
+          {changes && changes.diffs.length === 0 && <p className="review-empty">{words.noLineChanges}</p>}
+          {changes?.diffs.map((diff, index) => (
+            <EditedFile key={index} edit={{ ...diff, path: withHomeAsTilde(diff.path, homeDir) }} style={style} unlocatedHint={null} navigation={navigation} />
+          ))}
+        </>
+      )}
     </div>
   );
 }

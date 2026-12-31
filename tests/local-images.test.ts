@@ -2,8 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { imageTypeOf, localImage } from "../host/local-images.ts";
-import { isLocalImagePath, localImageUrl } from "../shared/images.ts";
+import { imageTypeOf, localImage, localImageVersion } from "../host/local-images.ts";
+import { isLocalImagePath, localImageUrl, projectImageUrl } from "../shared/images.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "local-images-"));
 afterAll(() => rmSync(folder, { recursive: true, force: true }));
@@ -39,6 +39,39 @@ describe("localImage", () => {
     expect(await localImage(folder)).toBeNull();
     expect(await localImage(join(folder, "missing.png"))).toBeNull();
     expect(await localImage("shot.png")).toBeNull();
+  });
+});
+
+describe("localImageVersion", () => {
+  test("changes when the image is written again, at the same size too", async () => {
+    const path = join(folder, "redrawn.png");
+    const drawn = (last: number) => bytes([0x89], "PNG\r\n", [0x1a, 0x0a], [0, 0, 0, last]);
+    writeFileSync(path, drawn(1));
+    const first = await localImageVersion(path);
+    expect(first).not.toBeNull();
+    expect(await localImageVersion(path)).toBe(first);
+    await Bun.sleep(50);
+    writeFileSync(path, drawn(2));
+    expect(await localImageVersion(path)).not.toBe(first);
+  });
+
+  test("is null for a file that is no image, is missing or lies outside the allowed folders", async () => {
+    const text = join(folder, "notes.png");
+    const image = join(folder, "allowed.png");
+    writeFileSync(text, "no image");
+    writeFileSync(image, bytes([0x89], "PNG\r\n", [0x1a, 0x0a], [0, 0, 0, 0]));
+    expect(await localImageVersion(text)).toBeNull();
+    expect(await localImageVersion(join(folder, "missing.png"))).toBeNull();
+    expect(await localImageVersion(image, { allowedRoots: [folder] })).not.toBeNull();
+    expect(await localImageVersion(image, { allowedRoots: [join(folder, "elsewhere")] })).toBeNull();
+  });
+});
+
+describe("projectImageUrl", () => {
+  test("keeps a path's own percent signs, spaces and marks apart from the address's", () => {
+    const { pathname, searchParams } = new URL(projectImageUrl("c1", "art/50%25 & #1?.png", "7-12"), "http://mirador.test");
+    expect(pathname).toBe("/conversations/c1/project-image");
+    expect(Object.fromEntries(searchParams)).toEqual({ path: "art/50%25 & #1?.png", version: "7-12" });
   });
 });
 

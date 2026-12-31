@@ -55,6 +55,8 @@ export interface FileChanges {
   path: string;
   source: "files" | "agent";
   diffs: EditDiff[];
+  /** Set for an image of the project, which has no line changes to show: another text each time the file is written. */
+  imageVersion?: string;
 }
 
 /**
@@ -109,6 +111,8 @@ export interface ProjectFileContent {
   lines: string[];
   hiddenBecause: string | null;
   hiddenBecauseAbout?: HostProblem;
+  /** Set for an image, which has no lines to show: another text each time the file is written. */
+  imageVersion?: string;
 }
 
 /** A candidate definition or implementation a symbol in code resolves to. */

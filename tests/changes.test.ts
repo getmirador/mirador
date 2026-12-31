@@ -767,6 +767,57 @@ test("a file reached through a linked folder that leads outside the workspace is
   expect(gitCalls.flat().filter((part) => part.includes("secret.txt"))).toEqual([]);
 });
 
+/** An image by its first bytes, with a NUL in it, as a real one has. */
+const png = (drawing: string) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]), Buffer.from(drawing)]);
+const drawImage = (relative: string, drawing: string) => writeFile(join(projectDir, relative), png(drawing));
+
+test("a new, changed, git-ignored or unchanged image of the project comes with a version, which changes as it is drawn anew, and a deleted one or another binary file does not", async () => {
+  await drawImage("changed.png", "before");
+  await drawImage("removed.png", "removed");
+  await drawImage("kept.png", "kept");
+  await git(projectDir, ["add", "-A"]);
+  await commitLongAgo("images");
+  await mkdir(join(projectDir, "build"));
+  await drawImage("build/shot.png", "from before");
+  await pastTheFileTimeTick();
+  await startTurn();
+  await agentRuns("draw", async () => {
+    await drawImage("new.png", "new");
+    await drawImage("changed.png", "after");
+    await drawImage("build/shot.png", "drawn by a script");
+    await writeFile(join(projectDir, "data.bin"), Buffer.from([0, 1, 2]));
+    await rm(join(projectDir, "removed.png"));
+  });
+  const versionIn = async (scope: "turn" | "session" | "uncommitted", path: string) => (await changes.diff("c1", scope, path)).imageVersion;
+
+  for (const scope of ["turn", "session", "uncommitted"] as const) {
+    expect(await versionIn(scope, "new.png")).toBeString();
+    expect(await versionIn(scope, "changed.png")).toBeString();
+    expect(await versionIn(scope, "removed.png")).toBeUndefined();
+    expect(await versionIn(scope, "data.bin")).toBeUndefined();
+  }
+  expect(await versionIn("session", "build/shot.png")).toBeString();
+  expect((await changes.readFile("c1", "kept.png")).imageVersion).toBeString();
+  expect((await changes.readFile("c1", "kept.txt")).imageVersion).toBeUndefined();
+
+  const before = await versionIn("uncommitted", "new.png");
+  await drawImage("new.png", "drawn anew");
+  expect(await versionIn("uncommitted", "new.png")).not.toBe(before);
+});
+
+test("a page gets an image of the project by its path, and no other file, nor an image outside the project or through a link out of it", async () => {
+  await drawImage("shot.png", "shot");
+  await writeFile(join(outsideDir, "secret.png"), png("secret"));
+  await symlink(outsideDir, join(projectDir, "linked"), "junction");
+
+  expect(await changes.projectImage("c1", "shot.png")).toEqual({ bytes: new Uint8Array(png("shot")), mimeType: "image/png" });
+  expect(await changes.projectImage("c1", "kept.txt")).toBeNull();
+  expect(await changes.projectImage("c1", "missing.png")).toBeNull();
+  expect(await changes.projectImage("c1", "../elsewhere/secret.png")).toBeNull();
+  expect(await changes.projectImage("c1", join(outsideDir, "secret.png"))).toBeNull();
+  expect(await changes.projectImage("c1", "linked/secret.png")).toBeNull();
+});
+
 test("a file whose folder was replaced by a file shows as deleted", async () => {
   await mkdir(join(projectDir, "notes"));
   await write("notes/a.txt", "one\ntwo\n");

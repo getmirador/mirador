@@ -115,6 +115,7 @@ export const canvas: Messages["canvas"] = {
     openInEditor: "在编辑器中打开",
     agentsOwnEdits: "Agent 对这个文件的编辑，逐条列出，没有行号。",
     noLineChanges: "没有行更改。",
+    enlargeImage: (path: string) => `放大 ${path}`,
     since: "更改自",
     ignoredFiles: "被 git 忽略的文件",
     foldAll: "全部折叠",

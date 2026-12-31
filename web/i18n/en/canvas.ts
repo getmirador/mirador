@@ -119,6 +119,7 @@ export const canvas = {
     openInEditor: "Open in editor",
     agentsOwnEdits: "The agent's own edits to this file, one by one, without line numbers.",
     noLineChanges: "No line changes.",
+    enlargeImage: (path: string) => `Enlarge ${path}`,
     since: "Changes since",
     ignoredFiles: "Git-ignored files",
     foldAll: "Fold all",

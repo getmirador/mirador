@@ -50,3 +50,7 @@ export const isLocalImagePath = (source: string) => {
 };
 
 export const localImageUrl = (conversationId: string, source: string) => `/conversations/${conversationId}/local-image?path=${encodeURIComponent(decodedPath(source))}`;
+
+/** An image of the conversation's project, by its path in it; the version makes the page load it again once the file is written again. */
+export const projectImageUrl = (conversationId: string, path: string, version: string) =>
+  `/conversations/${conversationId}/project-image?${new URLSearchParams({ path, version })}`;

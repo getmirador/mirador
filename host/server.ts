@@ -1868,7 +1868,18 @@ export function startServer(services: HostServices) {
     const sandboxed = conversation !== undefined && sandboxOfConversation(store, conversation) !== null;
     const workspacePath = conversation ? store.findWorkspace(conversation.workspaceId)?.path : undefined;
     const allowedRoots = sandboxed ? [...(workspacePath ? [workspacePath] : []), tmpdir()] : undefined;
-    const image = await localImage(new URL(request.url).searchParams.get("path") ?? "", { allowedRoots });
+    return localImageResponse(await localImage(new URL(request.url).searchParams.get("path") ?? "", { allowedRoots }));
+  }
+
+  /** An image of the conversation's project, which the Changes view shows in place of line changes. */
+  async function serveProjectImage(request: Bun.BunRequest<"/conversations/:conversationId/project-image">) {
+    const { conversationId } = request.params;
+    const refused = refusedAttachmentRequest(request, conversationId);
+    if (refused) return refused;
+    return localImageResponse(await conversations.changes.projectImage(conversationId, new URL(request.url).searchParams.get("path") ?? ""));
+  }
+
+  function localImageResponse(image: Awaited<ReturnType<typeof localImage>>) {
     if (!image) return new Response("not found", { status: 404 });
     return new Response(image.bytes, { headers: { "Content-Type": image.mimeType, "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" } });
   }
@@ -4196,6 +4207,7 @@ export function startServer(services: HostServices) {
     "/conversations/:conversationId/images/:imageId": { GET: serveImage },
     "/conversations/:conversationId/events/:seq/images/:index": { GET: serveEventImage },
     "/conversations/:conversationId/local-image": { GET: serveLocalImage },
+    "/conversations/:conversationId/project-image": { GET: serveProjectImage },
     "/conversations/:conversationId/ask-files/:itemId/:question/:option": { GET: serveAskFile },
     "/conversations/:conversationId/files/:grant": { GET: serveShownFile },
     "/computer-shots/:conversationId/:id": { GET: serveComputerShot },

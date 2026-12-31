@@ -119,6 +119,7 @@ export const canvas: Messages["canvas"] = {
     openInEditor: "Im Editor öffnen",
     agentsOwnEdits: "Die eigenen Bearbeitungen des Agenten an dieser Datei, eine nach der anderen, ohne Zeilennummern.",
     noLineChanges: "Keine Zeilenänderungen.",
+    enlargeImage: (path: string) => `${path} vergrößern`,
     since: "Änderungen seit",
     ignoredFiles: "Von Git ignorierte Dateien",
     foldAll: "Alle einklappen",

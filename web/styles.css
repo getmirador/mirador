@@ -7688,6 +7688,23 @@ button.jump-to-latest svg {
   overflow: auto;
 }
 
+.project-image {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+}
+
+.project-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
 .code-row.anchored {
   background: color-mix(in srgb, var(--accent) 16%, var(--code-bg));
   box-shadow: inset 3px 0 0 var(--accent);

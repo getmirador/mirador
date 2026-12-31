@@ -11,6 +11,7 @@ import { commitFiles } from "./commit-files.ts";
 import { currentGitBranch } from "./statusline.ts";
 import { fileChangeDiff, shownPath, snippetDiff, textFileAt } from "./edit-diff.ts";
 import type { FileBefore } from "./edit-diff.ts";
+import { localImage, localImageVersion } from "./local-images.ts";
 import { openRegularFile, viewOf } from "./shown-files.ts";
 import type { Store } from "./store.ts";
 import { looksLikeText, openingOf } from "./system-open.ts";
@@ -238,6 +239,11 @@ async function workspaceFileAt(workspace: Workspace, path: string): Promise<File
   return textFileAt(file);
 }
 
+async function imageVersionAt(workspace: Workspace, path: string): Promise<{ imageVersion?: string }> {
+  const imageVersion = withinWorkspace(workspace, path) ? await localImageVersion(join(workspace.path, path), { allowedRoots: [workspace.path] }) : null;
+  return imageVersion === null ? {} : { imageVersion };
+}
+
 const byPath = (a: ChangedFile, b: ChangedFile) => a.path.localeCompare(b.path);
 
 const agentOnly = (path: string, edits: AgentFileEdits): ChangedFile => ({ path, status: edits.deleted ? "deleted" : "modified", added: null, removed: null, byAgent: true });
@@ -375,7 +381,15 @@ export class Changes {
   }
 
   async readFile(conversationId: string, path: string): Promise<ProjectFileContent> {
-    return readWorkspaceFile(this.workspaceOf(conversationId).path, path);
+    const workspace = this.workspaceOf(conversationId);
+    const file = await readWorkspaceFile(workspace.path, path);
+    return file.hiddenBecause ? { ...file, ...(await imageVersionAt(workspace, path)) } : file;
+  }
+
+  /** An image of the project as it is on disk now, or null for any other file. */
+  async projectImage(conversationId: string, path: string) {
+    const workspace = this.workspaceOf(conversationId);
+    return withinWorkspace(workspace, path) ? localImage(join(workspace.path, path), { allowedRoots: [workspace.path] }) : null;
   }
 
   async resolveSymbol(conversationId: string, query: SymbolQuery): Promise<ResolveSymbolResult> {
@@ -383,6 +397,12 @@ export class Changes {
   }
 
   async diff(conversationId: string, scope: ChangeScope, path: string): Promise<FileChanges> {
+    const changes = await this.lineChanges(conversationId, scope, path);
+    const showsLines = changes.diffs.some((diff) => !diff.hiddenBecause);
+    return showsLines ? changes : { ...changes, ...(await imageVersionAt(this.workspaceOf(conversationId), path)) };
+  }
+
+  private async lineChanges(conversationId: string, scope: ChangeScope, path: string): Promise<FileChanges> {
     const workspace = this.workspaceOf(conversationId);
     const start = await this.startOf(conversationId, workspace, scope);
     const directories = await projectDirectories(workspace);
