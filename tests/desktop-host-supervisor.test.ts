@@ -17,7 +17,17 @@ class World {
   events: string[] = [];
   spawnedHostsDieImmediately = false;
   agentFailsToLoad = false;
-  restartRequests: (() => void)[] = [];
+  exits: ((exitCode: number | null) => void)[] = [];
+  pauses: number[] = [];
+  now = 0;
+  duringPause = (_milliseconds: number) => {};
+
+  crash(pid: number, exitCode: number | null = 1) {
+    this.processes.delete(pid);
+    this.answering = false;
+    this.pauses = [];
+    this.exits[pid - 1000]!(exitCode);
+  }
 
   addExternalHost() {
     this.answering = true;
@@ -32,6 +42,7 @@ class World {
         world.events.push(`terminate ${pid}`);
         world.processes.delete(pid);
         world.answering = false;
+        queueMicrotask(() => world.exits[pid - 1000]?.(1));
       },
     };
     const pidFile: PidFile = {
@@ -75,8 +86,8 @@ class World {
         },
       },
       hostAnswers: async () => world.answering,
-      spawnHost(_settings, restartRequested) {
-        world.restartRequests.push(restartRequested);
+      spawnHost(_settings, exited) {
+        world.exits.push(exited);
         const pid = world.nextPid++;
         world.events.push(`spawn ${pid}`);
         if (!world.spawnedHostsDieImmediately) world.processes.set(pid, HOST_COMMAND);
@@ -86,7 +97,10 @@ class World {
       processes,
       pidFile,
       background,
-      pause: async () => {
+      now: () => world.now,
+      pause: async (milliseconds) => {
+        world.pauses.push(milliseconds);
+        world.duringPause(milliseconds);
         if (world.pausesUntilAnswering === null) return;
         world.pausesUntilAnswering -= 1;
         if (world.pausesUntilAnswering <= 0) {
@@ -189,13 +203,156 @@ describe("host supervisor", () => {
     const world = new World();
     const supervisor = world.supervisor();
     await supervisor.start();
-    world.processes.delete(1000);
-    world.answering = false;
-    world.restartRequests[0]!();
+    world.crash(1000, 75);
     await Bun.sleep(0);
     expect(world.events).toEqual(["spawn 1000", "spawn 1001"]);
     expect(world.pidOnDisk).toBe(1001);
     expect(await supervisor.status()).toBe("owned");
+  });
+
+  describe("a host that crashes", () => {
+    const waitsBetweenCrashes = (world: World) => world.pauses.filter((milliseconds) => milliseconds >= 1_000);
+
+    async function startedHost() {
+      const world = new World();
+      const supervisor = world.supervisor();
+      await supervisor.start();
+      return { world, supervisor };
+    }
+
+    test.each([1, null])("is started again after a moment (exit code %p)", async (exitCode) => {
+      const { world, supervisor } = await startedHost();
+      world.crash(1000, exitCode);
+      await Bun.sleep(0);
+      expect(waitsBetweenCrashes(world)).toEqual([1_000]);
+      expect(world.events).toEqual(["spawn 1000", "spawn 1001"]);
+      expect(world.pidOnDisk).toBe(1001);
+      expect(await supervisor.status()).toBe("owned");
+    });
+
+    test("is tried again, less and less often, until it stays up", async () => {
+      const { world, supervisor } = await startedHost();
+      world.spawnedHostsDieImmediately = true;
+      world.duringPause = (milliseconds) => {
+        if (milliseconds >= 1_000 && world.nextPid === 1005) world.spawnedHostsDieImmediately = false;
+        if (world.spawnedHostsDieImmediately) world.pausesUntilAnswering = null;
+      };
+      world.crash(1000);
+      await Bun.sleep(0);
+      expect(waitsBetweenCrashes(world)).toEqual([1_000, 5_000, 15_000, 60_000, 60_000]);
+      expect(await supervisor.status()).toBe("owned");
+      expect(world.pidOnDisk).toBe(1005);
+    });
+
+    test("waits longer when it crashes again soon, and only a moment once it ran for a while", async () => {
+      const { world } = await startedHost();
+      world.crash(1000);
+      await Bun.sleep(0);
+      world.now += 30_000;
+      world.crash(1001);
+      await Bun.sleep(0);
+      expect(waitsBetweenCrashes(world)).toEqual([5_000]);
+      world.now += 10 * 60_000;
+      world.crash(1002);
+      await Bun.sleep(0);
+      expect(waitsBetweenCrashes(world)).toEqual([1_000]);
+      expect(world.pidOnDisk).toBe(1003);
+    });
+
+    test("is started again when it crashes after a restart it asked for", async () => {
+      const { world } = await startedHost();
+      world.crash(1000, 75);
+      await Bun.sleep(0);
+      world.crash(1001);
+      await Bun.sleep(0);
+      expect(world.events).toEqual(["spawn 1000", "spawn 1001", "spawn 1002"]);
+      expect(waitsBetweenCrashes(world)).toEqual([1_000]);
+    });
+
+    test("is tried again when the one a restart asked for ends before it answers", async () => {
+      const { world, supervisor } = await startedHost();
+      world.spawnedHostsDieImmediately = true;
+      world.duringPause = (milliseconds) => {
+        if (milliseconds >= 1_000) world.spawnedHostsDieImmediately = false;
+        if (world.spawnedHostsDieImmediately) world.pausesUntilAnswering = null;
+      };
+      world.crash(1000, 75);
+      await Bun.sleep(0);
+      expect(waitsBetweenCrashes(world)).toEqual([1_000]);
+      expect(world.events).toEqual(["spawn 1000", "spawn 1001", "spawn 1002"]);
+      expect(await supervisor.status()).toBe("owned");
+    });
+
+    /** Runs `act` once, while the app waits for the host it started again to answer. */
+    const whileItStarts = (world: World, act: () => void) => {
+      world.duringPause = (milliseconds) => {
+        if (milliseconds >= 1_000) return;
+        world.duringPause = () => {};
+        world.pausesUntilAnswering = null;
+        act();
+      };
+    };
+
+    test("restarted from the tray while it starts again, leaves one host, which is started again when it crashes too", async () => {
+      const { world, supervisor } = await startedHost();
+      whileItStarts(world, () => void supervisor.restart());
+      world.crash(1000);
+      await Bun.sleep(0);
+      expect(world.events).toEqual(["spawn 1000", "spawn 1001", "terminate 1001", "spawn 1002"]);
+      expect(world.pidOnDisk).toBe(1002);
+      expect(await supervisor.status()).toBe("owned");
+      world.crash(1002);
+      await Bun.sleep(0);
+      expect(world.events.slice(4)).toEqual(["spawn 1003"]);
+      expect(waitsBetweenCrashes(world)).toEqual([1_000]);
+      expect(await supervisor.status()).toBe("owned");
+    });
+
+    test("stays down when the app quits while it starts again", async () => {
+      const { world, supervisor } = await startedHost();
+      whileItStarts(world, () => void supervisor.terminateOwned());
+      world.crash(1000);
+      await Bun.sleep(0);
+      expect(world.events).toEqual(["spawn 1000", "spawn 1001", "terminate 1001"]);
+      expect(world.pidOnDisk).toBeNull();
+    });
+
+    test("gives way to the background host turned on while it starts again", async () => {
+      const { world, supervisor } = await startedHost();
+      whileItStarts(world, () => void supervisor.enableBackground());
+      world.crash(1000);
+      await Bun.sleep(0);
+      expect(world.events).toEqual(["spawn 1000", "spawn 1001", "terminate 1001", "load agent"]);
+      expect(await supervisor.status()).toBe("background");
+    });
+
+    test("stays down when it stopped because it was asked to", async () => {
+      const { world, supervisor } = await startedHost();
+      world.crash(1000, 0);
+      await Bun.sleep(0);
+      expect(world.events).toEqual(["spawn 1000"]);
+      await supervisor.start();
+      supervisor.terminateOwned();
+      await Bun.sleep(0);
+      expect(world.events).toEqual(["spawn 1000", "spawn 1001", "terminate 1001"]);
+    });
+
+    test("stays down when the app quits before it is started again", async () => {
+      const { world, supervisor } = await startedHost();
+      world.duringPause = () => void supervisor.terminateOwned();
+      world.crash(1000);
+      await Bun.sleep(0);
+      expect(world.events).toEqual(["spawn 1000"]);
+    });
+
+    test("is left alone when another host answers meanwhile", async () => {
+      const { world, supervisor } = await startedHost();
+      world.duringPause = () => world.addExternalHost();
+      world.crash(1000);
+      await Bun.sleep(0);
+      expect(world.events).toEqual(["spawn 1000"]);
+      expect(await supervisor.status()).toBe("external");
+    });
   });
 
   test("reports a host that dies right after starting", async () => {

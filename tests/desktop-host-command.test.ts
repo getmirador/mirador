@@ -215,15 +215,18 @@ describe("owned host", () => {
     }
   });
 
-  test("on Windows restarts by exiting with the code it was given, which has the app start it again", async () => {
+  test.each([
+    ["restarts by exiting with the code it was given", "process.exit(Number(process.env.MIRADOR_RESTART_EXIT_CODE));", 75],
+    ["that crashes tells the app so", 'setTimeout(() => { throw new Error("disk I/O error"); }, 0);', 1],
+  ])("on Windows a host %s, which has the app start it again", async (_what, main, exitCode) => {
     const hostDirectory = mkdtempSync(join(tmpdir(), "mirador-app-"));
     mkdirSync(join(hostDirectory, "host"));
-    writeFileSync(join(hostDirectory, "host", "main.ts"), "process.exit(Number(process.env.MIRADOR_RESTART_EXIT_CODE));\n");
+    writeFileSync(join(hostDirectory, "host", "main.ts"), `${main}\n`);
     let failed = false;
     try {
-      const { promise: restartRequested, resolve } = Promise.withResolvers<void>();
+      const { promise: exited, resolve } = Promise.withResolvers<number | null>();
       spawnOwnedHost({ bun: process.execPath, hostDirectory }, { shell: "/bin/sh", overrides: {}, logPath: join(hostDirectory, "host.log") }, resolve, "win32");
-      await restartRequested;
+      expect(await exited).toBe(exitCode);
     } catch (error) {
       failed = true;
       throw error;

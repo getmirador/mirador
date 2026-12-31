@@ -112,11 +112,12 @@ export class DesktopApp {
       logPath: paths.hostLog,
       settings,
       hostAnswers: () => hostAnswers(runtime.origin),
-      spawnHost: (current, restartRequested) => spawnOwnedHost(current, { shell, overrides, logPath: paths.hostLog }, restartRequested),
+      spawnHost: (current, exited) => spawnOwnedHost(current, { shell, overrides, logPath: paths.hostLog }, exited),
       processes: systemProcesses,
       pidFile: new PidFileOnDisk(paths.ownedHostPid),
       background,
       pause: Bun.sleep,
+      now: Date.now,
     });
     const framedOrigins = [runtime.canvasOrigin, ...runtime.relayOrigins];
     const urlOf = (route: string) => singleUseAuthUrl(runtime, this.browserToken(), route);

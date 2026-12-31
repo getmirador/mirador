@@ -1,4 +1,4 @@
-import { spawn, type SpawnOptions } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 import { HOST_RELAUNCH, HOST_RESTART_EXIT_CODE } from "../../../shared/host-relaunch.ts";
@@ -25,17 +25,21 @@ export async function hostAnswers(origin: string) {
 export function spawnOwnedHost(
   { bun, hostDirectory }: HostLocation,
   { shell, overrides, logPath }: BackgroundHostEnvironment,
-  restartRequested: () => void,
+  exited: (exitCode: number | null) => void,
   platform = process.platform,
 ) {
   if (platform === "win32") {
     const env = { ...process.env, ...overrides, [HOST_RELAUNCH.restartExitCode]: String(HOST_RESTART_EXIT_CODE) };
-    const host = spawnHost([bun, HOST_ENTRY], { cwd: hostDirectory, env, windowsHide: true }, logPath, { unref: false });
-    if (host.exitCode === HOST_RESTART_EXIT_CODE) restartRequested();
-    else host.once("exit", (exitCode) => exitCode === HOST_RESTART_EXIT_CODE && restartRequested());
-    return host.pid!;
+    return pidOf(spawnHost([bun, HOST_ENTRY], { cwd: hostDirectory, env, windowsHide: true }, logPath, { unref: false }), exited);
   }
-  return spawnHost(hostArgv(shell, bun, overrides, hostDirectory), { cwd: hostDirectory, detached: true }, logPath, { unref: true }).pid!;
+  return pidOf(spawnHost(hostArgv(shell, bun, overrides, hostDirectory), { cwd: hostDirectory, detached: true }, logPath, { unref: true }), exited);
+}
+
+/** `exited` is told only once the caller has the pid, also of a host that exited at once. */
+function pidOf(host: ChildProcess, exited: (exitCode: number | null) => void) {
+  if (host.exitCode !== null || host.signalCode !== null) queueMicrotask(() => exited(host.exitCode));
+  else host.once("exit", (exitCode) => exited(exitCode));
+  return host.pid!;
 }
 
 function spawnHost(argv: string[], options: SpawnOptions, logPath: string, { unref }: { unref: boolean }) {

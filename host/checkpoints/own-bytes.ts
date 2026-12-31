@@ -118,6 +118,7 @@ export class OwnBytesStaging {
    * taken away while a stage runs, so one that fails or never ends leaves the next to work it all out again.
    */
   async stageEverything(workspace: Workspace, location: Location): Promise<Staged> {
+    await this.git.clearAbandonedIndexLocks(workspace);
     const state = await this.stateGitStillHolds(workspace);
     const upToDate = state !== null && (await this.leftAsItWas(workspace, state));
     const beforeAdd = this.git.fileOf(workspace, ".before-add.index");

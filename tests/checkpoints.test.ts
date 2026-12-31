@@ -901,6 +901,31 @@ test("after a restart, a restore still gives files back as their own bytes and p
   expect(await stagedVersionOf("kept.txt")).toBe("staged by the user");
 });
 
+const indexLock = (id = workspace.id) => join(dataDir, "checkpoints", `${id}.index.lock`);
+const leaveLock = async (path: string, ageMs: number) => {
+  await writeFile(path, "");
+  const at = new Date(Date.now() - ageMs);
+  await utimes(path, at, at);
+};
+
+test("a lock a killed git left on our index is cleared by the next snapshot, and another workspace's stays", async () => {
+  await checkpoints.snapshot(workspace);
+  await leaveLock(indexLock(), 11 * 60_000);
+  await leaveLock(indexLock("ws-10"), 11 * 60_000);
+  await write("kept.txt", "changed\n");
+  const snapshot = (await checkpoints.snapshot(workspace))!;
+  expect(await checkpoints.fileAt(workspace, snapshot, "kept.txt")).toEqual({ kind: "text", text: "changed\n" });
+  expect((await readdir(join(dataDir, "checkpoints"))).filter((name) => name.endsWith(".lock"))).toEqual(["ws-10.index.lock"]);
+});
+
+test("a lock just taken on our index is left, as a git the last host started may still hold it", async () => {
+  await checkpoints.snapshot(workspace);
+  await leaveLock(indexLock(), 0);
+  await write("kept.txt", "changed\n");
+  await expect(checkpoints.snapshot(workspace)).rejects.toThrow("index.lock");
+  expect(await readdir(join(dataDir, "checkpoints"))).toContain("ws-1.index.lock");
+});
+
 async function gitProcessesStartedBy(work: () => Promise<unknown>) {
   const spawn = Bun.spawn;
   let started = 0;

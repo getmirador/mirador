@@ -118,6 +118,7 @@ On launch the app checks whether something already answers on the port.
 | A host answers that the app did not start | Uses it, and never stops it. *Restart host* is disabled, with the reason. |
 | A host the app started earlier still runs (its pid in `<data dir>/desktop-host.pid`, command line checked) | Takes it over as its own. |
 | Nothing answers | Starts `bun host/main.ts` detached, through your login shell (`$SHELL -ilc`), so the host sees the same environment as a terminal. Its output goes to `<data dir>/logs/host.log`, its pid to `desktop-host.pid`. |
+| The host the app started crashes | Starts it again after a second, then after 5, 15 and 60 seconds while it keeps crashing. A host that was asked to stop stays stopped, and one taken over from an earlier run of the app is not watched. |
 | *Run host in the background* is on | The host runs as the LaunchAgent or systemd service above, and the app only talks to it through `launchctl` or `systemctl --user`. |
 
 The LaunchAgents and services carry no environment values, as the login shell supplies the environment. A non-default port or data directory is passed as plain `MIRADOR_*=value` arguments, so a default install has none.

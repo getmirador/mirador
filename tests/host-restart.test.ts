@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -633,6 +633,37 @@ describe("a restart once no agent works", () => {
     await looksMore(9);
     expect(timesTurnsStopped()).toBe(0);
     restart.callOffRestartOnceIdle();
+  });
+
+  test("a look that fails, as a read of the store does while memory is short, counts as no lull and leaves the host looking", async () => {
+    const { restart, work, restarted, looksMore, timesTurnsStopped } = hostWith([]);
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      work.atLook = (look) => {
+        if (look % 3 !== 1) return [];
+        throw new Error("disk I/O error");
+      };
+      restart.restartOnceIdle();
+      await looksMore(9);
+      expect(timesTurnsStopped()).toBe(0);
+      work.atLook = () => {
+        throw new Error("disk I/O error");
+      };
+      await looksMore(2);
+      logged.mockClear();
+      work.atLook = () => [];
+      await looksMore(1);
+      work.atLook = () => {
+        throw new Error("disk I/O error");
+      };
+      await looksMore(5);
+      expect(logged).toHaveBeenCalledTimes(1);
+      work.atLook = () => [];
+      await restarted;
+      expect(timesTurnsStopped()).toBe(1);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   test("called off, it never comes, and it can be asked for again", async () => {

@@ -1,6 +1,6 @@
 import { GIT_WITHOUT_REPOSITORY_PROGRAMS, repositoryAsCommitted } from "../git-environment.ts";
 import { readFileSync, statSync } from "node:fs";
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join, resolve } from "node:path";
 import type { Workspace } from "../../shared/model.ts";
 import { HostProblemError } from "../../shared/host-problems.ts";
@@ -44,6 +44,9 @@ export function changesIn(output: string) {
     return [{ status, path: fields[index + 1] ?? "", fromMode, toMode, fromBlob, toBlob, submodule: fromMode === SUBMODULE_MODE || toMode === SUBMODULE_MODE }];
   });
 }
+
+/** A git the previous host started can outlive it, adding a large folder, so a lock younger than this may still be held. */
+const LOCK_ABANDONED_AFTER_MS = 10 * 60_000;
 
 type GitOptions = { input?: string; index?: string; ownIndex?: string; pathspecMagic?: boolean; ownStore?: boolean };
 
@@ -95,6 +98,23 @@ export class CheckpointGit {
     const ours = (await readdir(folder).catch(() => [])).filter((name) => name.startsWith(prefix));
     this.readyStores.delete(this.storeDirOf(workspace));
     await Promise.all(ours.map((name) => rm(join(folder, name), { recursive: true, force: true })));
+  }
+
+  /**
+   * Removes the locks on our indexes that a git which was killed left behind, each of which would fail every snapshot from
+   * then on. Only for work whose turn has come: a workspace's snapshots run one at a time, so no git of this host holds one.
+   */
+  async clearAbandonedIndexLocks(workspace: Workspace) {
+    const folder = join(this.dataDir, "checkpoints");
+    const locks = (await readdir(folder).catch(() => [])).filter((name) => name.startsWith(`${workspace.id}.`) && name.endsWith(".index.lock"));
+    for (const lock of locks.map((name) => join(folder, name))) {
+      const lockedAt = (await stat(lock).catch(() => null))?.mtimeMs;
+      if (lockedAt === undefined || Date.now() - lockedAt < LOCK_ABANDONED_AFTER_MS) continue;
+      await rm(lock, { force: true }).then(
+        () => console.log(`removed ${lock}, which a git that ended early left behind`),
+        (error) => console.error(`could not remove ${lock}, which a git that ended early left behind:`, error),
+      );
+    }
   }
 
   async run(workspace: Workspace, args: string[], options: GitOptions = {}) {

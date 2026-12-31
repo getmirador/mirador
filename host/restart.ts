@@ -128,6 +128,7 @@ export class HostRestart {
   private restarting = false;
   private lookingForIdle?: ReturnType<typeof setInterval>;
   private idleLooks = 0;
+  private lastLookFailed = false;
 
   constructor(
     private readonly hub: Hub,
@@ -170,6 +171,7 @@ export class HostRestart {
     if (this.restarting || this.waitsFor) return;
     console.log(`the host restarts once no agent works`);
     this.idleLooks = 0;
+    this.lastLookFailed = false;
     this.nowWaitsFor(this.conversationsAtWork());
     this.lookingForIdle = setInterval(() => this.restartInALull(), this.looksForIdleEveryMs);
   }
@@ -182,10 +184,25 @@ export class HostRestart {
   }
 
   private restartInALull() {
-    const atWork = this.conversationsAtWork();
+    const atWork = this.conversationsAtWorkNow();
+    if (!atWork) return;
     if (!Bun.deepEquals(atWork, this.waitsFor)) this.nowWaitsFor(atWork);
     this.idleLooks = atWork.length === 0 ? this.idleLooks + 1 : 0;
     if (this.idleLooks >= IDLE_LOOKS_BEFORE_RESTART) void this.restart();
+  }
+
+  /** Null when the look failed, as a read of the store does while the system is out of memory: that tells nothing of a lull. */
+  private conversationsAtWorkNow() {
+    try {
+      const atWork = this.conversationsAtWork();
+      this.lastLookFailed = false;
+      return atWork;
+    } catch (error) {
+      if (!this.lastLookFailed) console.error(`looking whether agents still work, before the restart, failed; it goes on looking:`, error);
+      this.lastLookFailed = true;
+      this.idleLooks = 0;
+      return null;
+    }
   }
 
   private nowWaitsFor(waitsFor: string[] | null) {
