@@ -65,6 +65,7 @@ const conversation = (id: string, more: Partial<Conversation> = {}): Omit<Conver
   jobWaits: [],
   planUsageAlerts: [],
   asyncTasks: [],
+  scheduledTasks: [],
   waitingFor: null,
   pendingRequest: null,
   lastWords: null,

@@ -156,6 +156,7 @@ const holdsItsPlace = (conversation: Conversation) =>
   conversation.status !== "idle" ||
   Boolean(conversation.reminder) ||
   conversation.jobWaits.length > 0 ||
+  conversation.scheduledTasks.length > 0 ||
   Boolean(conversation.openInTerminal) ||
   hasBackgroundTaskUnderway(conversation);
 

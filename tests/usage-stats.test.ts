@@ -65,6 +65,7 @@ const conversation = (id: string, workspaceId: string, harness: HarnessId, title
   jobWaits: [],
   planUsageAlerts: [],
   asyncTasks: [],
+  scheduledTasks: [],
   waitingFor: null,
   pendingRequest: null,
   lastWords: null,

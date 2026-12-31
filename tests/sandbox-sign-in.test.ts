@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ProfileService } from "../host/profiles.ts";
-import { environmentForSandbox, profileSandboxBlocker } from "../host/sandbox/sandbox-control.ts";
+import { environmentForSandbox, profileSandboxBlocker, withTimeZone } from "../host/sandbox/sandbox-control.ts";
 import { setupTokenCaught } from "../host/sandbox/sandbox-sign-in.ts";
 import { Store } from "../host/store.ts";
 import { MASKED_SECRET } from "../host/terminals.ts";
@@ -305,4 +305,10 @@ describe("pre-start sandbox checks and reworded subscription message", () => {
       expect(text).not.toContain("setup-token");
     }
   });
+});
+
+test("an agent in a sandbox gets this computer's time zone, unless its profile names one", () => {
+  expect(withTimeZone({ ANTHROPIC_API_KEY: "key" }, "Europe/Budapest")).toEqual({ ANTHROPIC_API_KEY: "key", TZ: "Europe/Budapest" });
+  expect(withTimeZone({ TZ: "Asia/Tokyo" }, "Europe/Budapest")).toEqual({ TZ: "Asia/Tokyo" });
+  expect(withTimeZone({}, "")).toEqual({});
 });

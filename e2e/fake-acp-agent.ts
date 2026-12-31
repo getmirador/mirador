@@ -53,6 +53,10 @@ import { END_OF_OTHERS_WORDS, ROOM_MESSAGES_HEADING } from "../shared/rooms.ts";
  * after it the task completes on its own too, with ` STUCK` a Stop fails on it with an error, and with ` LONG` it
  * completes with a many-line command as its description, and with ` WORDY` it completes with a several-hundred-line
  * summary and long output. The `_session/async_task/stop` request stops one and says so, logging it.
+ * `SCHEDULE CRON <id> <schedule words>` makes the CronCreate call Claude Code makes for a recurring job, with the
+ * result text it gives, and `SCHEDULE ONESHOT <id> <cron>` the one for a one-shot; `SCHEDULE DELETE <id>` makes the CronDelete call, and `SCHEDULE WAKEUP <seconds>` makes a
+ * ScheduleWakeup call. `SCHEDULE FIRE` starts the task Claude Code opens for a turn a schedule started, "A scheduled
+ * task fired.", which completes by itself four seconds later.
  * A room's message reaching it is answered with a look through the room, then the words after the last `SAY ` in the
  * last line, the message it is asked. `CANVAS ` works there too. `PINGPONG ` and two agents' names, another's
  * and its own, tag the other with room_tag and answer `PINGPONG ` with the names swapped, so two agents tag each other
@@ -203,12 +207,12 @@ const WORDY_TASK_SUMMARY = Array.from({ length: 400 }, (_, line) => `Line ${line
 
 const WORDY_TASK_OUTPUT = Array.from({ length: 200 }, (_, line) => `Output line ${line + 1}\n`).join("");
 
-type FakeAsyncTask = { done?: boolean; willNotStop?: boolean; description?: string; summary?: string; firstOutput?: string };
+type FakeAsyncTask = { done?: boolean; willNotStop?: boolean; description?: string; summary?: string; firstOutput?: string; taskType?: string; endsAfterMs?: number };
 
 async function startAsyncTask(
   client: acp.AgentContext,
   sessionId: string,
-  { done = false, willNotStop = false, description = "sleep 30", summary = "Task completed", firstOutput = "the task started\n" }: FakeAsyncTask = {},
+  { done = false, willNotStop = false, description = "sleep 30", summary = "Task completed", firstOutput = "the task started\n", taskType = "shell", endsAfterMs = 900 }: FakeAsyncTask = {},
 ) {
   if (!asyncTasksAdvertised) return sayText(client, sessionId, "Nothing to run in the background here.");
   const asyncTaskId = `fake-task-${process.pid}-${++nextAsyncTask}`;
@@ -216,7 +220,7 @@ async function startAsyncTask(
   writeFileSync(outputFilePath, firstOutput);
   asyncTaskStates.set(asyncTaskId, "running");
   if (willNotStop) tasksThatWillNotStop.add(asyncTaskId);
-  await taskUpdate(client, sessionId, { sessionUpdate: "async_task_spawned", asyncTaskId, taskType: "shell", description, canStop: true, outputFilePath });
+  await taskUpdate(client, sessionId, { sessionUpdate: "async_task_spawned", asyncTaskId, taskType, description, canStop: true, outputFilePath });
   setTimeout(() => {
     if (asyncTaskStates.get(asyncTaskId) !== "running") return;
     appendFileSync(outputFilePath, "still sleeping\n");
@@ -228,7 +232,7 @@ async function startAsyncTask(
       asyncTaskStates.set(asyncTaskId, "completed");
       appendFileSync(outputFilePath, "done sleeping\n");
       void taskUpdate(client, sessionId, { sessionUpdate: "async_task_state_update", asyncTaskId, state: "completed", summary, outputFilePath });
-    }, 900);
+    }, endsAfterMs);
   }
   return { stopReason: "end_turn" as const };
 }
@@ -241,6 +245,39 @@ async function stopAsyncTask(client: acp.AgentContext, sessionId: string, asyncT
   asyncTaskStates.set(asyncTaskId, "stopped");
   await taskUpdate(client, sessionId, { sessionUpdate: "async_task_state_update", asyncTaskId, state: "stopped", summary: "Task stopped by user" });
   return { stopped: true };
+}
+
+/** A call of Claude Code's scheduling tools as claude-agent-acp reports it: the call, its input, then its result text. */
+async function scheduleCall(client: acp.AgentContext, sessionId: string, toolName: string, rawInput: object, result: string) {
+  const toolCallId = `fake-schedule-${process.pid}-${++nextScheduleCall}`;
+  const update = (fields: object) => client.notify(acp.methods.client.session.update, { sessionId, update: { sessionUpdate: "tool_call_update", toolCallId, ...fields } as acp.SessionUpdate });
+  await client.notify(acp.methods.client.session.update, {
+    sessionId,
+    update: { sessionUpdate: "tool_call", toolCallId, title: toolName, kind: "other", status: "pending", content: [], _meta: { claudeCode: { toolName } } },
+  });
+  await update({ rawInput });
+  await update({ status: "completed", content: [{ type: "content", content: { type: "text", text: result } }] });
+  return { stopReason: "end_turn" as const };
+}
+
+let nextScheduleCall = 0;
+
+function scheduleTool(client: acp.AgentContext, sessionId: string, command: string) {
+  const [kind, first = "", ...rest] = command.split(/\s+/);
+  if (kind === "CRON") {
+    const schedule = rest.join(" ") || "Every 3 minutes";
+    const text = `Scheduled recurring job ${first} (${schedule}). Next run: Dec 22 12:16pm. Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner.`;
+    return scheduleCall(client, sessionId, "CronCreate", { cron: "*/3 * * * *", prompt: "tick", recurring: true }, text);
+  }
+  if (kind === "ONESHOT") {
+    const cron = rest.join(" ");
+    const text = `Scheduled one-shot task ${first} (${cron}). Next run: Feb 2 9:17am. Session-only (not written to disk, dies when Claude exits). It will fire once then auto-delete.`;
+    return scheduleCall(client, sessionId, "CronCreate", { cron, prompt: "remind", recurring: false }, text);
+  }
+  if (kind === "DELETE") return scheduleCall(client, sessionId, "CronDelete", { id: first }, `Cancelled job ${first}.`);
+  if (kind === "WAKEUP") return scheduleCall(client, sessionId, "ScheduleWakeup", { delaySeconds: Number(first), prompt: "<<loop>>", reason: "checking" }, "Wakeup scheduled.");
+  if (kind === "FIRE") return startAsyncTask(client, sessionId, { done: true, description: "A scheduled task fired.", taskType: "turn", endsAfterMs: 4000 });
+  return sayText(client, sessionId, `No such schedule command: ${command}`);
 }
 
 /** A hook's several lines, whose first claude-agent-acp lets stand as the notice's title, ending in the newline hook output ends in, and two shorter notices. */
@@ -809,6 +846,7 @@ const agentConnection = acp
     if (startsWith(prompt, "FOLDER")) return sayText(ctx.client, ctx.params.sessionId, `Working in ${sessionFolders.get(ctx.params.sessionId)}`);
     if (startsWith(prompt, "ADDED FOLDERS")) return sayText(ctx.client, ctx.params.sessionId, `Added folders: ${sessionAddedFolders.get(ctx.params.sessionId)?.join(", ") || "none"}`);
     if (startsWith(prompt, "NOTICE")) return sendNotices(ctx.client, ctx.params.sessionId);
+    if (startsWith(prompt, "SCHEDULE ")) return scheduleTool(ctx.client, ctx.params.sessionId, text.slice("SCHEDULE ".length).trim());
     if (startsWith(prompt, "ASYNC TASK DONE")) return startAsyncTask(ctx.client, ctx.params.sessionId, { done: true });
     if (startsWith(prompt, "ASYNC TASK LONG")) return startAsyncTask(ctx.client, ctx.params.sessionId, { done: true, description: LONG_TASK_DESCRIPTION });
     if (startsWith(prompt, "ASYNC TASK WORDY")) return startAsyncTask(ctx.client, ctx.params.sessionId, { done: true, summary: WORDY_TASK_SUMMARY, firstOutput: WORDY_TASK_OUTPUT });

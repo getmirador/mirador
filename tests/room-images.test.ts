@@ -48,6 +48,7 @@ const makeConversation = (roomId: string | undefined, workspaceId: string, { har
   jobWaits: [],
   planUsageAlerts: [],
   asyncTasks: [],
+  scheduledTasks: [],
   waitingFor: null,
   pendingRequest: null,
   lastWords: null,

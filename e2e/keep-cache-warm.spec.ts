@@ -95,6 +95,12 @@ test("a Claude Code profile can keep the prompt cache warm while the user is awa
     api.hold();
     await expect.poll(() => api.held, { timeout: 30_000 }).toContain(KEEP_WARM_PROMPT);
     await expect(page.locator(".statusline:visible .chip.prompt-cache.kept-warm.pinging")).toHaveText(/^Cache \dm · warming…$/);
+    await test.step("the sidebar dot stays the idle ring: a keep-alive is no background task, schedule or job to pulse for", async () => {
+      const dot = row(page, warm).locator(".dot").first();
+      await expect(dot).toHaveClass(/status-idle/);
+      await expect(dot).not.toHaveClass(/status-running|waiting-on-job/);
+      await expect(dot).toHaveCSS("animation-name", "none");
+    });
     await sendMessage(page, "back again");
     await expect(page.locator(".queue:visible .queued-text")).toHaveText(["back again"]);
     api.answerHeld();

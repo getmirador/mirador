@@ -127,6 +127,7 @@ function setupMcpEnv(options: { pollIntervalMs?: number } = {}) {
     jobWaits: [],
     planUsageAlerts: [],
     asyncTasks: [],
+    scheduledTasks: [],
     waitingFor: null,
     pendingRequest: null,
     lastWords: null,

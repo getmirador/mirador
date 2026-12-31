@@ -319,6 +319,7 @@ const conversation = (id: string, workspaceId: string, createdAt: number, positi
     jobWaits: [],
     planUsageAlerts: [],
     asyncTasks: [],
+    scheduledTasks: [],
     waitingFor: null,
     pendingRequest: null,
     lastWords: null,
@@ -421,6 +422,7 @@ describe("navigation", () => {
         madeDaysAgo("working", 30, { status: "running" }),
         madeDaysAgo("reminded", 30, { reminder: { at: now + DAY, mode: "keep" } }),
         madeDaysAgo("in-terminal", 30, { openInTerminal: "idle" }),
+        madeDaysAgo("scheduled", 30, { scheduledTasks: [{ id: "d3056905", kind: "cron", recurring: true, schedule: "Every 3 minutes", dueAt: null, expiresAt: null, since: 1 }] }),
         madeDaysAgo("stale", 30),
       ];
       expect(idsOf(apartFromOlder(listed, now, "1-week")).older).toEqual(["stale"]);

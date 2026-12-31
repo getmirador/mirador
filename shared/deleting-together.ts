@@ -1,16 +1,17 @@
 import type { Conversation } from "./model.ts";
 
-type Busy = Pick<Conversation, "status" | "waitingFor" | "reminder" | "jobWaits" | "openInTerminal" | "asyncTasks">;
+type Busy = Pick<Conversation, "status" | "waitingFor" | "reminder" | "jobWaits" | "openInTerminal" | "asyncTasks" | "scheduledTasks">;
 
 /** One of its agent's background tasks still runs, or is paused and may go on: the turn has ended, but deleting the conversation stops the task. */
 export const hasBackgroundTaskUnderway = ({ asyncTasks }: Pick<Conversation, "asyncTasks">) => asyncTasks.some(({ state }) => state === "running" || state === "paused");
 
-/** Neither it nor its agent works, waits for the user, has a reminder, waits on a job, runs in a terminal or has a background task underway. */
+/** Neither it nor its agent works, waits for the user, has a reminder, waits on a job, has a cron job or wakeup armed, runs in a terminal or has a background task underway. */
 const restsItself = (conversation: Busy) =>
   (conversation.status === "idle" || conversation.status === "error") &&
   !conversation.waitingFor &&
   !conversation.reminder &&
   conversation.jobWaits.length === 0 &&
+  conversation.scheduledTasks.length === 0 &&
   !conversation.openInTerminal &&
   !hasBackgroundTaskUnderway(conversation);
 

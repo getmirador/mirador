@@ -115,7 +115,7 @@ import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
 import { finishedReasonOf, turnEndReason, type NotificationReason, type TurnOutcome } from "../shared/system-notifications.ts";
 import { conversationSoFar, eventsToHandOver, failureLeavingNoRecord, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, tookInAMessageInItsSession } from "../shared/agent-moves.ts";
 import { hasRestartBackgroundContext, isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, type RestartBackgroundContext, type SurvivingAsyncTask } from "../shared/restart-note.ts";
-import { failedToResume, hasBegun, sessionHasRecord, startsANewSession, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
+import { failedToResume, hasBegun, sessionHasRecord, sinceSessionStartedAfresh, startsANewSession, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
 import { antigravityQuotaNoticeIn, isUsageLimitError, usageLimitMessage, usageLimitReplyIn, usageLimitResetIn, type UsageLimitWords } from "../shared/usage-limit.ts";
 import { summarizeWaiting, waitingTones, type WaitingConversation, type WaitingSummary } from "../shared/waiting.ts";
@@ -165,7 +165,7 @@ import { SandboxNotReady } from "./sandbox/vm-launcher.ts";
 import { agentVersionIn } from "./sandbox/agent-version.ts";
 import { AGY_IN_VM } from "./sandbox/agent-environment.ts";
 import { agentProgramsInVm, BUN_IN_VM, NODE_IN_VM } from "./sandbox/tools-folder.ts";
-import { environmentForSandbox, modelInSandbox } from "./sandbox/sandbox-control.ts";
+import { environmentForSandbox, hostTimeZone, modelInSandbox, withTimeZone } from "./sandbox/sandbox-control.ts";
 import { SANDBOX_SIGN_IN_COLUMNS, SANDBOX_SIGN_IN_KEY, sandboxSignInCommand, setupTokenCaught } from "./sandbox/sandbox-sign-in.ts";
 import { NO_SANDBOX, ownerKey, runsInSandbox, type SandboxOwner } from "../shared/sandbox.ts";
 import { awaitsItsInput, ToolCallReportsHeard, withReportedToolCall } from "./acp/reported-tool-call.ts";
@@ -180,6 +180,7 @@ import type { Hub } from "./hub.ts";
 import type { DroppedFiles } from "./dropped-files.ts";
 import type { ImageStore } from "./images.ts";
 import { asyncTaskUpdateOf, AsyncTasks, tailTaskOutput } from "./async-tasks.ts";
+import { isSchedulerFire, ScheduledTasks, SCHEDULING_TOOL_NAMES } from "./scheduled-tasks.ts";
 import { followJobProgram, JobWaits } from "./job-waits.ts";
 import { PlanUsageAlerts } from "./plan-usage-alerts.ts";
 import type { NotifierMute } from "./notifier.ts";
@@ -807,6 +808,11 @@ export class ConversationService {
   private readonly asyncTasks = new AsyncTasks();
   readonly computerShots = new ComputerShots();
   private hearComputerWorkOver: (conversationId: string) => void = () => {};
+  private readonly scheduledTasks = new ScheduledTasks(
+    { changed: (conversationId) => this.republish(conversationId) },
+    Date.now,
+    (conversationId) => this.agentTimeZoneOf(conversationId),
+  );
   private readonly checkpoints: Checkpoints;
   private readonly worktrees: Worktrees;
   /** What each agent's feed last said its newest release is, for conversations' notices and Settings alike. */
@@ -987,7 +993,9 @@ export class ConversationService {
       runtime?.waitsForItsWorktree === true ||
       (runtime !== undefined && this.holdsQueue(runtime)) ||
       this.resumedByAJob(conversationId) ||
-      this.resumedByADelegation(conversationId)
+      this.resumedByADelegation(conversationId) ||
+      // A wakeup brings a turn within the hour; a cron job can be weeks off, so it doesn't count.
+      this.scheduledTasks.in(conversationId).some(({ kind }) => kind === "wakeup")
     );
   }
 
@@ -2355,6 +2363,7 @@ export class ConversationService {
     this.takeQueuedRoomPrompts(conversationId);
     this.stopWaitingForUser(conversationId);
     this.asyncTasks.forget(conversationId);
+    this.scheduledTasks.forget(conversationId);
     this.jobWaits.forget(conversationId);
     this.planUsageAlerts.forget(conversationId);
     this.notifyBackground(conversationId);
@@ -2783,6 +2792,7 @@ export class ConversationService {
       jobWaits: [],
       planUsageAlerts: [],
       asyncTasks: [],
+      scheduledTasks: [],
       waitingFor: null,
       pendingRequest: null,
       lastWords: null,
@@ -2949,6 +2959,7 @@ export class ConversationService {
     const runtime = this.runtimes.get(conversationId);
     const wasRunning = runtime?.running ?? false;
     this.asyncTasks.forget(conversationId);
+    this.scheduledTasks.forget(conversationId);
     if (runtime) {
       this.endUsageLimitWait(runtime);
       this.releaseSession(conversationId, runtime, conversation.acpSessionId);
@@ -4425,6 +4436,7 @@ export class ConversationService {
       usageLimitWait: runtime.usageLimit !== undefined,
       jobWaitsThatResume: this.jobWaits.in(conversationId).filter(({ resume }) => resume).length,
       asyncTasks: this.asyncTasks.in(conversationId).length,
+      scheduledTasks: this.scheduledTasks.in(conversationId).length,
       subagentTasks: runtime.subagentTasksAtWork.size,
       watched: !justPutAway && this.hub.isWatched(conversationId),
     });
@@ -5336,6 +5348,7 @@ export class ConversationService {
         replay
           .filter(({ update }) => SESSION_STATE_UPDATES.has(update.sessionUpdate) && (resumedOptions === resumed.configOptions || update.sessionUpdate !== "config_option_update"))
           .forEach((notification) => this.handleSessionUpdate(notification));
+        this.rearmScheduledTasks(conversationId);
         if (applyProfile) await this.applyProfileModel(conversationId, conversation.acpSessionId, Date.now() + this.startChoicesTimeoutMs);
         await this.restoreConfigChoices(
           conversationId,
@@ -5594,7 +5607,7 @@ export class ConversationService {
     this.runtime(conversationId).owesCanvasGuidance = conversation.harness === "vibe" && !holdsCanvasGuidance(replay);
     replay
       .filter(({ update }) => loadedOptions === loaded.configOptions || update.sessionUpdate !== "config_option_update")
-      .forEach((notification) => this.handleSessionUpdate(notification));
+      .forEach((notification) => this.handleSessionUpdate(notification, undefined, { replayed: true }));
     this.store.setPendingAdoption(conversationId, null);
     if (applyProfile) await this.applyProfileModel(conversationId, loadedId, Date.now() + this.startChoicesTimeoutMs);
     else if (conversation.harness === "claude") await this.restoreTranscriptModel(conversationId, loadedId, sourceSessionId);
@@ -5624,7 +5637,8 @@ export class ConversationService {
       this.replaysBeingRead.delete(sessionId);
     }
     const anchor = lastAgentMessageId(this.store.listEvents(conversationId));
-    if (anchor) updatesAfter(replay, anchor).forEach((notification) => this.handleSessionUpdate(notification));
+    if (anchor) updatesAfter(replay, anchor).forEach((notification) => this.handleSessionUpdate(notification, undefined, { replayed: true }));
+    this.rearmScheduledTasks(conversationId);
     await this.restoreConfigChoices(conversationId, sessionId, conversation.configOptions);
     this.setStatus(conversationId, "idle");
     return sessionId;
@@ -6228,7 +6242,7 @@ export class ConversationService {
 
   /** A sandbox sees its workspace's folder alone, so a workspace's conversation that works in a worktree of its own can't start in it. */
   private async agentInSandbox({ owner, setting }: ConversationSandbox, launch: ProcessLaunch, profile: Profile, { command, environment: here }: AgentLaunch): Promise<AgentInSandbox> {
-    const environment = environmentForSandbox(profile, here, this.store.sandboxSignInOf(profile.id));
+    const environment = withTimeZone(environmentForSandbox(profile, here, this.store.sandboxSignInOf(profile.id)), hostTimeZone());
     const roomModel = launch.roomId ? this.roomAgentModel({ roomId: launch.roomId, profileId: profile.id }).model : null;
     const model = modelInSandbox(profile, launch.roomId ? this.environmentChoicesOf(launch.roomId, profile.id) : NO_ENVIRONMENT_CHOICES, environment, roomModel, { inRoom: launch.roomId !== undefined });
     if ("blocker" in model) throw new SandboxNotReady({ kind: "blocked", blocker: model.blocker });
@@ -6345,7 +6359,8 @@ export class ConversationService {
     return [...this.agentProcesses.values()].includes(harness);
   }
 
-  private handleSessionUpdate(notification: acp.SessionNotification, fromHarness?: HarnessProcess) {
+  /** `replayed`: history a session load sends again, whose cron jobs and wakeups died with the process that armed them. */
+  private handleSessionUpdate(notification: acp.SessionNotification, fromHarness?: HarnessProcess, { replayed = false } = {}) {
     const replay = this.replaysBeingRead.get(notification.sessionId);
     if (replay) return void replay.push(notification);
     const conversationId = this.sessions.conversationOf(notification.sessionId);
@@ -6365,6 +6380,8 @@ export class ConversationService {
     if (asyncTaskUpdate) {
       // The panel state these carry goes with the conversation; they are no transcript line of their own, so they skip the events.
       if (this.asyncTasks.apply(conversationId, asyncTaskUpdate)) {
+        const { description } = asyncTaskUpdate.sessionUpdate !== "async_task_state_update" ? asyncTaskUpdate : { description: undefined };
+        if (description && isSchedulerFire(description)) this.scheduledTasks.fired(conversationId, asyncTaskUpdate.asyncTaskId, description);
         this.publish(this.get(conversationId));
         this.notifyBackground(conversationId);
       }
@@ -6440,6 +6457,7 @@ export class ConversationService {
     }
     if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") this.runtime(conversationId).toolCallReportsHeard.heard(update.toolCallId);
     this.followToolCalls(conversationId, update, activityBefore);
+    if (!replayed && this.scheduledTasks.follow(conversationId, update)) this.republish(conversationId);
   }
 
   /**
@@ -8041,6 +8059,7 @@ export class ConversationService {
       jobWaits: this.jobWaits.in(conversation.id),
       planUsageAlerts: this.planUsageAlerts.in(conversation.id),
       asyncTasks: this.asyncTasks.in(conversation.id),
+      scheduledTasks: this.scheduledTasks.in(conversation.id),
       waitingFor: this.waitingFor(conversation.id),
       pendingRequest: this.pendingRequest(conversation.id),
       lastWords: this.lastWords.get(conversation.id) ?? null,
@@ -8073,6 +8092,7 @@ export class ConversationService {
     }
     this.forgetAsyncTasks(conversationId);
     this.endComputerWork(conversationId);
+    this.forgetScheduledTasks(conversationId);
   }
 
   /**
@@ -8083,6 +8103,34 @@ export class ConversationService {
     this.runtime(conversationId).subagentTasksAtWork.clear();
     if (subagentTaskLeftRunning(keptEvents)) this.append(conversationId, { type: "agent-process-ended" });
     this.forgetAsyncTasks(conversationId);
+    this.forgetScheduledTasks(conversationId);
+  }
+
+  /**
+   * A session Claude Code resumed has back the cron jobs it made that are still to run, so they are armed again from the
+   * calls this conversation stored since its agent last started afresh. An adopted session's calls came in a replay,
+   * with no time of their own, so it is left out: a job's age there is unknown.
+   */
+  private rearmScheduledTasks(conversationId: string) {
+    const calls = sinceSessionStartedAfresh(this.store.listSchedulingCalls(conversationId, SCHEDULING_TOOL_NAMES));
+    const updates = calls.flatMap(({ at, event }) => (event.type === "acp" ? [{ at, update: event.update }] : []));
+    if (this.scheduledTasks.rebuild(conversationId, updates)) this.republish(conversationId);
+  }
+
+  /** The IANA zone the conversation's agent reads cron expressions in: its profile's TZ, else this computer's, which a sandbox gets too. */
+  private agentTimeZoneOf(conversationId: string): string | undefined {
+    const conversation = this.store.findConversation(conversationId);
+    const profile = conversation?.profileId ? this.store.findProfile(conversation.profileId) : undefined;
+    if (!conversation || !profile) return undefined;
+    try {
+      return profileEnvironmentToCome(profile, this.environmentGivenTo(conversation, profile)).TZ || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private forgetScheduledTasks(conversationId: string) {
+    if (this.scheduledTasks.forget(conversationId)) this.republish(conversationId);
   }
 
   private forgetAsyncTasks(conversationId: string) {
@@ -8320,6 +8368,8 @@ export interface SessionUse {
   usageLimitWait: boolean;
   jobWaitsThatResume: number;
   asyncTasks: number;
+  /** Cron jobs and wakeups armed in the session, which stop when it closes. */
+  scheduledTasks: number;
   subagentTasks: number;
   /** A focused page shows it: the user reads it, maybe about to write. */
   watched: boolean;
@@ -8334,6 +8384,7 @@ export const sessionIsSettled = (use: SessionUse) =>
   !use.usageLimitWait &&
   use.jobWaitsThatResume === 0 &&
   use.asyncTasks === 0 &&
+  use.scheduledTasks === 0 &&
   use.subagentTasks === 0 &&
   !use.watched;
 
