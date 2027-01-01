@@ -818,6 +818,25 @@ export interface AsyncTask {
   since: number;
 }
 
+/**
+ * What Claude Code armed to start a turn of its own later: a cron job (CronCreate) or a one-shot wakeup (ScheduleWakeup,
+ * which a dynamic /loop chains). It lives in the agent process, so the host knows it from the agent's tool calls and keeps it in memory only.
+ */
+export interface ScheduledTask {
+  /** The id Claude Code gave a cron job, which CronDelete takes; a wakeup has the id of its tool call until a CronList gives its own. */
+  id: string;
+  kind: "cron" | "wakeup";
+  /** Whether it fires again after each time; a wakeup and a one-shot cron job fire once. */
+  recurring: boolean;
+  /** When it runs, as the agent put it ("Every 3 minutes"); null when it said nothing of it. */
+  schedule: string | null;
+  /** When it fires next, as far as the host can tell; null for a recurring job, whose next time it does not track. */
+  dueAt: number | null;
+  /** When it drops out by itself, if it never fires or is never deleted; null for none. */
+  expiresAt: number | null;
+  since: number;
+}
+
 /** A tool the agent waits for permission to run, the tool call it started last that has not finished, or that it is working after earlier tool calls in the turn. */
 export interface Activity {
   kind: "permission" | "tool" | "working";
@@ -899,6 +918,8 @@ export interface Conversation {
   planUsageAlerts: PlanUsageAlert[];
   /** Claude Code's own background tasks it reported this agent process; kept in memory only, as they die with it. */
   asyncTasks: AsyncTask[];
+  /** The cron jobs and wakeups Claude Code armed in this agent process, which fire turns on their own while it is idle; kept in memory only. */
+  scheduledTasks: ScheduledTask[];
   /** A question, a turn that ended unseen and an Unread mark outlast a host restart; a permission request ends with its agent. */
   waitingFor: WaitingFor | null;
   /** The permission request or question it waits for, the oldest first; worked out from those, never stored. */

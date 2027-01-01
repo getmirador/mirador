@@ -35,6 +35,7 @@ function seededStore() {
     jobWaits: [],
     planUsageAlerts: [],
     asyncTasks: [],
+    scheduledTasks: [],
     waitingFor: null,
     pendingRequest: null,
     lastWords: null,
@@ -385,6 +386,23 @@ describe("Store", () => {
     expect(store.toolCallReports("c1", "t1").map(({ status }) => status)).toEqual(["pending", "completed"]);
     expect(store.toolCallReports("c2", "t1").map(({ status }) => status)).toEqual(["failed"]);
     expect(store.toolCallReports("c1", "t3")).toEqual([]);
+  });
+
+  test("a conversation's scheduling calls come with every update to them and the events its agent started afresh at, in order", () => {
+    const { store, conversation } = seededStore();
+    store.insertConversation({ ...conversation, id: "c2" });
+    const named = (toolCallId: string, toolName: string) =>
+      ({ type: "acp", update: { sessionUpdate: "tool_call", toolCallId, title: toolName, status: "pending", _meta: { claudeCode: { toolName } } } }) as ConversationEvent;
+    const update = (toolCallId: string, status: string) => ({ type: "acp", update: { sessionUpdate: "tool_call_update", toolCallId, status } }) as ConversationEvent;
+    store.appendEvent("c1", named("t1", "CronCreate"));
+    store.appendEvent("c1", named("t2", "Bash"));
+    store.appendEvent("c2", named("t3", "CronCreate"));
+    store.appendEvent("c1", { type: "context-cleared" });
+    store.appendEvent("c1", update("t2", "completed"));
+    store.appendEvent("c1", update("t1", "completed"));
+    const kinds = store.listSchedulingCalls("c1", ["CronCreate", "CronDelete"]).map(({ event }) => (event.type === "acp" ? `${(event.update as { toolCallId: string }).toolCallId}` : event.type));
+    expect(kinds).toEqual(["t1", "context-cleared", "t1"]);
+    expect(store.listSchedulingCalls("c1", ["ScheduleWakeup"])).toEqual([]);
   });
 
   test("a conversation's messages, turn ends and tool calls are found among the agent's updates, without another conversation's", () => {

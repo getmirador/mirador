@@ -796,6 +796,7 @@ const toConversation = (row: ConversationRow): Conversation => ({
   jobWaits: [],
   planUsageAlerts: [],
   asyncTasks: [],
+  scheduledTasks: [],
   waitingFor: null,
   pendingRequest: null,
   lastWords: null,
@@ -4389,6 +4390,32 @@ export class Store {
       )
       .all(conversationId, ...types)
       .map((row: any) => ({ seq: row.seq, at: row.at, event: JSON.parse(row.event) }));
+  }
+
+  /**
+   * Every update of the agent's calls to these tools, with the events after which its agent started afresh, in order:
+   * the calls are known by the tool name the agent gave their first update, and only that one carries it.
+   */
+  listSchedulingCalls(conversationId: string, toolNames: readonly string[]): StoredEvent[] {
+    const calls = this.db
+      .query(
+        `SELECT json_extract(event, '$.update.toolCallId') AS id FROM events INDEXED BY tool_call_events
+         WHERE conversation_id = ? AND ${TOOL_CALL_EVENT} AND json_extract(event, '$.update.sessionUpdate') = 'tool_call'
+           AND json_extract(event, '$.update._meta.claudeCode.toolName') IN (${toolNames.map(() => "?").join(", ")})`,
+      )
+      .all(conversationId, ...toolNames)
+      .map((row: any) => row.id as string);
+    const updates = calls.flatMap((toolCallId) =>
+      this.db
+        .query(
+          `SELECT seq, at, event FROM events INDEXED BY events_by_tool_call WHERE conversation_id = ? AND json_extract(event, '$.type') = 'acp'
+           AND json_extract(event, '$.update.sessionUpdate') IN ('tool_call', 'tool_call_update') AND json_extract(event, '$.update.toolCallId') = ?`,
+        )
+        .all(conversationId, toolCallId)
+        .map((row: any) => ({ seq: row.seq, at: row.at, event: JSON.parse(row.event) }) as StoredEvent),
+    );
+    const boundaries = calls.length === 0 ? [] : this.listEventsOfTypes(conversationId, ["context-cleared", "profile-changed", "error"]);
+    return [...updates, ...boundaries].sort((a, b) => a.seq - b.seq);
   }
 
   /**

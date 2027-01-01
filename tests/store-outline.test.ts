@@ -65,6 +65,7 @@ function withConversation(store: Store, id: string, events: LoggedEvent[]) {
     jobWaits: [],
     planUsageAlerts: [],
     asyncTasks: [],
+    scheduledTasks: [],
     waitingFor: null,
     pendingRequest: null,
     lastWords: null,

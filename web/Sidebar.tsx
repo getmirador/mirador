@@ -34,6 +34,7 @@ import { useWorkspaceSandboxCheck } from "./workspace-sandbox-check.ts";
 import { ofSandbox, workspaceSandbox } from "../shared/sandbox.ts";
 import { hints, statusHints, waitingHints } from "./hints.ts";
 import { t } from "./i18n/index.ts";
+import { runningBackgroundTasksHint, scheduledTasksHint } from "./background-work.ts";
 import { waitingOnJobsHint } from "./job-waits.ts";
 import { launchLabel } from "./launch-label.ts";
 import {
@@ -213,8 +214,16 @@ export function statusDot(conversation: Conversation, delegated: Conversation[] 
   const delegating = worksThroughDelegates(conversation, delegated);
   if (waitingFor && waitingShowsOnDot(delegating ? { ...conversation, status: "running" } : conversation)) return <span className={`dot waiting tone-${waitingTones[waitingFor]}`} data-hint={waitingHints[waitingFor]} />;
   if (delegating) return <span className="dot status-running" data-hint={hints.delegatedWorking} />;
+  const underway = conversation.status === "idle" ? conversation.asyncTasks.filter(({ state }) => state === "running" || state === "paused") : [];
+  // A turn the agent runs by itself, as after a fire, is work like any turn; a dev server or a monitor only waits.
+  const turns = underway.filter(({ taskType }) => taskType === "turn");
+  if (turns.length > 0) return <span className="dot status-running" data-hint={runningBackgroundTasksHint(turns)} />;
   if (conversation.status === "idle" && conversation.jobWaits.length > 0) {
     return <span className="dot waiting-on-job" data-hint={waitingOnJobsHint(conversation.jobWaits)} />;
+  }
+  if (underway.length > 0) return <span className="dot waiting-on-job" data-hint={runningBackgroundTasksHint(underway)} />;
+  if (conversation.status === "idle" && conversation.scheduledTasks.length > 0) {
+    return <span className="dot waiting-on-job" data-hint={scheduledTasksHint(conversation.scheduledTasks)} />;
   }
   const inTerminal = conversation.openInTerminal;
   if (inTerminal && conversation.status === "idle") {

@@ -145,6 +145,16 @@ export function environmentForSandbox(profile: Profile, environment: Record<stri
   return takesSignIn ? { ...environment, CLAUDE_CODE_OAUTH_TOKEN: sandboxSignIn } : environment;
 }
 
+/** This computer's IANA time zone: its TZ, else the one the system is set to. */
+export const hostTimeZone = () => process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/**
+ * The VM's clock reads UTC, so an agent there gets this computer's zone unless its profile names one: "at 3pm" and a
+ * cron job's hours then mean the user's, as they do for an agent on this computer.
+ */
+export const withTimeZone = (environment: Record<string, string>, timeZone: string): Record<string, string> =>
+  environment.TZ || !timeZone ? environment : { ...environment, TZ: timeZone };
+
 /** Why an agent of this profile can't run in a sandbox, given what of its environment it gets there; null where it can. */
 export function profileSandboxBlocker(profile: Profile, choices: EnvironmentChoices, sandboxSignIn: string | null, roomModel: string | null = null): SandboxBlocker | null {
   const environment = (() => {
