@@ -53,6 +53,7 @@ export const desktop = {
   restartHostStartedElsewhere: "Restart host (not started by this app)",
   runInBackground: "Run host in the background",
   openAtLogin: "Open at login",
+  switchedOffInSystemSettings: (app: string) => `${app} is switched off as a login item. Switch it on in System Settings → General → Login Items.`,
   quit: "Quit",
   closesAndOpensAgain: (app: string) => `${app} closes and opens again.`,
   runningTurnsStop: (count: number) => plural(count, "1 running turn will stop.", `${count} running turns will stop.`),

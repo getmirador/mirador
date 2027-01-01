@@ -15,10 +15,10 @@ import {
 } from "../desktop/src/core/launch-agents.ts";
 import type { CommandRunner } from "../desktop/src/core/commands.ts";
 import { LaunchAgent } from "../desktop/src/core/launchd.ts";
-import { applyOpenAtLoginAtLaunch, MainAppLoginItem, OpenAtLogin, type LoginItem } from "../desktop/src/core/open-at-login.ts";
+import { applyOpenAtLoginAtLaunch, MainAppLoginItem, OpenAtLogin, setOpenAtLogin, SwitchedOffInSystemSettings, type LoginItem } from "../desktop/src/core/open-at-login.ts";
 import { platformServices, type PlatformContext } from "../desktop/src/core/platform-services.ts";
 import { MainAppStatus, mainAppService, type MainAppService } from "../desktop/src/core/service-management.ts";
-import { defaultSettings } from "../desktop/src/core/settings.ts";
+import { defaultSettings, SettingsStore } from "../desktop/src/core/settings.ts";
 
 const settings = defaultSettings({ hostDirectory: "/repo", bun: "/bun/bin/bun" });
 const directories: string[] = [];
@@ -229,101 +229,176 @@ describe("open at login", () => {
   });
 });
 
+/** Reports what macOS 27 does: an app removed in System Settings is as unknown as one never registered, and one switched off there stays off. */
 class FakeMainApp implements MainAppService {
-  current: MainAppStatus = MainAppStatus.notRegistered;
+  current: MainAppStatus = MainAppStatus.notFound;
+  agentStatus: MainAppStatus = MainAppStatus.enabled;
   calls: string[] = [];
+  refuses = false;
+  private switchedOff = false;
   status = () => this.current;
+  statusOfAgent = () => this.agentStatus;
   register = () => {
     this.calls.push("register");
-    this.current = MainAppStatus.enabled;
+    if (this.refuses) throw new Error("Operation not permitted");
+    this.current = this.switchedOff ? MainAppStatus.requiresApproval : MainAppStatus.enabled;
   };
   unregister = () => {
     this.calls.push("unregister");
     this.current = MainAppStatus.notRegistered;
   };
+  removeInSystemSettings = () => (this.current = MainAppStatus.notFound);
+  addInSystemSettings = () => (this.current = MainAppStatus.enabled);
+  switchInSystemSettings = (on: boolean) => {
+    this.switchedOff = !on;
+    this.current = on ? MainAppStatus.enabled : MainAppStatus.requiresApproval;
+  };
 }
 
 describe("the app as its own login item", () => {
   function setup() {
+    const directory = scratchDirectory();
     const launchd = new FakeLaunchctl();
     const service = new FakeMainApp();
-    const earlierAgent = new LaunchAgent("x.login.4600", join(scratchDirectory(), "x.login.4600.plist"), 501, launchd.run);
-    return { launchd, service, earlierAgent, login: new MainAppLoginItem(service, earlierAgent) };
+    const earlierAgent = new LaunchAgent("x.login.4600", join(directory, "x.login.4600.plist"), 501, launchd.run);
+    let login = new MainAppLoginItem(service, earlierAgent, "/Users/me/Downloads/Mirador.app");
+    const openSettings = () => new SettingsStore(join(directory, "desktop.json"), { hostDirectory: null, bun: null }, { hostDirectory: "/app", bun: "/bun" });
+    const launch = () => applyOpenAtLoginAtLaunch(login, openSettings());
+    const toggleInTray = (on: boolean) => setOpenAtLogin(on, login, openSettings());
+    const opensAtLogin = () => ({ tray: openSettings().current().openAtLogin, app: login.registeredAt() !== null, earlierAgent: existsSync(earlierAgent.plistPath) });
+    const launchEarlierVersion = () => {
+      openSettings();
+      earlierAgent.writePlist("<plist/>");
+    };
+    const moveTo = (path: string, statusThere: MainAppStatus) => {
+      login = new MainAppLoginItem(service, earlierAgent, path);
+      service.current = statusThere;
+    };
+    return { launchd, service, earlierAgent, launch, toggleInTray, opensAtLogin, launchEarlierVersion, moveTo };
   }
 
-  test("registers the app, once", async () => {
-    const { service, login } = setup();
-    await login.enable();
-    await login.enable();
+  const ON = { tray: true, app: true, earlierAgent: false };
+  const OFF = { tray: false, app: false, earlierAgent: false };
+
+  test("registers the app at the first launch, once", async () => {
+    const { service, launch, opensAtLogin } = setup();
+    await launch();
+    await launch();
     expect(service.calls).toEqual(["register"]);
-    expect(login.removedOutsideTheApp()).toBe(false);
+    expect(opensAtLogin()).toEqual(ON);
+  });
+
+  test("the tray turns it off and on again, across launches", async () => {
+    const { service, launch, toggleInTray, opensAtLogin } = setup();
+    await launch();
+    await toggleInTray(false);
+    await launch();
+    expect(opensAtLogin()).toEqual(OFF);
+    await toggleInTray(true);
+    await launch();
+    expect(opensAtLogin()).toEqual(ON);
+    expect(service.calls).toEqual(["register", "unregister", "register"]);
   });
 
   test("takes the place of an earlier version's LaunchAgent, unloading and deleting it", async () => {
-    const { launchd, service, earlierAgent, login } = setup();
-    earlierAgent.writePlist("<plist/>");
+    const { launchd, launch, opensAtLogin, launchEarlierVersion } = setup();
+    launchEarlierVersion();
     launchd.loaded = true;
-    expect(login.removedOutsideTheApp()).toBe(false);
-    await login.enable();
-    expect(existsSync(earlierAgent.plistPath)).toBe(false);
+    await launch();
+    expect(opensAtLogin()).toEqual(ON);
     expect(launchd.verbs()).toEqual(["bootout"]);
+  });
+
+  test("stays on when Homebrew's upgrade deleted the earlier version's LaunchAgent", async () => {
+    const { earlierAgent, launch, opensAtLogin, launchEarlierVersion } = setup();
+    launchEarlierVersion();
+    rmSync(earlierAgent.plistPath);
+    await launch();
+    expect(opensAtLogin()).toEqual(ON);
+  });
+
+  test("keeps the earlier LaunchAgent while macOS refuses to register the app, and tries again at the next launch", async () => {
+    const { service, launch, opensAtLogin, launchEarlierVersion } = setup();
+    launchEarlierVersion();
+    service.refuses = true;
+    await expect(launch()).rejects.toThrow("Operation not permitted");
+    expect(opensAtLogin()).toEqual({ tray: true, app: false, earlierAgent: true });
+    service.refuses = false;
+    await launch();
+    expect(opensAtLogin()).toEqual(ON);
+  });
+
+  test("leaves off an earlier LaunchAgent the user switched off in System Settings, and deletes it", async () => {
+    const { service, launch, opensAtLogin, launchEarlierVersion } = setup();
+    launchEarlierVersion();
+    service.agentStatus = MainAppStatus.requiresApproval;
+    await launch();
+    await launch();
+    expect(opensAtLogin()).toEqual(OFF);
+    expect(service.calls).toEqual([]);
+  });
+
+  test("follows the user removing it in System Settings, and adding it back", async () => {
+    const { service, launch, opensAtLogin } = setup();
+    await launch();
+    service.removeInSystemSettings();
+    await launch();
+    await launch();
+    expect(opensAtLogin()).toEqual(OFF);
+    service.addInSystemSettings();
+    await launch();
+    await launch();
+    expect(opensAtLogin()).toEqual(ON);
     expect(service.calls).toEqual(["register"]);
   });
 
-  test("disabling unregisters the app and deletes an earlier LaunchAgent too", async () => {
-    const { service, earlierAgent, login } = setup();
-    await login.enable();
-    earlierAgent.writePlist("<plist/>");
-    await login.disable();
-    await login.disable();
-    expect(service.calls).toEqual(["register", "unregister"]);
-    expect(existsSync(earlierAgent.plistPath)).toBe(false);
-  });
-
-  test("counts as taken away when System Settings removed it or holds it for approval", () => {
-    const { service, login } = setup();
-    expect(login.removedOutsideTheApp()).toBe(true);
-    service.current = MainAppStatus.requiresApproval;
-    expect(login.removedOutsideTheApp()).toBe(true);
-  });
-});
-
-describe("open at login at launch", () => {
-  function settingsOf(openAtLogin: boolean, createdAtThisLaunch: boolean) {
-    let current = { ...settings, openAtLogin };
-    return {
-      createdAtThisLaunch,
-      current: () => current,
-      update: (patch: Partial<typeof current>) => (current = { ...current, ...patch }),
-    };
-  }
-
-  function itemTakenAway(removed: boolean) {
-    const calls: string[] = [];
-    const item: LoginItem = { available: true, enable: () => void calls.push("enable"), disable: () => void calls.push("disable"), removedOutsideTheApp: () => removed };
-    return { item, calls };
-  }
-
-  test("applies the settings", async () => {
-    for (const openAtLogin of [true, false]) {
-      const { item, calls } = itemTakenAway(false);
-      await applyOpenAtLoginAtLaunch(item, settingsOf(openAtLogin, false));
-      expect(calls).toEqual([openAtLogin ? "enable" : "disable"]);
+  test("stays on when the app moves to another folder, whether macOS still knows it there or not", async () => {
+    for (const statusThere of [MainAppStatus.notFound, MainAppStatus.enabled]) {
+      const { service, launch, opensAtLogin, moveTo } = setup();
+      await launch();
+      moveTo("/Applications/Mirador.app", statusThere);
+      await launch();
+      expect(opensAtLogin()).toEqual(ON);
+      service.removeInSystemSettings();
+      await launch();
+      expect(opensAtLogin()).toEqual(OFF);
     }
   });
 
-  test("follows the user taking the item away in System Settings rather than adding it back", async () => {
-    const { item, calls } = itemTakenAway(true);
-    const store = settingsOf(true, false);
-    await applyOpenAtLoginAtLaunch(item, store);
-    expect(calls).toEqual([]);
-    expect(store.current().openAtLogin).toBe(false);
+  test("follows the user switching it off in System Settings, and on again", async () => {
+    const { service, launch, opensAtLogin } = setup();
+    await launch();
+    service.switchInSystemSettings(false);
+    await launch();
+    await launch();
+    expect(opensAtLogin()).toEqual(OFF);
+    service.switchInSystemSettings(true);
+    await launch();
+    expect(opensAtLogin()).toEqual(ON);
+    expect(service.calls).toEqual(["register"]);
   });
 
-  test("adds it at the first launch, when there was nothing to take away yet", async () => {
-    const { item, calls } = itemTakenAway(true);
-    await applyOpenAtLoginAtLaunch(item, settingsOf(true, true));
-    expect(calls).toEqual(["enable"]);
+  test("the tray says so when System Settings has it switched off, as registering can't switch it on", async () => {
+    const { service, launch, toggleInTray, opensAtLogin } = setup();
+    await launch();
+    service.switchInSystemSettings(false);
+    await launch();
+    await expect(toggleInTray(true)).rejects.toBeInstanceOf(SwitchedOffInSystemSettings);
+    expect(opensAtLogin()).toEqual(OFF);
+  });
+});
+
+describe("open at login elsewhere", () => {
+  test("applies the setting, and leaves the app's own registration on macOS as it was", async () => {
+    for (const openAtLogin of [true, false]) {
+      const calls: string[] = [];
+      const item: LoginItem = { available: true, enable: () => void calls.push("enable"), disable: () => void calls.push("disable") };
+      const store = new SettingsStore(join(scratchDirectory(), "desktop.json"), { hostDirectory: null, bun: null }, { hostDirectory: "/app", bun: "/bun" });
+      store.update({ openAtLogin, loginItemAt: "/Applications/Mirador.app" });
+      await applyOpenAtLoginAtLaunch(item, store);
+      expect(calls).toEqual([openAtLogin ? "enable" : "disable"]);
+      expect(store.current()).toMatchObject({ openAtLogin, loginItemAt: "/Applications/Mirador.app" });
+    }
   });
 });
 
@@ -362,7 +437,7 @@ describe("other platforms", () => {
     for (const platform of ["linux", "win32"] as const) {
       const { openAtLogin } = platformServices({ ...base, platform, mainApp });
       expect(openAtLogin).not.toBeInstanceOf(MainAppLoginItem);
-      expect(openAtLogin.removedOutsideTheApp).toBeUndefined();
+      expect(openAtLogin.choiceInSystemSettings).toBeUndefined();
     }
   });
 });
@@ -372,5 +447,9 @@ describe.skipIf(process.platform !== "darwin")("SMAppService through Bun's FFI",
     const service = mainAppService();
     expect(service).not.toBeNull();
     expect(Object.values(MainAppStatus)).toContain(service!.status());
+  });
+
+  test("reads a LaunchAgent's status by its plist", () => {
+    expect(mainAppService()!.statusOfAgent(join(scratchDirectory(), "no such agent é.plist"))).toBe(MainAppStatus.notRegistered);
   });
 });

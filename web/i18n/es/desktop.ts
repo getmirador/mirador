@@ -51,6 +51,7 @@ export const desktop: Messages["desktop"] = {
   restartHostStartedElsewhere: "Reiniciar el host (no lo inició esta aplicación)",
   runInBackground: "Ejecutar el host en segundo plano",
   openAtLogin: "Abrir al iniciar sesión",
+  switchedOffInSystemSettings: (app) => `${app} está desactivado como ítem de inicio. Actívalo en Ajustes del Sistema → General → Ítems de inicio.`,
   quit: "Salir",
   closesAndOpensAgain: (app) => `${app} se cierra y se vuelve a abrir.`,
   runningTurnsStop: (count) => plural(count, "Se detendrá 1 turno en curso.", `Se detendrán ${count} turnos en curso.`),

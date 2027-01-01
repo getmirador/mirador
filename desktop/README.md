@@ -102,7 +102,7 @@ Then start *Mirador* from your applications menu once, so *Open at login* regist
 | Closing the window | The app stays in the menu bar; its Dock icon hides until the window comes back | The app keeps running; *Open* in the tray, or launching it again, brings the window back |
 | Launching it again | Brings the window back | Hands over to the running app (through `<data dir>/desktop-<port>.sock`) and quits |
 | Quit | The menu, or ⌘Q while the window is focused | The tray menu or *Desktop app…* |
-| Open at login (on by default) | A LaunchAgent, `com.sodre90.mirador.open-at-login.<port>` | An XDG autostart entry, `~/.config/autostart/mirador-<port>.desktop` |
+| Open at login (on by default) | The app itself, listed as Mirador in System Settings › General › Login Items. Removing it, adding it or switching it off there changes the menu at the app's next launch. A copy on another port or data folder, or on macOS 12, gets a LaunchAgent, `com.sodre90.mirador.open-at-login.<port>` | An XDG autostart entry, `~/.config/autostart/mirador-<port>.desktop` |
 | Run host in the background | A LaunchAgent, `com.sodre90.mirador.host.<port>` (RunAtLoad, KeepAlive), driven with `launchctl` | A systemd user service, `~/.config/systemd/user/mirador-host-<port>.service` (`Restart=always`, enabled so it starts at login), driven with `systemctl --user`; without a systemd user session it refuses and says why |
 | Notifications | Native; macOS asks once, and System Settings › Notifications changes it later | Through `notify-send`; without it there are none, and the app's output says `notify-send failed` |
 | Theme | The whole app takes Mirador's theme: title bar, dialogs and canvas pages | Left as GTK draws it |
@@ -166,6 +166,7 @@ The app keeps the answer while it runs, for a day at most, so a Block holds unti
   "bun": "<absolute bun path at build time>, or null in a release build",
   "hostRunsInBackground": false,
   "openAtLogin": true,
+  "loginItemAt": null,
   "language": "en",
   "spellCheck": { "enabled": true, "languages": [] }
 }
@@ -174,6 +175,7 @@ The app keeps the answer while it runs, for a day at most, so a Block holds unti
 - `hostDirectory`: the checkout the host runs from; null for the copy of Mirador the app carries.
 - `bun`: the Bun that runs the host; null for the app's own.
 - `hostRunsInBackground` and `openAtLogin` are switched from the app's menu; edit the file only while the app is quit.
+- `loginItemAt` is the app's own note, on macOS, of where it was when macOS last had it as a login item, which tells it what you changed in System Settings since.
 - `language` and `spellCheck` follow what Mirador's page last told the app. `spellCheck` comes from Settings → Conversations → Check spelling. Its `languages` are dictionary tags as Enchant lists them (`en_US`, `hu_HU`), and none means the system's language when a dictionary exists for it, else no checking; only the Linux app uses them, by turning on WebKitGTK's spell checker through a small C helper that Bun compiles at launch.
 
 The data directory, port and canvas port follow the host's own environment variables: `MIRADOR_DATA_DIR`, `MIRADOR_PORT` and `MIRADOR_CANVAS_PORT` (by default `~/.mirador`, 4600, and the port after it).
@@ -182,9 +184,9 @@ The data directory, port and canvas port follow the host's own environment varia
 
 Replace `4600` with your port if you changed it. Your conversations and canvases in `~/.mirador` stay.
 
-**Installed with Homebrew**: `brew uninstall --cask mirador` quits the app and removes it with its open at login entry, and on macOS the background host too. On Linux, turn off *Run host in the background* in the tray menu first. `brew uninstall --zap --cask mirador` also removes the app's window data.
+**Installed with Homebrew**: `brew uninstall --cask mirador` quits the app and removes it, on Linux with its open at login entry and on macOS with the background host. Before it, turn off *Open at login* in the app's menu on macOS, and *Run host in the background* on Linux. `brew uninstall --zap --cask mirador` also removes the app's window data.
 
-**macOS**: turn off the background host and open at login, quit the app from the menu bar, and delete it:
+**macOS**: turn off the background host and open at login, quit the app from the menu bar, and delete it. Only an earlier version, or a copy on another port or data folder, has an `open-at-login` LaunchAgent to remove:
 
 ```bash
 launchctl bootout gui/$(id -u)/com.sodre90.mirador.host.4600 2>/dev/null

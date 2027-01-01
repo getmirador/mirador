@@ -33,6 +33,7 @@ describe("desktop settings", () => {
       bun: "/bin/bun",
       hostRunsInBackground: false,
       openAtLogin: true,
+      loginItemAt: null,
       language: "en",
       spellCheck: { enabled: true, languages: [] },
       canvasWindowOpen: false,
@@ -46,6 +47,7 @@ describe("desktop settings", () => {
       bun: "",
       hostRunsInBackground: "yes",
       openAtLogin: false,
+      loginItemAt: "/Applications/Mirador.app",
       language: "hu",
       spellCheck: { enabled: true, languages: [] },
       canvasWindowOpen: true,
@@ -55,6 +57,7 @@ describe("desktop settings", () => {
       bun: "/bin/bun",
       hostRunsInBackground: false,
       openAtLogin: false,
+      loginItemAt: "/Applications/Mirador.app",
       language: "hu",
       spellCheck: { enabled: true, languages: [] },
       canvasWindowOpen: true,
@@ -91,12 +94,6 @@ describe("desktop settings", () => {
     loadSettings(file, build);
     writeFileSync(file, JSON.stringify({ ...defaultSettings(build), hostDirectory: "/mine" }));
     expect(loadSettings(file, build).hostDirectory).toBe("/mine");
-  });
-
-  test("the store tells the launch that wrote the file from the ones after it", () => {
-    const file = scratchFile();
-    expect(new SettingsStore(file, build, insideApp).createdAtThisLaunch).toBe(true);
-    expect(new SettingsStore(file, build, insideApp).createdAtThisLaunch).toBe(false);
   });
 
   test("the store persists each update", () => {

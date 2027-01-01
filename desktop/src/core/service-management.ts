@@ -6,6 +6,8 @@ export type MainAppStatus = (typeof MainAppStatus)[keyof typeof MainAppStatus];
 
 export interface MainAppService {
   status(): MainAppStatus;
+  /** The status of a LaunchAgent an app put in place by itself, without SMAppService. */
+  statusOfAgent(plistPath: string): MainAppStatus;
   register(): void;
   unregister(): void;
 }
@@ -26,6 +28,8 @@ const openRuntime = () => {
   const message = {
     returningObject: messageSender([], FFIType.ptr),
     returningInteger: messageSender([], FFIType.i64_fast),
+    withArgumentReturningObject: messageSender([FFIType.ptr], FFIType.ptr),
+    withArgumentReturningInteger: messageSender([FFIType.ptr], FFIType.i64_fast),
     withErrorOut: messageSender([FFIType.ptr], FFIType.bool),
   };
   const selector = (name: string) => objc.sel_registerName(Buffer.from(`${name}\0`))!;
@@ -42,6 +46,11 @@ function describeError(runtime: Runtime, error: Pointer | null) {
   return text ? new CString(text).toString() : "no reason given";
 }
 
+function fileUrl({ message, selector, objcClass }: Runtime, path: string) {
+  const text = message.withArgumentReturningObject(objcClass("NSString"), selector("stringWithUTF8String:"), Buffer.from(`${path}\0`));
+  return message.withArgumentReturningObject(objcClass("NSURL"), selector("fileURLWithPath:"), text);
+}
+
 export function mainAppService(): MainAppService | null {
   if (process.platform !== "darwin") return null;
   const runtime = openRuntime();
@@ -55,6 +64,8 @@ export function mainAppService(): MainAppService | null {
   };
   return {
     status: () => runtime.message.returningInteger(service, runtime.selector("status")) as MainAppStatus,
+    statusOfAgent: (plistPath) =>
+      runtime.message.withArgumentReturningInteger(serviceClass, runtime.selector("statusForLegacyURL:"), fileUrl(runtime, plistPath)) as MainAppStatus,
     register: () => call("registerAndReturnError:", "add"),
     unregister: () => call("unregisterAndReturnError:", "remove"),
   };

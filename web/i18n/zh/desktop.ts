@@ -49,6 +49,7 @@ export const desktop: Messages["desktop"] = {
   restartHostStartedElsewhere: "重启 host（不是由此应用启动的）",
   runInBackground: "在后台运行 host",
   openAtLogin: "登录时打开",
+  switchedOffInSystemSettings: (app) => `${app} 的登录项已关闭。请在“系统设置 → 通用 → 登录项”中将其打开。`,
   quit: "退出",
   closesAndOpensAgain: (app) => `${app} 会关闭并重新打开。`,
   runningTurnsStop: (count) => `${count} 个正在运行的轮次将停止。`,

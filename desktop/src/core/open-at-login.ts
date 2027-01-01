@@ -7,8 +7,17 @@ export interface LoginItem {
   readonly available: boolean;
   enable(): void | Promise<void>;
   disable(): void | Promise<void>;
-  /** macOS's System Settings can take the app's login item away, and the app follows that rather than adding it back. */
-  removedOutsideTheApp?(): boolean;
+  /** What the user chose in macOS's System Settings since the app last ran, for the app to follow; null when nothing changed there. */
+  choiceInSystemSettings?(lastRegisteredAt: string | null): boolean | null;
+  /** The app's path while macOS has it as a login item, else null. */
+  registeredAt?(): string | null;
+}
+
+/** macOS remembers an app switched off in System Settings, and lets only the user switch it on again. */
+export class SwitchedOffInSystemSettings extends Error {
+  constructor() {
+    super("System Settings keeps this app from opening at login.");
+  }
 }
 
 export class OpenAtLogin implements LoginItem {
@@ -38,35 +47,59 @@ export class OpenAtLogin implements LoginItem {
   }
 }
 
-const isRegistered = (status: MainAppStatus) => status === MainAppStatus.enabled || status === MainAppStatus.requiresApproval;
-
 export class MainAppLoginItem implements LoginItem {
   readonly available = true;
 
   constructor(
     private readonly service: MainAppService,
     private readonly earlierAgent: LaunchAgent,
+    private readonly appPath: string,
   ) {}
 
+  /** The earlier LaunchAgent goes last, so that the app still opens at login when macOS refuses to register it. */
   async enable() {
+    if (!this.isRegistered()) this.service.register();
+    if (this.service.status() === MainAppStatus.requiresApproval) throw new SwitchedOffInSystemSettings();
     await this.earlierAgent.uninstall();
-    if (this.service.status() !== MainAppStatus.enabled) this.service.register();
   }
 
+  /** An app switched off in System Settings stays listed there, so that the user can switch it on again. */
   async disable() {
     await this.earlierAgent.uninstall();
-    if (isRegistered(this.service.status())) this.service.unregister();
+    if (this.isRegistered()) this.service.unregister();
   }
 
-  /** An earlier version's LaunchAgent still to move over counts as on; one waiting for approval in System Settings, as off. */
-  removedOutsideTheApp() {
-    return this.earlierAgent.plistText() === null && this.service.status() !== MainAppStatus.enabled;
+  registeredAt() {
+    return this.isRegistered() ? this.appPath : null;
+  }
+
+  /**
+   * macOS reports an app removed in System Settings just as one never registered, and can report one moved to another
+   * folder so too. Only an app it had at this very path was removed.
+   */
+  choiceInSystemSettings(lastRegisteredAt: string | null) {
+    if (this.service.status() === MainAppStatus.requiresApproval) return false;
+    if (this.earlierAgent.plistText() !== null) return this.service.statusOfAgent(this.earlierAgent.plistPath) === MainAppStatus.requiresApproval ? false : null;
+    const wasRegistered = lastRegisteredAt === this.appPath;
+    return this.isRegistered() === wasRegistered ? null : this.isRegistered();
+  }
+
+  private isRegistered() {
+    return this.service.status() === MainAppStatus.enabled;
   }
 }
 
-export async function applyOpenAtLoginAtLaunch(item: LoginItem, settings: Pick<SettingsStore, "current" | "update" | "createdAtThisLaunch">) {
-  const wanted = settings.current().openAtLogin;
-  if (wanted && !settings.createdAtThisLaunch && item.removedOutsideTheApp?.()) settings.update({ openAtLogin: false });
-  else if (wanted) await item.enable();
+type OpenAtLoginSettings = Pick<SettingsStore, "current" | "update">;
+
+export async function setOpenAtLogin(on: boolean, item: LoginItem, settings: OpenAtLoginSettings) {
+  if (on) await item.enable();
   else await item.disable();
+  const { openAtLogin, loginItemAt } = settings.current();
+  const registeredAt = item.registeredAt ? item.registeredAt() : loginItemAt;
+  if (on !== openAtLogin || registeredAt !== loginItemAt) settings.update({ openAtLogin: on, loginItemAt: registeredAt });
+}
+
+export function applyOpenAtLoginAtLaunch(item: LoginItem, settings: OpenAtLoginSettings) {
+  const { openAtLogin, loginItemAt } = settings.current();
+  return setOpenAtLogin(item.choiceInSystemSettings?.(loginItemAt) ?? openAtLogin, item, settings);
 }

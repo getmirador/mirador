@@ -49,6 +49,7 @@ export const desktop: Messages["desktop"] = {
   restartHostStartedElsewhere: "A host újraindítása (nem ez az alkalmazás indította)",
   runInBackground: "A host fusson a háttérben",
   openAtLogin: "Megnyitás bejelentkezéskor",
+  switchedOffInSystemSettings: (app) => `A macOS-ben ki van kapcsolva, hogy bejelentkezéskor megnyíljon: ${app}. Kapcsold be a Rendszerbeállítások → Általános → Indítóelemek részben.`,
   quit: "Kilépés",
   closesAndOpensAgain: (app) => `${app}: bezárul, majd újra megnyílik.`,
   runningTurnsStop: (count) => `${count} futó kör leáll.`,

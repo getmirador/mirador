@@ -9,6 +9,8 @@ export interface DesktopSettings {
   bun: string;
   hostRunsInBackground: boolean;
   openAtLogin: boolean;
+  /** Where the app was when it last saw macOS have it as a login item, so that it can tell a change made in System Settings. */
+  loginItemAt: string | null;
   /** Mirador's language, as its page last told the app, so the tray and the app's dialogs speak it before any page loads. */
   language: Language;
   /** Spell checking as the page last told the app, applied at startup before any page speaks. */
@@ -32,6 +34,7 @@ export const defaultSettings = <Build extends BuildDefaults>(build: Build) => ({
   ...build,
   hostRunsInBackground: false,
   openAtLogin: true,
+  loginItemAt: null as string | null,
   language: "en" as Language,
   spellCheck: { enabled: true, languages: [] } as DesktopSpellCheck,
   canvasWindowOpen: false,
@@ -61,6 +64,7 @@ export function parseSettings(text: string, defaults: StoredSettings): StoredSet
     bun: storedPath(stored.bun, defaults.bun),
     hostRunsInBackground: typeof stored.hostRunsInBackground === "boolean" ? stored.hostRunsInBackground : defaults.hostRunsInBackground,
     openAtLogin: typeof stored.openAtLogin === "boolean" ? stored.openAtLogin : defaults.openAtLogin,
+    loginItemAt: storedPath(stored.loginItemAt, defaults.loginItemAt),
     language: isLanguage(stored.language) ? stored.language : defaults.language,
     spellCheck: parseSpellCheck(stored.spellCheck, defaults.spellCheck),
     canvasWindowOpen: typeof stored.canvasWindowOpen === "boolean" ? stored.canvasWindowOpen : defaults.canvasWindowOpen,
@@ -93,14 +97,12 @@ export function loadSettings(file: string, build: BuildDefaults): StoredSettings
 
 export class SettingsStore {
   private stored: StoredSettings;
-  readonly createdAtThisLaunch: boolean;
 
   constructor(
     private readonly file: string,
     build: BuildDefaults,
     private readonly insideApp: HostLocation,
   ) {
-    this.createdAtThisLaunch = readIfPresent(file) === null;
     this.stored = loadSettings(file, build);
   }
 

@@ -51,6 +51,7 @@ export const desktop: Messages["desktop"] = {
   restartHostStartedElsewhere: "Host neu starten (nicht von dieser App gestartet)",
   runInBackground: "Host im Hintergrund ausführen",
   openAtLogin: "Bei der Anmeldung öffnen",
+  switchedOffInSystemSettings: (app) => `${app} ist als Anmeldeobjekt ausgeschaltet. Schalte es in den Systemeinstellungen → Allgemein → Anmeldeobjekte ein.`,
   quit: "Beenden",
   closesAndOpensAgain: (app) => `${app} wird geschlossen und wieder geöffnet.`,
   runningTurnsStop: (count) => plural(count, "1 laufende Runde wird gestoppt.", `${count} laufende Runden werden gestoppt.`),

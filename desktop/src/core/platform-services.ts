@@ -64,7 +64,6 @@ export function platformServices(context: PlatformContext): PlatformServices {
 
 /** A copy on another port or data folder needs those handed to it as it opens, which only the LaunchAgent can do. */
 function macOpenAtLogin(agent: LaunchAgent, appPath: string | null, overrides: Record<string, string>, mainApp: () => MainAppService | null): LoginItem {
-  const opensWithoutOverrides = appPath !== null && Object.keys(overrides).length === 0;
-  const service = opensWithoutOverrides ? mainApp() : null;
-  return service ? new MainAppLoginItem(service, agent) : new OpenAtLogin(agent, appPath, overrides);
+  const service = appPath !== null && Object.keys(overrides).length === 0 ? mainApp() : null;
+  return appPath !== null && service ? new MainAppLoginItem(service, agent, appPath) : new OpenAtLogin(agent, appPath, overrides);
 }

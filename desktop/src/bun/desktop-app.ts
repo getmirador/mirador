@@ -10,7 +10,7 @@ import { CanvasWindowRequests } from "../core/canvas-window-requests.ts";
 import { HostNotifications, nativeNotification } from "../core/host-notifications.ts";
 import { hostAnswers, spawnOwnedHost } from "../core/host-process.ts";
 import { HostSupervisor, type HostStatus } from "../core/host-supervisor.ts";
-import { applyOpenAtLoginAtLaunch, type LoginItem } from "../core/open-at-login.ts";
+import { applyOpenAtLoginAtLaunch, setOpenAtLogin, SwitchedOffInSystemSettings, type LoginItem } from "../core/open-at-login.ts";
 import type { SelfUpdate, UpdateOffer } from "../core/self-update.ts";
 import { platformServices } from "../core/platform-services.ts";
 import { PidFileOnDisk, systemProcesses } from "../core/processes.ts";
@@ -412,13 +412,11 @@ export class DesktopApp {
   }
 
   private async toggleOpenAtLogin() {
-    const enable = !this.environment.settings.current().openAtLogin;
+    const { settings } = this.environment;
     try {
-      if (enable) await this.openAtLogin.enable();
-      else await this.openAtLogin.disable();
-      this.environment.settings.update({ openAtLogin: enable });
+      await setOpenAtLogin(!settings.current().openAtLogin, this.openAtLogin, settings);
     } catch (error) {
-      await this.report(error);
+      await this.reportOpenAtLogin(error);
     }
     this.renderTray();
   }
@@ -428,9 +426,13 @@ export class DesktopApp {
     try {
       await applyOpenAtLoginAtLaunch(this.openAtLogin, this.environment.settings);
     } catch (error) {
-      await this.report(error);
+      await this.reportOpenAtLogin(error);
     }
     this.renderTray();
+  }
+
+  private reportOpenAtLogin(error: unknown) {
+    return this.report(error instanceof SwitchedOffInSystemSettings ? this.words().switchedOffInSystemSettings(this.environment.appName) : error);
   }
 
   private async busyWith(pendingStatus: TrayState["status"], work: () => Promise<unknown>) {
