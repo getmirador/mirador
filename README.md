@@ -111,7 +111,7 @@ The app carries Mirador and the Bun it runs on, so it doesn't require Bun or a c
 brew install --cask getmirador/tap/mirador
 ```
 
-The app updates itself, so `brew upgrade` leaves it alone. On Linux, Homebrew doesn't install the libraries the app needs; it prints the `apt` and `dnf` commands for them. `brew uninstall --cask mirador` quits the app and removes it (on Linux, turn off *Run host in the background* first), and `--zap` also removes its window's data. Your conversations in `~/.mirador` stay.
+The app updates itself. On macOS `brew upgrade` also upgrades an older version, closing and reopening the app. On Linux, Homebrew doesn't install the libraries the app needs; it prints the `apt` and `dnf` commands for them. `brew uninstall --cask mirador` quits the app and removes it (on Linux, turn off *Run host in the background* first), and `--zap` also removes its window's data. Your conversations in `~/.mirador` stay.
 
 **By hand**, from the [releases](https://github.com/getmirador/mirador/releases):
 
