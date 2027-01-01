@@ -22,7 +22,7 @@ describe("scheduledTasksHint", () => {
     const due = new Date(2026, 11, 22, 14, 5).getTime();
     const lines = scheduledTasksHint([cron("Every 3 minutes"), cron(null), { kind: "wakeup", schedule: null, dueAt: due }]).split("\n");
     expect(lines.slice(0, 2)).toEqual(["Waiting for a scheduled task (Every 3 minutes): the agent wakes by itself.", "Waiting for a scheduled task: the agent wakes by itself."]);
-    expect(lines[2]).toMatch(/^Waiting for a scheduled wakeup at .*(14:05|2:05).*: the agent carries on then\.$/);
+    expect(lines[2]).toMatch(/^Waiting for a scheduled wakeup at (14:05|2:05 PM): the agent carries on then\.$/);
   });
 
   test("says when a one-shot job runs rather than its cron expression, with the day when that is not today", () => {

@@ -3,7 +3,7 @@ import type { SessionConfigOption } from "@agentclientprotocol/sdk/unstable";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claudeTranscript, claudeTranscriptEnd, lastAnsweringModel, modelChoiceFor, promptCacheOf, recordsUserMessage, userMessageTakenInAt } from "../host/claude-transcript.ts";
+import { claudeTranscript, claudeTranscriptEnd, lastAnsweringModel, modelChoiceFor, promptCacheOf, recordsUserMessage, toolResultsIn, userMessageTakenInAt } from "../host/claude-transcript.ts";
 
 const record = (fields: Record<string, unknown>) => JSON.stringify(fields);
 const answer = (model: string, isSidechain = false) => record({ type: "assistant", isSidechain, message: { role: "assistant", model, content: [] } });
@@ -72,6 +72,22 @@ test("a steered message is taken in when Claude Code records it after the steer,
   const interrupted = record({ type: "user", timestamp: at("25.736"), droppedPromptUuids: ["150aa4e7"], message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] } });
   expect(userMessageTakenInAt([...queuedAndDequeued, interrupted].join("\n"), "yes", steeredAt)).toBeNull();
   expect(userMessageTakenInAt([...queuedAndDequeued, typed("Ran git status.\n\nyes", "25.490"), interrupted].join("\n"), "yes", steeredAt)).toBe(Date.parse(at("25.490")));
+});
+
+test("a transcript says when each tool call's result came, and which session a fork copied it from", () => {
+  const result = (toolCallId: string, timestamp: string, fields: Record<string, unknown> = {}) =>
+    record({ type: "user", timestamp, message: { role: "user", content: [{ type: "tool_result", tool_use_id: toolCallId, content: "done" }] }, ...fields });
+  const transcript = [
+    record({ type: "user", timestamp: "2026-12-30T09:00:00.000Z", message: { role: "user", content: "remind me" } }),
+    result("copied", "2026-12-30T09:00:05.000Z", { forkedFrom: { sessionId: "original", messageUuid: "m1" } }),
+    result("own", "2026-12-31T10:00:00.000Z"),
+    result("subagents", "2026-12-31T10:00:01.000Z", { isSidechain: true }),
+    result("undated", "no time"),
+  ].join("\n");
+  expect([...toolResultsIn(transcript)]).toEqual([
+    ["copied", { at: Date.parse("2026-12-30T09:00:05.000Z"), copiedFrom: "original" }],
+    ["own", { at: Date.parse("2026-12-31T10:00:00.000Z"), copiedFrom: null }],
+  ]);
 });
 
 test("a session's transcript is found under whichever project directory Claude Code keeps it", async () => {

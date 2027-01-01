@@ -96,6 +96,25 @@ export function userMessageTakenInAt(transcript: string, text: string, sentAt: n
   return takenIn ? Date.parse(takenIn.timestamp) : null;
 }
 
+export interface RecordedToolResult {
+  at: number;
+  /** The session this one was forked from, for a result it holds only as a copy. */
+  copiedFrom: string | null;
+}
+
+/** The results of a Claude Code session's tool calls, by call id. */
+export function toolResultsIn(transcript: string): Map<string, RecordedToolResult> {
+  return new Map(
+    records(transcript)
+      .filter((record) => record.type === "user" && Array.isArray(record.message?.content) && Number.isFinite(Date.parse(record.timestamp)))
+      .flatMap((record) =>
+        record.message.content
+          .filter((block: any) => block?.type === "tool_result")
+          .map((block: any): [string, RecordedToolResult] => [block.tool_use_id, { at: Date.parse(record.timestamp), copiedFrom: record.forkedFrom?.sessionId ?? null }]),
+      ),
+  );
+}
+
 /** The model picker's choice for a model a transcript names, matched the way claude-agent-acp matches one. */
 export function modelChoiceFor(configOptions: SessionConfigOption[], model: string): string | null {
   const picker = configOptions.find((option) => option.category === "model" && option.type === "select");

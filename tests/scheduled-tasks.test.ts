@@ -287,6 +287,31 @@ describe("CronList", () => {
     expect(tasks.in("c1")).toEqual([]);
   });
 
+  test("knows the wakeup by being a one-shot nothing else is, however the list words its time", () => {
+    const { tasks, call } = setup();
+    call("c1", "t1", "CronCreate", { cron: "30 14 * * *", prompt: "later", recurring: false }, ONE_SHOT_CREATED("eeee5555", "30 14 * * *"));
+    call("c1", "w1", "ScheduleWakeup", { delaySeconds: 1200, prompt: "<<loop>>" }, WAKEUP_SET(1223));
+    call("c1", "l1", "CronList", {}, LISTED(
+      "eeee5555 — Every day at 2:30 PM (one-shot) [session-only], next run Dec 22 2:30pm: later",
+      "0f105241 — Every day at 12:35 PM (one-shot) [session-only], next run Dec 22 12:35pm: wake words",
+    ));
+    expect(tasks.in("c1").map(({ id, kind }) => [id, kind])).toEqual([["eeee5555", "cron"], ["0f105241", "wakeup"]]);
+  });
+
+  test("takes the row worded as a wakeup over a one-shot job the host never heard of", () => {
+    const { tasks, call } = setup();
+    call("c1", "w1", "ScheduleWakeup", { delaySeconds: 1200, prompt: "<<loop>>" }, WAKEUP_SET(1223));
+    call("c1", "l1", "CronList", {}, LISTED("3ffcc131 — 17 9 2 2 * (one-shot) [session-only], next run Feb 2 9:17am: remind", WAKEUP_ROW("a1d5979e")));
+    expect(tasks.in("c1").map(({ id, kind }) => [id, kind])).toEqual([["a1d5979e", "wakeup"]]);
+  });
+
+  test("takes no recurring job for the wakeup, whatever its prompt says", () => {
+    const { tasks, call } = setup();
+    call("c1", "w1", "ScheduleWakeup", { delaySeconds: 1200, prompt: "<<loop>>" }, WAKEUP_SET(1223));
+    call("c1", "l1", "CronList", {}, LISTED("153836d2 — Every 7 minutes (recurring) [session-only], next run Dec 22 12:21pm: check the (one-shot) job"));
+    expect(tasks.in("c1")).toEqual([]);
+  });
+
   test("changes nothing when it lists what is armed, or says something it cannot read as a list", () => {
     const { tasks, call } = setup();
     call("c1", "t1", "CronCreate", { cron: "*/7 * * * *", prompt: "tick" }, CREATED("153836d2", "Every 7 minutes"));

@@ -23,7 +23,7 @@ const dayAndTime = (at: number) => (new Date(at).toDateString() === new Date().t
 
 function scheduledTaskHint(task: Pick<ScheduledTask, "kind" | "schedule" | "dueAt">) {
   if (task.dueAt === null) return words.waitingForScheduledTask(task.schedule);
-  return task.kind === "wakeup" ? words.waitingForWakeup(dayAndTime(task.dueAt)) : words.waitingForScheduledTaskAt(dayAndTime(task.dueAt));
+  return task.kind === "wakeup" ? words.waitingForWakeup(formatClockTime(task.dueAt)) : words.waitingForScheduledTaskAt(dayAndTime(task.dueAt));
 }
 
 /** What the sidebar says of a conversation whose agent armed cron jobs or wakeups, a line for each: a one-shot by its time, as its expression reads badly. */

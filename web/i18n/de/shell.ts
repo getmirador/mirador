@@ -42,7 +42,7 @@ export const shell: Messages["shell"] = {
     backgroundTaskRunning: (description) => `Arbeitet im Hintergrund: ${description}`,
     backgroundTasksRunning: (count) => `Arbeitet im Hintergrund: ${count} Aufgaben laufen.`,
     waitingForScheduledTask: (schedule) => `Wartet auf eine geplante Aufgabe${schedule ? ` (${schedule})` : ""}. Der Agent wacht von selbst auf.`,
-    waitingForScheduledTaskAt: (time) => `Wartet auf eine geplante Aufgabe um ${time}. Der Agent wacht von selbst auf.`,
+    waitingForScheduledTaskAt: (time) => `Wartet auf eine geplante Aufgabe (${time}). Der Agent wacht von selbst auf.`,
     waitingForWakeup: (time) => `Wartet auf ein geplantes Aufwecken um ${time}. Danach macht der Agent weiter.`,
     newGroup: "Neue Gruppe",
     addWorkspace: "Arbeitsbereich hinzufügen",

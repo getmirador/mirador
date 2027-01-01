@@ -42,7 +42,7 @@ export const shell: Messages["shell"] = {
     backgroundTaskRunning: (description) => `Trabajando en segundo plano: ${description}`,
     backgroundTasksRunning: (count) => `Trabajando en segundo plano: ${count} tareas en marcha.`,
     waitingForScheduledTask: (schedule) => `Esperando una tarea programada${schedule ? ` (${schedule})` : ""}. El agente se despierta solo.`,
-    waitingForScheduledTaskAt: (time) => `Esperando una tarea programada a las ${time}. El agente se despierta solo.`,
+    waitingForScheduledTaskAt: (time) => `Esperando una tarea programada (${time}). El agente se despierta solo.`,
     waitingForWakeup: (time) => `Esperando un despertar programado a las ${time}. Entonces el agente continúa.`,
     newGroup: "Nuevo grupo",
     addWorkspace: "Agregar espacio de trabajo",

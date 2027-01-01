@@ -65,12 +65,14 @@ const WAKEUP_SET = /\(in (\d+)s\)/;
 
 /**
  * A CronList row: "153836d2 — Every 7 minutes (recurring) [session-only], next run …: <prompt>". A wakeup pending is a
- * one-shot row of its own, "a1d5979e — Once at 12:01 PM (one-shot) …", with an id its ScheduleWakeup result never named,
- * which CronDelete takes too. With nothing armed the list says "No scheduled jobs." (Claude Code 2.1.352).
+ * one-shot row of its own, "a1d5979e — Once at 12:01 PM (one-shot) …" (Claude Code 2.1.352) or "… — Every day at 12:01 PM
+ * (one-shot) …" (2.1.341), with an id its ScheduleWakeup result never named, which CronDelete takes too. With nothing
+ * armed the list says "No scheduled jobs.".
  */
 const LISTED_ROW = /^([0-9a-f]{8}) [—–-] (.*)$/;
 const LISTED_NOTHING = /^No scheduled jobs\.?$/;
-const isListedWakeup = (row: string) => row.startsWith("Once at ");
+const isListedOneShot = (row: string) => /\((recurring|one-shot)\)/.exec(row)?.[1] === "one-shot";
+const isWordedAsWakeup = (row: string) => row.startsWith("Once at ");
 
 /** The rows a CronList result gives, by id, or null for a result this cannot read as a whole list. */
 function listedRows(text: string): Map<string, string> | null {
@@ -219,7 +221,8 @@ export class ScheduledTasks {
     const rows = listedRows(text);
     const tasks = this.byConversation.get(conversationId);
     if (!rows || !tasks) return false;
-    const listedWakeupId = [...rows].find(([id, row]) => isListedWakeup(row) && !(tasks.get(id)?.kind === "cron"))?.[0];
+    const unknownOneShots = [...rows].filter(([id, row]) => isListedOneShot(row) && tasks.get(id)?.kind !== "cron");
+    const listedWakeupId = (unknownOneShots.find(([, row]) => isWordedAsWakeup(row)) ?? unknownOneShots[0])?.[0];
     const before = JSON.stringify([...tasks.values()]);
     for (const [id, task] of [...tasks]) {
       if (task.kind === "cron") {

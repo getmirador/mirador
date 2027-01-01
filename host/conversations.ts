@@ -196,7 +196,7 @@ import type { TerminalProgram } from "./terminals.ts";
 import { claudeConfigDir } from "./terminal-sessions.ts";
 import { TerminalWork, updatesAfter } from "./terminal-catch-up.ts";
 import { copilotHomeOf, copilotSessionCredits } from "./copilot-credits.ts";
-import { claudeTranscript, claudeTranscriptEndAt, claudeTranscriptFile, lastAnsweringModel, modelChoiceFor, recordsUserMessage, userMessageTakenInAt } from "./claude-transcript.ts";
+import { claudeTranscript, claudeTranscriptEndAt, claudeTranscriptFile, lastAnsweringModel, modelChoiceFor, recordsUserMessage, toolResultsIn, userMessageTakenInAt, type RecordedToolResult } from "./claude-transcript.ts";
 import { claudeTranscriptPaths, codexSessionFile, deepseekSessionExists, distinctSessionLaunches, messageSnippetOf, openOpencodeDatabase, opencodeDatabasePath, opencodeHoldsSession, sessionStoreKeyFor, vibeSessionPath } from "./session-transcripts.ts";
 import { UserCommandRunner } from "./user-commands.ts";
 import { AgentReleases } from "./agent-updates.ts";
@@ -5350,7 +5350,7 @@ export class ConversationService {
         replay
           .filter(({ update }) => SESSION_STATE_UPDATES.has(update.sessionUpdate) && (resumedOptions === resumed.configOptions || update.sessionUpdate !== "config_option_update"))
           .forEach((notification) => this.handleSessionUpdate(notification));
-        this.rearmScheduledTasks(conversationId);
+        await this.rearmScheduledTasks(conversationId);
         if (applyProfile) await this.applyProfileModel(conversationId, conversation.acpSessionId, Date.now() + this.startChoicesTimeoutMs);
         await this.restoreConfigChoices(
           conversationId,
@@ -5611,6 +5611,7 @@ export class ConversationService {
       .filter(({ update }) => loadedOptions === loaded.configOptions || update.sessionUpdate !== "config_option_update")
       .forEach((notification) => this.handleSessionUpdate(notification, undefined, { replayed: true }));
     this.store.setPendingAdoption(conversationId, null);
+    await this.rearmScheduledTasks(conversationId);
     if (applyProfile) await this.applyProfileModel(conversationId, loadedId, Date.now() + this.startChoicesTimeoutMs);
     else if (conversation.harness === "claude") await this.restoreTranscriptModel(conversationId, loadedId, sourceSessionId);
     await this.applyProfileChoices(conversationId, loadedId);
@@ -5640,7 +5641,7 @@ export class ConversationService {
     }
     const anchor = lastAgentMessageId(this.store.listEvents(conversationId));
     if (anchor) updatesAfter(replay, anchor).forEach((notification) => this.handleSessionUpdate(notification, undefined, { replayed: true }));
-    this.rearmScheduledTasks(conversationId);
+    await this.rearmScheduledTasks(conversationId);
     await this.restoreConfigChoices(conversationId, sessionId, conversation.configOptions);
     this.setStatus(conversationId, "idle");
     return sessionId;
@@ -6361,7 +6362,7 @@ export class ConversationService {
     return [...this.agentProcesses.values()].includes(harness);
   }
 
-  /** `replayed`: history a session load sends again, whose cron jobs and wakeups died with the process that armed them. */
+  /** `replayed`: history a session load sends again, whose cron jobs `rearmScheduledTasks` arms by when they were made. */
   private handleSessionUpdate(notification: acp.SessionNotification, fromHarness?: HarnessProcess, { replayed = false } = {}) {
     const replay = this.replaysBeingRead.get(notification.sessionId);
     if (replay) return void replay.push(notification);
@@ -8110,13 +8111,32 @@ export class ConversationService {
 
   /**
    * A session Claude Code resumed has back the cron jobs it made that are still to run, so they are armed again from the
-   * calls this conversation stored since its agent last started afresh. An adopted session's calls came in a replay,
-   * with no time of their own, so it is left out: a job's age there is unknown.
+   * calls this conversation stored since its agent last started afresh. Those that came in a replay were stored when it
+   * was read, so Claude Code's own record says when each was made. It doesn't run a job in a fork while the session the
+   * job was copied from is open.
    */
-  private rearmScheduledTasks(conversationId: string) {
-    const calls = sinceSessionStartedAfresh(this.store.listSchedulingCalls(conversationId, SCHEDULING_TOOL_NAMES));
-    const updates = calls.flatMap(({ at, event }) => (event.type === "acp" ? [{ at, update: event.update }] : []));
+  private async rearmScheduledTasks(conversationId: string) {
+    const callsSoFar = () => sinceSessionStartedAfresh(this.store.listSchedulingCalls(conversationId, SCHEDULING_TOOL_NAMES));
+    const recorded = callsSoFar().length > 0 ? await this.recordedToolResults(conversationId) : new Map<string, RecordedToolResult>();
+    // The session is live while its record is read, so a call it makes meanwhile counts too.
+    const updates = callsSoFar().flatMap(({ at, event }) => {
+      if (event.type !== "acp" || !("toolCallId" in event.update)) return [];
+      const result = recorded.get(event.update.toolCallId);
+      const runsInItsOriginal = Boolean(result?.copiedFrom && this.sessions.conversationOf(result.copiedFrom));
+      return runsInItsOriginal ? [] : [{ at: result?.at ?? at, update: event.update }];
+    });
     if (this.scheduledTasks.rebuild(conversationId, updates)) this.republish(conversationId);
+  }
+
+  private async recordedToolResults(conversationId: string): Promise<Map<string, RecordedToolResult>> {
+    const conversation = this.get(conversationId);
+    if (!conversation.acpSessionId) return new Map();
+    try {
+      return toolResultsIn(await claudeTranscript(this.claudeConfigDirOf(conversation), conversation.acpSessionId));
+    } catch (error) {
+      console.error(`reading when conversation ${conversationId} made its scheduled tasks failed:`, error);
+      return new Map();
+    }
   }
 
   /** The IANA zone the conversation's agent reads cron expressions in: its profile's TZ, else this computer's, which a sandbox gets too. */
