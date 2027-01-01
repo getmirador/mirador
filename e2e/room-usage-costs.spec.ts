@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { expect, test, type Locator } from "@playwright/test";
 import {
   addWorkspace,
+  callCanvasTool,
   createProfile,
   createRoom,
   nameOwnProfile,
@@ -59,8 +60,36 @@ function installGatewaySpendPlugin(dir: string) {
   );
 }
 
+function installHandoverPlugin(dir: string) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "plugin.json"),
+    JSON.stringify({ name: "handover", title: "Handover", version: "0.1.0", api: 31, tellsCaller: true, canvas: { host: "host.ts", view: "view.js" } }),
+  );
+  writeFileSync(join(dir, "view.js"), "export {};\n");
+  writeFileSync(
+    join(dir, "host.ts"),
+    `export default {
+  items: {},
+  tools: {
+    hand_over: {
+      description: "Hand a task to another profile",
+      input: { type: "object", properties: { profile: { type: "string" }, task: { type: "string" } }, required: ["profile", "task"] },
+      run: async ({ profile, task }, context) => "Started " + (await context.startConversation({ profile, prompt: task })).id,
+    },
+  },
+  async replied(started, reply, context) {
+    const { cost, inputTokens } = context.usageOf(started.id);
+    await context.prompt("SAY " + started.profile + " took " + (cost ? "$" + cost.amount : inputTokens + " tokens"));
+  },
+};
+`,
+  );
+}
+
 test.beforeAll(async () => {
   installGatewaySpendPlugin(join(host.dataDir, "plugins", "gateway-spend"));
+  installHandoverPlugin(join(host.dataDir, "plugins", "handover"));
   writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: join(host.root, "prompts") });
   await host.start();
 });
@@ -92,13 +121,21 @@ test("a free/local profile hides synthetic cost and counts as $0.00, while a spe
 
   await addWorkspace(page, host.projectDir, "Local · opencode");
 
+  let callerId = "";
   await test.step("the statusline hides the agent's fake cost estimate for a free/local profile", async () => {
-    await startConversation(page, { withModels: false });
-    await sendMessage(page, "TOKENS 200 50 0.67 SAY Free chat reply");
+    callerId = await startConversation(page, { withModels: false });
+    await sendMessage(page, 'WRITE [{"usage":"250 200000 0.67"}]');
     await waitForTurnToEnd(page);
     const statusline = page.getByRole("region", { name: "Statusline" });
     await expect(statusline).toContainText("Local");
     await expect(statusline).not.toContainText("$0.67");
+  });
+
+  await test.step("a plugin that hands work over reads no cost for the free profile, only its tokens, and the agent's cost for the other", async () => {
+    await callCanvasTool(host, callerId, "hand_over", { profile: "Local", task: 'WRITE [{"usage":"300 200000 8.77"}]' });
+    await expect(page.locator(".message.agent").filter({ hasText: "Local took 300 tokens" })).toBeVisible();
+    await callCanvasTool(host, callerId, "hand_over", { profile: "Metered", task: 'WRITE [{"usage":"300 200000 0.67"}]' });
+    await expect(page.locator(".message.agent").filter({ hasText: "Metered took $0.67" })).toBeVisible();
   });
 
   await test.step("room usage counts the free profile as $0.00 and reads real spend from the plugin for the metered agent", async () => {

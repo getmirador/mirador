@@ -256,7 +256,7 @@ export interface ConversationUsage {
   outputTokens: number;
   cachedReadTokens: number;
   cachedWriteTokens: number;
-  /** What the agent last reported the whole conversation cost, such as Claude Code does; null when it reports none. */
+  /** What the agent last reported the whole conversation cost, such as Claude Code does; null when it reports none, or its profile is marked as a free or local model. */
   cost: { amount: number; currency: string } | null;
   /** The turns that reported tokens. */
   turns: number;

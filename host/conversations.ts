@@ -1449,7 +1449,8 @@ export class ConversationService {
 
   /** For a plugin's own work: the tokens and cost so far of a conversation it started in the workspace; null once it was deleted. */
   usageForPlugin(workspaceId: string, plugin: string, conversationId: string): ConversationUsage | null {
-    return this.startedForPlugin(workspaceId, plugin, conversationId) ? this.usageSoFar(conversationId) : null;
+    const conversation = this.startedForPlugin(workspaceId, plugin, conversationId);
+    return conversation ? this.usageSoFar(conversation) : null;
   }
 
   /** A conversation the plugin started for its own work in the workspace, undefined once deleted; any other throws. */
@@ -1562,10 +1563,11 @@ export class ConversationService {
     if (!this.startedFromCallerBy(conversation.startedBy, callerId, plugin)) {
       throw new Error(`Conversation ${conversationId} wasn't started by the ${plugin} plugin from this conversation, so its usage can't be read from here.`);
     }
-    return this.usageSoFar(conversationId);
+    return this.usageSoFar(conversation);
   }
 
-  private usageSoFar(conversationId: string): ConversationUsage {
+  private usageSoFar({ id: conversationId, profileId }: Conversation): ConversationUsage {
+    const runsFreeModel = profileId !== null && this.store.findProfile(profileId)?.freeModel === true;
     const tokens = this.store.listEventsOfTypes(conversationId, ["turn-end", "error"]).flatMap(({ event }) => (endsTurnWithSpend(event) && event.usage ? [event.usage] : []));
     const sum = (key: keyof TurnUsage) => tokens.reduce((total, usage) => total + usage[key], 0);
     return {
@@ -1573,7 +1575,7 @@ export class ConversationService {
       outputTokens: sum("outputTokens"),
       cachedReadTokens: sum("cachedReadTokens"),
       cachedWriteTokens: sum("cachedWriteTokens"),
-      cost: this.contextUsage.get(conversationId)?.cost ?? null,
+      cost: runsFreeModel ? null : (this.contextUsage.get(conversationId)?.cost ?? null),
       turns: tokens.length,
     };
   }

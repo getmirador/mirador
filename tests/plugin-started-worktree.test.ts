@@ -391,6 +391,17 @@ test("the cost is what the agent last reported for the conversation", async () =
   expect(conversations.usageOf(callerId, "race", started.id).cost).toEqual({ amount: 0.42, currency: "USD" });
 });
 
+test("a conversation on a profile marked as a free or local model has no cost, whatever its agent reported, and keeps its tokens", async () => {
+  const { conversations, store, callerId, prompted, replied } = await callerInWorkspace({ inRepository: true });
+  const started = await conversations.startInOwnWorktree(callerId, "race", "Helper", "Fix the bug");
+  await replied(1);
+  sendUpdate(conversations, prompted[0]!, { sessionUpdate: "usage_update", used: 1, size: 2, cost: { amount: 8.77, currency: "USD" } });
+
+  store.saveProfile({ ...store.findProfile("helper")!, freeModel: true });
+
+  expect(conversations.usageOf(callerId, "race", started.id)).toMatchObject({ inputTokens: 100, outputTokens: 20, cost: null });
+});
+
 test("another plugin can't read a conversation's usage", async () => {
   const { conversations, callerId, replied } = await callerInWorkspace({ inRepository: true });
   const started = await conversations.startInOwnWorktree(callerId, "race", "Helper", "Fix the bug");
