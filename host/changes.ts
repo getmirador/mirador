@@ -64,10 +64,10 @@ interface ToolCallSoFar {
  * update, and the paths and the diff in later ones, an Edit's diff twice with more lines around it the second time;
  * so every update of a tool call is gathered, and each file keeps the call's last diff of it.
  */
-export function agentEditsIn(events: StoredEvent[]): AgentFileEdits[] {
+export function agentEditsIn(events: Iterable<StoredEvent>): AgentFileEdits[] {
   const calls = new Map<string, ToolCallSoFar>();
-  events.forEach(({ event }) => {
-    if (event.type !== "acp" || (event.update.sessionUpdate !== "tool_call" && event.update.sessionUpdate !== "tool_call_update")) return;
+  for (const { event } of events) {
+    if (event.type !== "acp" || (event.update.sessionUpdate !== "tool_call" && event.update.sessionUpdate !== "tool_call_update")) continue;
     const update = event.update;
     const call = calls.get(update.toolCallId) ?? { kind: null, status: null, paths: new Set(), snippets: new Map() };
     calls.set(update.toolCallId, call);
@@ -80,7 +80,7 @@ export function agentEditsIn(events: StoredEvent[]): AgentFileEdits[] {
         call.paths.add(path);
         call.snippets.set(path, { oldText: oldText ?? null, newText });
       });
-  });
+  }
   const files = new Map<string, AgentFileEdits>();
   [...calls.values()]
     .filter(({ kind, status }) => kind !== null && FILE_CHANGING_KINDS.includes(kind) && status === "completed")
@@ -133,10 +133,10 @@ const runningForMs = (update: ToolCallUpdate) => {
  * started running, which Claude Code reports after a permission was answered, else its first report, to when it
  * completed or failed; a call with neither ended with its turn, or runs until `now`.
  */
-export function toolCallWindows(events: StoredEvent[], turnEnds: number[], firstMessageAt: number, now: number): ToolCallWindow[] {
+export function toolCallWindows(events: Iterable<StoredEvent>, turnEnds: number[], firstMessageAt: number, now: number): ToolCallWindow[] {
   const calls = new Map<string, WindowSoFar>();
-  events.forEach(({ at, event }) => {
-    if (event.type !== "acp" || (event.update.sessionUpdate !== "tool_call" && event.update.sessionUpdate !== "tool_call_update")) return;
+  for (const { at, event } of events) {
+    if (event.type !== "acp" || (event.update.sessionUpdate !== "tool_call" && event.update.sessionUpdate !== "tool_call_update")) continue;
     const { toolCallId, kind, status } = event.update;
     const call = calls.get(toolCallId) ?? { kind: null, reportedAt: at, runningAt: null, endedAt: null, mentions: new Set<string>() };
     calls.set(toolCallId, call);
@@ -144,7 +144,7 @@ export function toolCallWindows(events: StoredEvent[], turnEnds: number[], first
     if (status === "in_progress") call.runningAt ??= at - runningForMs(event.update);
     if (status === "completed" || status === "failed") call.endedAt ??= at;
     mentionsOf(event.update).forEach((mention) => mention && call.mentions.add(mention));
-  });
+  }
   return [...calls.values()]
     .filter((call): call is WindowSoFar & { kind: ToolKind } => call.kind !== null && FILE_WRITING_KINDS.includes(call.kind))
     .map(({ kind, reportedAt, runningAt, endedAt, mentions }) => {
@@ -157,7 +157,7 @@ export function toolCallWindows(events: StoredEvent[], turnEnds: number[], first
 }
 
 /** When each of the agent's commands ran, as toolCallWindows tells it. */
-export const commandWindows = (events: StoredEvent[], turnEnds: number[], firstMessageAt: number, now: number): TimeWindow[] =>
+export const commandWindows = (events: Iterable<StoredEvent>, turnEnds: number[], firstMessageAt: number, now: number): TimeWindow[] =>
   toolCallWindows(events, turnEnds, firstMessageAt, now).filter(({ kind }) => kind === "execute");
 
 /** The windows with the project's folders taken off the paths they name, so a path names the project's file as git lists it. */
@@ -534,7 +534,7 @@ export class Changes {
 
   /** The agent's edits from `fromSeq` on, each at its absolute path, a path the agent gave relative to the workspace resolved against it. */
   private agentEdits(conversationId: string, workspace: Workspace, fromSeq: number) {
-    return agentEditsIn(this.store.toolCallEventsFrom(conversationId, fromSeq)).map((edit) => ({ ...edit, path: resolve(workspace.path, edit.path) }));
+    return agentEditsIn(this.store.toolCallReportsFrom(conversationId, fromSeq)).map((edit) => ({ ...edit, path: resolve(workspace.path, edit.path) }));
   }
 
   private async startOf(conversationId: string, workspace: Workspace, scope: ChangeScope): Promise<ScopeStart> {
@@ -557,7 +557,7 @@ export class Changes {
   private sessionStart(conversationId: string): ScopeStart {
     const firstMessageAt = this.store.firstMessageAt(conversationId);
     if (firstMessageAt === null) return { fromSeq: 0, revision: null, base: "session" };
-    const toolCalls = toolCallWindows(this.store.toolCallEventsFrom(conversationId, 0), this.store.turnEndTimes(conversationId), firstMessageAt, Date.now());
+    const toolCalls = toolCallWindows(this.store.toolCallReportsFrom(conversationId, 0), this.store.turnEndTimes(conversationId), firstMessageAt, Date.now());
     const windows = toolCalls.filter(({ kind }) => kind === "execute");
     return { fromSeq: 0, revision: null, since: firstMessageAt, commandWindows: windows, toolCalls, base: "session" };
   }

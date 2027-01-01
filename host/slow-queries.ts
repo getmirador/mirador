@@ -28,6 +28,7 @@ function timed(statement: Statement, sql: string, { log, slowMs, now }: Required
     get(target, key) {
       const value = Reflect.get(target, key, target);
       if (typeof value !== "function") return value;
+      if (key === "iterate") return (...args: unknown[]) => timedRows(value.apply(target, args), sql, { log, slowMs, now });
       if (!TIMED_METHODS.has(key)) return value.bind(target);
       return (...args: unknown[]) => {
         const started = now();
@@ -35,10 +36,30 @@ function timed(statement: Statement, sql: string, { log, slowMs, now }: Required
           return value.apply(target, args);
         } finally {
           const took = now() - started;
-          if (took >= slowMs) log(`slow store query, ${Math.round(took)} ms, from ${callersOfAsker(CALLERS_SHOWN)}: ${sql.replace(/\s+/g, " ").trim().slice(0, SQL_SHOWN)}`);
+          if (took >= slowMs) log(slowQueryLine(took, callersOfAsker(CALLERS_SHOWN), sql));
         }
       };
     },
   });
 }
 
+/** Rows read one at a time: only the time SQLite takes for each counts, not what the reader does between them. */
+function* timedRows(rows: IterableIterator<unknown>, sql: string, { log, slowMs, now }: Required<SlowQueryWatch>) {
+  let took = 0;
+  const nextRow = () => {
+    const started = now();
+    try {
+      return rows.next();
+    } finally {
+      took += now() - started;
+    }
+  };
+  try {
+    for (let row = nextRow(); !row.done; row = nextRow()) yield row.value;
+  } finally {
+    rows.return?.();
+    if (took >= slowMs) log(slowQueryLine(took, callersOfAsker(CALLERS_SHOWN), sql));
+  }
+}
+
+const slowQueryLine = (took: number, callers: string, sql: string) => `slow store query, ${Math.round(took)} ms, from ${callers}: ${sql.replace(/\s+/g, " ").trim().slice(0, SQL_SHOWN)}`;

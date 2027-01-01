@@ -223,6 +223,29 @@ test("the agent's edits come from its finished edit tool calls, each file with t
   ]);
 });
 
+test("the reports Changes reads leave out what a tool printed, in whichever field it came, and tell the same edits and windows as the whole events", () => {
+  const printed = "x".repeat(100_000);
+  const report = (update: Record<string, unknown>) => store.appendEvent("c1", { type: "acp", update: update as never });
+  agentEdits("edit", "/p/a.ts", "x", "y");
+  report({ sessionUpdate: "tool_call", toolCallId: "move", kind: "move", status: "completed", locations: [{ path: "/p/moved.ts" }] });
+  report({ sessionUpdate: "tool_call", toolCallId: "create", kind: "edit", status: "completed", content: [{ type: "content", content: { type: "text", text: printed } }, { type: "diff", path: "/p/new.ts", newText: "new" }] });
+  report({ sessionUpdate: "tool_call", toolCallId: "run", title: "Run", kind: "execute", status: "pending", content: null });
+  report({ sessionUpdate: "tool_call_update", toolCallId: "run", status: "in_progress", rawInput: { command: "make", options: { force: true } }, _meta: { claudeCode: { toolResponse: { elapsedTimeSeconds: 3, stdout: printed } } } });
+  report({ sessionUpdate: "tool_call_update", toolCallId: "run", status: "completed", content: [{ type: "content", content: { type: "text", text: printed } }], rawOutput: { stdout: printed }, _meta: { terminal_output: { data: printed } } });
+
+  const whole = store.toolCallEventsFrom("c1", 0);
+  const reports = [...store.toolCallReportsFrom("c1", 0)];
+  expect(JSON.stringify(reports)).not.toContain("xxx");
+
+  const edits = agentEditsIn(reports);
+  expect(edits).toEqual(agentEditsIn(whole));
+  expect(edits.map(({ path }) => path)).toEqual(["/p/a.ts", "/p/moved.ts", "/p/new.ts"]);
+  const now = Date.now();
+  const windows = toolCallWindows(reports, [], 0, now);
+  expect(windows).toEqual(toolCallWindows(whole, [], 0, now));
+  expect(windows.at(-1)).toMatchObject({ kind: "execute", from: whole.at(-2)!.at - 3_000 - COMMAND_WINDOW_SLACK_MS, mentions: 'Run\n{"command":"make","options":{"force":true}}' });
+});
+
 test("a file outside the project is added when the agent's first edit made it, modified when it was there, and deleted once it is gone, however it went", async () => {
   const made = join(outsideDir, "made.md");
   const edited = join(outsideDir, "edited.md");

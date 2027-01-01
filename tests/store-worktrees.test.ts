@@ -89,7 +89,7 @@ test("the other conversations whose tool calls may have written a conversation's
   const othersOf = (id: string) =>
     store
       .othersToolCallsSince(id, 0)
-      .flatMap(({ events }) => events)
+      .flatMap(({ events }) => [...events])
       .flatMap(({ event }) => (event.type === "acp" && event.update.sessionUpdate === "tool_call" ? [event.update.toolCallId] : []));
 
   expect(othersOf("folder-1")).toEqual(["call-of-folder-2"]);

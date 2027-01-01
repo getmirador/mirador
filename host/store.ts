@@ -551,7 +551,8 @@ function parsePendingAdoption(raw: string | null | undefined): PendingSessionAdo
 /** A turn that ended while nobody looked at its conversation, or the owner's Unread mark, until someone opens it. */
 /** Another conversation's tool call reports, with what tells when an unfinished call stopped: its turns' ends, its last event, and whether a turn of it still runs. */
 export interface OtherConversationToolCalls {
-  events: StoredEvent[];
+  /** Read from the database as they are gone through, so only once. */
+  events: Generator<StoredEvent>;
   turnEnds: number[];
   firstMessageAt: number;
   lastEventAt: number;
@@ -4700,6 +4701,30 @@ export class Store {
       .map((row: any) => ({ seq: row.seq, at: row.at, event: JSON.parse(row.event) }));
   }
 
+  /**
+   * The agent's tool calls from `fromSeq` on, one at a time, with only what the Changes view reads: what names their
+   * files, when they ran, and their diffs. What the tools printed, which adapters send in several fields, never leaves
+   * SQLite: a long history's output takes gigabytes.
+   */
+  *toolCallReportsFrom(conversationId: string, fromSeq: number): Generator<StoredEvent> {
+    const rows = this.db
+      .query(
+        `SELECT seq, at,
+           (SELECT json_group_object(key, value) FROM json_each(event, '$.update')
+            WHERE key IN ('sessionUpdate', 'toolCallId', 'kind', 'status', 'title', 'rawInput', 'locations')) AS fields,
+           (SELECT json_group_array(json_object('type', 'diff', 'path', json_extract(value, '$.path'), 'oldText', json_extract(value, '$.oldText'), 'newText', json_extract(value, '$.newText')))
+            FROM json_each(event, '$.update.content') WHERE json_extract(value, '$.type') = 'diff') AS diffs,
+           json_extract(event, '$.update._meta.claudeCode.toolResponse.elapsedTimeSeconds') AS elapsedTimeSeconds
+         FROM events INDEXED BY tool_call_events
+         WHERE conversation_id = ? AND seq >= ? AND ${TOOL_CALL_EVENT} ORDER BY seq`,
+      )
+      .iterate(conversationId, fromSeq) as IterableIterator<{ seq: number; at: number; fields: string; diffs: string; elapsedTimeSeconds: unknown }>;
+    for (const { seq, at, fields, diffs, elapsedTimeSeconds } of rows) {
+      const update = { ...JSON.parse(fields), content: JSON.parse(diffs), ...(elapsedTimeSeconds !== null && { _meta: { claudeCode: { toolResponse: { elapsedTimeSeconds } } } }) };
+      yield { seq, at, event: { type: "acp", update } };
+    }
+  }
+
   /** The reports of one tool call, the first and every update to it, in order. */
   toolCallReports(conversationId: string, toolCallId: string): ToolCallUpdate[] {
     return this.db
@@ -4774,7 +4799,7 @@ export class Store {
         )
         .get(id, since) as { seq: number } | null;
       const fromSeq = messageBefore?.seq ?? 0;
-      return [{ events: this.toolCallEventsFrom(id, fromSeq), turnEnds: this.turnEndTimes(id, fromSeq), firstMessageAt, lastEventAt: last.at, running }];
+      return [{ events: this.toolCallReportsFrom(id, fromSeq), turnEnds: this.turnEndTimes(id, fromSeq), firstMessageAt, lastEventAt: last.at, running }];
     });
   }
 

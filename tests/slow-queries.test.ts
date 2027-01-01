@@ -37,6 +37,41 @@ describe("slow store queries", () => {
     expect(lines).toEqual([]);
   });
 
+  test("an iteration is timed as it is read, and logged once when it ends", () => {
+    const db = new Database(":memory:");
+    db.run("CREATE TABLE secrets (name TEXT, value TEXT)");
+    db.run("INSERT INTO secrets VALUES ('a', 'b')");
+    const lines: string[] = [];
+    let clock = 0;
+    logSlowQueries(db, { log: (line) => lines.push(line), slowMs: 200, now: () => (clock += 250) });
+
+    expect([...db.query("SELECT name FROM secrets").iterate()]).toEqual([{ name: "a" }]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith("slow store query, 500 ms, from ");
+    expect(lines[0]).toContain("slow-queries.test.ts");
+  });
+
+  test("an iteration the reader leaves early is logged too, without the time the reader took", () => {
+    const db = new Database(":memory:");
+    db.run("CREATE TABLE secrets (name TEXT)");
+    db.run("INSERT INTO secrets VALUES ('a'), ('b')");
+    const lines: string[] = [];
+    let clock = 0;
+    logSlowQueries(db, { log: (line) => lines.push(line), slowMs: 200, now: () => (clock += 250) });
+    for (const _ of db.query("SELECT name FROM secrets").iterate()) {
+      clock += 10_000;
+      break;
+    }
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toStartWith("slow store query, 250 ms, from ");
+  });
+
+  test("a quick iteration is not logged", () => {
+    const { db, lines } = watchedDatabase(10);
+    expect([...db.query("SELECT name FROM secrets").iterate()]).toEqual([]);
+    expect(lines).toEqual([]);
+  });
+
   test("the store logs them on stderr, so a command that opens it prints only its own answer on stdout", () => {
     const databasePath = join(mkdtempSync(join(tmpdir(), "slow-store-")), "state.sqlite");
     const run = Bun.spawnSync([process.execPath, join(import.meta.dir, "command-on-a-slow-store.ts"), databasePath]);
