@@ -758,10 +758,9 @@ function WorkspaceSection({
   const waitingHere = folded ? waitingInFoldedGroup(conversations) : null;
   const deleteWorkspace = () => connection.send({ type: "workspace.delete", workspaceId: workspace.id });
   const openedDelegations = useOpenedDelegations();
-  const listedUnder = (caller: Conversation) => conversations.filter((conversation) => isUnderCaller(conversation, conversations) && callerIdOf(conversation) === caller.id);
-  const delegatedTo = (caller: Conversation) => listedUnder(caller).filter(({ startedBy }) => startedBy);
+  const listedUnder = (caller: Conversation, among: Conversation[]) => among.filter((conversation) => callerIdOf(conversation) === caller.id);
   const { listed, more, older } = sidebarParts(conversations, Date.now(), olderAfter, conversationsShown);
-  const listedNow = (some: Conversation[]) => some.filter((conversation) => showsInSidebar(conversation, conversations, openedDelegations));
+  const listedNow = (some: Conversation[], among = conversations) => some.filter((conversation) => showsInSidebar(conversation, among, openedDelegations));
   const shown = listedNow(listed);
   const moreCount = rowsAmong(more, conversations).length;
   const olderRows = rowsAmong(older, conversations);
@@ -778,13 +777,13 @@ function WorkspaceSection({
     (conversationId, beforeConversationId) => landingBeforeInCustomOrder(shown, conversationId, beforeConversationId),
   );
 
-  const conversationRow = (conversation: Conversation, dragClasses: string[] = [], onPointerDown?: (event: PointerEvent<HTMLElement>) => void) => (
+  const conversationRow = (conversation: Conversation, among = conversations, dragClasses: string[] = [], onPointerDown?: (event: PointerEvent<HTMLElement>) => void) => (
     <ConversationRow
       key={conversation.id}
       conversation={conversation}
-      underCaller={isUnderCaller(conversation, conversations)}
-      listedUnder={listedUnder(conversation)}
-      delegated={delegatedTo(conversation)}
+      underCaller={isUnderCaller(conversation, among)}
+      listedUnder={listedUnder(conversation, among)}
+      delegated={listedUnder(conversation, among).filter(({ startedBy }) => startedBy)}
       openedDelegations={openedDelegations}
       profiles={profiles}
       selectedConversationId={selectedConversationId}
@@ -912,6 +911,7 @@ function WorkspaceSection({
           {shown.map((conversation, index) =>
             conversationRow(
               conversation,
+              conversations,
               conversationDrag.classesOf(conversation.id, index === shown.length - 1),
               draggable ? (event) => conversationDrag.startDrag(conversation.id, conversationList.current, event) : undefined,
             ),
@@ -935,7 +935,9 @@ function WorkspaceSection({
       )}
       {!folded &&
         pluginFolds.map((fold) => (
-          <PluginFoldGroup key={fold.key} workspace={workspace} fold={fold} selectedConversationId={selectedConversationId} dispatch={dispatch} row={(conversation) => conversationRow(conversation)} />
+          <PluginFoldGroup key={fold.key} workspace={workspace} fold={fold} selectedConversationId={selectedConversationId} dispatch={dispatch}>
+            {listedNow(fold.listed, fold.listed).map((conversation) => conversationRow(conversation, fold.listed))}
+          </PluginFoldGroup>
         ))}
       {!folded && putAway.length > 0 && (
         <LaterGroup workspace={workspace} putAway={putAway} selectedConversationId={selectedConversationId} dispatch={dispatch} onConversationMenu={onConversationMenu} />
@@ -964,15 +966,15 @@ function PluginFoldGroup({
   fold,
   selectedConversationId,
   dispatch,
-  row,
+  children,
 }: {
   workspace: Workspace;
   fold: PluginFoldShown;
   selectedConversationId: string | null;
   dispatch: Dispatch<AppAction>;
-  row: (conversation: Conversation) => ReactNode;
+  children: ReactNode;
 }) {
-  const [open, setOpen] = useOpenWhileHolding(fold.conversations, selectedConversationId);
+  const [open, setOpen] = useOpenWhileHolding(fold.listed, selectedConversationId);
   const label = `${fold.name} · ${fold.conversations.length}`;
   const deleteAll = () =>
     dispatch({
@@ -990,7 +992,7 @@ function PluginFoldGroup({
           <LineIcon shape="trashMany" />
         </button>
       </div>
-      {open && <ul>{fold.conversations.map(row)}</ul>}
+      {open && <ul>{children}</ul>}
     </div>
   );
 }
