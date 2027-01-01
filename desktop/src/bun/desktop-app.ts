@@ -10,7 +10,7 @@ import { CanvasWindowRequests } from "../core/canvas-window-requests.ts";
 import { HostNotifications, nativeNotification } from "../core/host-notifications.ts";
 import { hostAnswers, spawnOwnedHost } from "../core/host-process.ts";
 import { HostSupervisor, type HostStatus } from "../core/host-supervisor.ts";
-import type { LoginItem } from "../core/open-at-login.ts";
+import { applyOpenAtLoginAtLaunch, type LoginItem } from "../core/open-at-login.ts";
 import type { SelfUpdate, UpdateOffer } from "../core/self-update.ts";
 import { platformServices } from "../core/platform-services.ts";
 import { PidFileOnDisk, systemProcesses } from "../core/processes.ts";
@@ -414,7 +414,7 @@ export class DesktopApp {
   private async toggleOpenAtLogin() {
     const enable = !this.environment.settings.current().openAtLogin;
     try {
-      if (enable) this.openAtLogin.enable();
+      if (enable) await this.openAtLogin.enable();
       else await this.openAtLogin.disable();
       this.environment.settings.update({ openAtLogin: enable });
     } catch (error) {
@@ -426,11 +426,11 @@ export class DesktopApp {
   private async reconcileOpenAtLogin() {
     if (!this.environment.isPackaged || !this.openAtLogin.available) return;
     try {
-      if (this.environment.settings.current().openAtLogin) this.openAtLogin.enable();
-      else await this.openAtLogin.disable();
+      await applyOpenAtLoginAtLaunch(this.openAtLogin, this.environment.settings);
     } catch (error) {
       await this.report(error);
     }
+    this.renderTray();
   }
 
   private async busyWith(pendingStatus: TrayState["status"], work: () => Promise<unknown>) {

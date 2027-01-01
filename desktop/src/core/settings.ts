@@ -93,12 +93,14 @@ export function loadSettings(file: string, build: BuildDefaults): StoredSettings
 
 export class SettingsStore {
   private stored: StoredSettings;
+  readonly createdAtThisLaunch: boolean;
 
   constructor(
     private readonly file: string,
     build: BuildDefaults,
     private readonly insideApp: HostLocation,
   ) {
+    this.createdAtThisLaunch = readIfPresent(file) === null;
     this.stored = loadSettings(file, build);
   }
 
