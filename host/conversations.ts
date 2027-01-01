@@ -113,7 +113,7 @@ import { mentionSuggestions } from "./mentions.ts";
 import { AntigravityQuotaReader, readAntigravityQuotas, type ModelIdentity } from "./antigravity-quotas.ts";
 import { PlanQuotasByProfile, reportedQuotas } from "./plan-quotas.ts";
 import { finishedReasonOf, turnEndReason, type NotificationReason, type TurnOutcome } from "../shared/system-notifications.ts";
-import { conversationSoFar, eventsToHandOver, failureLeavingNoRecord, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, tookInAMessageInItsSession } from "../shared/agent-moves.ts";
+import { conversationSoFar, eventsToHandOver, failureLeavingNoRecord, handoverBrief, hasBegunSinceCleared, isHandoverBrief, staysOnItsAgent, tookInAMessageInItsSession, type HandoverReason } from "../shared/agent-moves.ts";
 import { hasRestartBackgroundContext, isRestartNote, mergeRestartBackgroundContext, restartBackgroundNote, type RestartBackgroundContext, type SurvivingAsyncTask } from "../shared/restart-note.ts";
 import { failedToResume, hasBegun, sessionHasRecord, sinceSessionStartedAfresh, startsANewSession, updatesTheAgentRecords } from "../shared/conversation-begun.ts";
 import { antigravityErrorReplyIn, isAntigravityAuthError } from "../shared/antigravity-error.ts";
@@ -123,7 +123,7 @@ import { awaitingDelivery, USER_COMMAND_EVENT_TYPES, userCommandsIn, withCommand
 import { withCanvasNotes, type CanvasNote } from "./canvas/notes.ts";
 import { NO_CANVAS_PLUGINS, type CanvasPluginGuidance } from "./canvas/guidance.ts";
 import { compactCommandIn, forkPointThrough, forkTitle, shownSessionTitle, summaryPrompt, withoutForkMarks, type ForkChoices } from "../shared/forks.ts";
-import { askedOutsideQuotes, conversationAsText, fileChangingModeOf, isSideChatBrief, keepsModeThroughTurn, sideChatAccessIsAChoice, sideChatAccessNote, sideChatAccessOf, sideChatBrief, sideChatMayChangeFiles, sideChatModeOf } from "../shared/side-chats.ts";
+import { askedOutsideQuotes, conversationAsText, conversationHandedOver, fileChangingModeOf, isSideChatBrief, keepsModeThroughTurn, sideChatAccessIsAChoice, sideChatAccessNote, sideChatAccessOf, sideChatBrief, sideChatMayChangeFiles, sideChatModeOf } from "../shared/side-chats.ts";
 import { endsTurn, joinedRunningTurn, lastAgentMessageId, pendingReverts, REVERT_EVENT_TYPES, rewindPointBefore, turnTitle, turnsFrom, whyNoRewindTo, withRevertNotes, type Revert } from "../shared/reverts.ts";
 import { MODE_NAME_META_KEY } from "../shared/notices.ts";
 import { returnedSteerSeqs } from "../shared/steered-messages.ts";
@@ -5333,7 +5333,7 @@ export class ConversationService {
     const runtime = this.runtime(conversationId);
     this.setStatus(conversationId, "starting");
     runtime.holdingQueue = true;
-    const continuation = await this.continuationOf(conversationId, stoppedSessionId, request).catch((error: unknown) => {
+    const continuation = await this.continuationOf(conversationId, stoppedSessionId, request, waitedOnAnswer).catch((error: unknown) => {
       runtime.holdingQueue = false;
       this.deliverOwedReply(conversationId, "failed", error);
       this.broughtTasks.settleLost(conversationId);
@@ -5404,13 +5404,22 @@ export class ConversationService {
 
   /**
    * The agent continues where it left off if it is still in the session the turn ran in and recorded the request there;
-   * otherwise, as in a fresh session, it gets the request again and `keptItsPlace` says the history it had is gone.
+   * otherwise, as in a fresh session, `keptItsPlace` says the history it had is gone. It goes on there too where the
+   * conversation it is handed holds the request, unless the turn waited on an answer, whose question it never asked;
+   * else it gets the request again.
    */
-  private async continuationOf(conversationId: string, stoppedSessionId: string | null, request: TurnRequest) {
+  private async continuationOf(conversationId: string, stoppedSessionId: string | null, request: TurnRequest, waitedOnAnswer: boolean) {
     const sessionId = await this.ensureSession(conversationId);
     if (sessionId === stoppedSessionId && (await this.sessionRecorded(conversationId, sessionId, request)))
       return { text: CONTINUE_AFTER_INTERRUPTION, imageIds: [], keptItsPlace: true };
+    if (!waitedOnAnswer && this.hearsOfRequest(conversationId, request)) return { text: CONTINUE_AFTER_INTERRUPTION, imageIds: request.imageIds, keptItsPlace: false };
     return { text: request.text, imageIds: request.imageIds, keptItsPlace: false };
+  }
+
+  /** Whether the conversation the agent is handed with its next message holds the request. A command goes out bare, and a room's agent is introduced to the room instead. */
+  private hearsOfRequest(conversationId: string, request: TurnRequest) {
+    if (isSlashCommand(request.text) || this.runtime(conversationId).roomContextLost) return false;
+    return this.handedOver(conversationId)?.events.some(({ event }) => event.type === "user-message" && event.text === request.firstText) === true;
   }
 
   /** Only Claude Code's transcript tells whether the agent recorded the message that started a turn. */
@@ -7398,20 +7407,24 @@ export class ConversationService {
    * agent introduced to the room again gets the room's messages so far instead.
    */
   private handoverWords(conversationId: string, sendingSeq: number | undefined): acp.ContentBlock[] {
+    const handedOver = this.handedOver(conversationId, sendingSeq);
+    return handedOver ? [textBlock(handoverBrief(conversationHandedOver(handedOver.events, masked), handedOver.reason))] : [];
+  }
+
+  private handedOver(conversationId: string, sendingSeq?: number): { events: StoredEvent[]; reason: HandoverReason } | null {
     const turnsAndMoves = this.store.listEventsOfTypes(conversationId, ["profile-changed", "context-cleared", "turn-end", "error", "user-message"]);
     const lostSessionFailedAt = this.store.lostSessionFailedAtOf(conversationId);
     if (lostSessionFailedAt !== null && !tookInAMessageInItsSession(turnsAndMoves, lostSessionFailedAt)) {
       const lostWithItsSession = conversationSoFar(this.store.listEvents(conversationId), lostSessionFailedAt);
-      if (lostWithItsSession) return [textBlock(handoverBrief(conversationAsText(lostWithItsSession), "session-lost"))];
+      if (lostWithItsSession) return { events: lostWithItsSession, reason: "session-lost" };
     }
-    if (eventsToHandOver(turnsAndMoves) === null) return [];
+    if (eventsToHandOver(turnsAndMoves) === null) return null;
     const events = this.store.listEvents(conversationId);
     const handedOver = eventsToHandOver(events, sendingSeq);
-    if (!handedOver) return [];
+    if (!handedOver) return null;
     const move = events.findLast(({ event }) => startsANewSession(event))?.event;
     const fromAnotherAgent = move?.type === "profile-changed" && move.agent !== undefined;
-    const reason = move && failedToResume(move) ? "session-lost" : fromAnotherAgent ? "another-agent" : "another-session";
-    return [textBlock(handoverBrief(conversationAsText(handedOver), reason))];
+    return { events: handedOver, reason: move && failedToResume(move) ? "session-lost" : fromAnotherAgent ? "another-agent" : "another-session" };
   }
 
   /** Commands and background tasks left alive across a host or agent-process restart, told once on the next prompt. */

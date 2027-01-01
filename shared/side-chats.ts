@@ -1,5 +1,5 @@
 import { worksForARoom, type Conversation, type HarnessId, type SideChatAccess, type StoredEvent } from "./model.ts";
-import { buildTimeline } from "./timeline.ts";
+import { buildTimeline, contentText, type TimelineBlock, type ToolBlock } from "./timeline.ts";
 
 export const SIDE_CHAT_COMMAND = "btw";
 
@@ -91,31 +91,94 @@ const HANDOVER_CHARACTERS = 60_000;
 function endOfMessage(line: string, maxCharacters: number) {
   const speaker = /^(?:User: |Assistant: |\(tool: )/.exec(line)?.[0] ?? "";
   const cut = `${speaker}…`;
-  return cut + line.slice(Math.max(speaker.length, line.length - Math.max(0, maxCharacters - cut.length)));
+  return cut + endOf(line.slice(speaker.length), Math.max(0, maxCharacters - cut.length));
 }
+
+/** The first and last characters of a text, without the half of an emoji that a cut through it would leave. */
+const startOf = (text: string, maxCharacters: number) => text.slice(0, maxCharacters).replace(/[\uD800-\uDBFF]$/, "");
+const endOf = (text: string, maxCharacters: number) => text.slice(Math.max(0, text.length - maxCharacters)).replace(/^[\uDC00-\uDFFF]/, "");
 
 /**
  * The conversation so far as plain text, newest kept when it is too long: for an agent that cannot copy the session
  * itself. Each message goes through `shown` before anything is cut, so that no cut can leave part of what it masks.
  */
 export function conversationAsText(events: StoredEvent[], maxCharacters = HANDOVER_CHARACTERS, shown: (message: string) => string = (message) => message): string {
-  const lines = buildTimeline(events).flatMap((block) => {
-    if (block.kind === "user") return [shown(`User: ${block.text.trim()}`)];
-    if (block.kind === "agent") return [shown(`Assistant: ${block.text.trim()}`)];
-    if (block.kind === "tool") return [shown(`(tool: ${block.title})`)];
-    return [];
-  });
-  const kept: string[] = [];
-  let length = 0;
-  for (const line of [...lines].reverse()) {
-    if (length + line.length > maxCharacters) break;
-    kept.unshift(line);
-    length += line.length + 2;
-  }
-  const newest = lines.at(-1);
-  if (kept.length === 0 && newest !== undefined) kept.push(endOfMessage(newest, maxCharacters));
-  return [...(kept.length < lines.length ? ["(earlier messages left out)"] : []), ...kept].join("\n\n");
+  return newestWithin(buildTimeline(events).flatMap((block) => lineOf(block, shown)), maxCharacters);
 }
+
+interface Line {
+  text: string;
+  /** Kept however long the conversation is. */
+  always?: true;
+  /** How much of it is reasoning and results, which have an allowance of their own. */
+  detail?: number;
+}
+
+function lineOf(block: TimelineBlock, shown: (message: string) => string): Line[] {
+  if (block.kind === "user") return [{ text: shown(`User: ${block.text.trim()}`) }];
+  if (block.kind === "agent") return [{ text: shown(`Assistant: ${block.text.trim()}`) }];
+  if (block.kind === "tool") return [{ text: shown(`(tool: ${block.title})`) }];
+  return [];
+}
+
+function newestWithin(lines: Line[], maxCharacters: number): string {
+  let length = 0;
+  let full = false;
+  const kept = lines
+    .toReversed()
+    .map((line, index): string | null => {
+      const counted = line.text.length - (line.detail ?? 0);
+      full ||= length + counted > maxCharacters;
+      if (!full) length += counted + 2;
+      if (!full || line.always) return line.text;
+      return index === 0 ? endOfMessage(line.text, maxCharacters) : null;
+    })
+    .toReversed();
+  return kept.flatMap((line, index) => line ?? (index === 0 || kept[index - 1] !== null ? ["(earlier messages left out)"] : [])).join("\n\n");
+}
+
+/** The reasoning and results handed over beside the messages: about what an agent writes down in a quarter of an hour. */
+const UNANSWERED_WORK_CHARACTERS = 30_000;
+const RESULT_CHARACTERS = 1_000;
+
+/**
+ * The conversation so far for the agent that takes it over. What was done since the agent last finished a turn has no
+ * reply that sums it up, so it comes with the agent's reasoning and the results of its tool calls, newest kept, and
+ * with the request it was for however long the conversation is. Results go through `shownResult`, as they can hold
+ * secrets the conversation never showed.
+ */
+export function conversationHandedOver(events: StoredEvent[], shownResult: (result: string) => string, maxCharacters = HANDOVER_CHARACTERS, maxWorkCharacters = UNANSWERED_WORK_CHARACTERS): string {
+  const answeredUpTo = events.findLast(({ event }) => event.type === "turn-end" && event.stopReason !== "cancelled")?.seq ?? -Infinity;
+  let left = maxWorkCharacters;
+  const lines = buildTimeline(events)
+    .toReversed()
+    .flatMap((block): Line[] => {
+      if (Number(block.key) <= answeredUpTo) return lineOf(block, (message) => message);
+      if (block.kind === "user") return lineOf(block, (message) => message).map((line) => ({ ...line, always: true }));
+      if (block.kind === "thought") {
+        const reasoning = block.text.trim();
+        const end = reasoning.length <= left ? reasoning : left > 1 ? `…${endOf(reasoning, left - 1)}` : "";
+        left -= end.length;
+        if (end === "") return [];
+        const text = `(reasoning: ${end})`;
+        return [{ text, detail: text.length }];
+      }
+      const result = block.kind === "tool" ? startAndEnd(shownResult(resultOf(block)), RESULT_CHARACTERS) : "";
+      const fits = result !== "" && result.length <= left;
+      if (!fits) return lineOf(block, (message) => message);
+      left -= result.length;
+      return lineOf(block, (message) => message).map(({ text }) => ({ text: `${text}\n${result}`, detail: result.length + 1 }));
+    })
+    .toReversed();
+  return newestWithin(lines, maxCharacters);
+}
+
+const resultOf = ({ content, terminalOutput }: ToolBlock) =>
+  [...content.flatMap((part) => (part.type === "content" && part.content.type !== "image" ? [contentText(part.content)] : [])), ...(terminalOutput ? [terminalOutput] : [])].join("\n").trim();
+
+/** A command says how it went at its end, a file what it is at its start. */
+const startAndEnd = (text: string, maxCharacters: number) =>
+  text.length <= maxCharacters ? text : `${startOf(text, maxCharacters / 2)}\n…\n${endOf(text, maxCharacters / 2)}`;
 
 const SIDE_CHAT_BRIEF_TAG = "mirador-side-chat";
 

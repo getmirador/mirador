@@ -279,7 +279,7 @@ test("a switch away from a deleted opencode profile resumes its session where op
   expect(second!.resumed).toEqual(["p1-session-1"]);
 });
 
-test("a turn a fresh-session profile switch stopped goes out again with the brief", async () => {
+test("a turn a fresh-session profile switch stopped goes on there from the brief, which holds its request", async () => {
   const { store, conversations, conversation, agents } = serviceOn(
     [
       { id: "p1", name: "Claude A", harness: "claude", environment: `CLAUDE_CONFIG_DIR=${join(scratch, "claude-a")}` },
@@ -300,7 +300,49 @@ test("a turn a fresh-session profile switch stopped goes out again with the brie
   const prompt = second!.prompts[0]!;
   expect(prompt.some((text) => text.includes("<mirador-handover>"))).toBe(true);
   expect(prompt.some((text) => text.includes("User: plan the parser"))).toBe(true);
-  expect(prompt.at(-1)).toBe("plan the parser");
+  expect(prompt.at(-1)).toBe("Continue where you left off.");
+  const requests = store.listEvents(conversation.id).filter(({ event }) => event.type === "user-message" && event.text === "plan the parser");
+  expect(requests).toHaveLength(1);
+});
+
+test("a turn stopped by a move to another agent goes on there with what it had found, and with the request's images", async () => {
+  const { store, conversations, conversation, agents } = serviceOn(
+    [
+      { id: "p1", name: "Work", harness: "claude" },
+      { id: "p2", name: "Mistral Vibe", harness: "vibe" },
+    ],
+    ["p1"],
+  );
+  const [first, second] = agents;
+  Object.assign(conversations, { images: { contentBlock: async (_conversationId: string, imageId: string) => ({ type: "text", text: `image ${imageId}` }) } });
+  const sending = conversations.send(conversation.id, "judge the pictures", ["P01a"]).catch(() => {});
+  await until(() => first!.prompts.length === 1 && conversations.get(conversation.id).status === "running");
+  store.appendEvent(conversation.id, { type: "acp", update: { sessionUpdate: "agent_thought_chunk", messageId: "t1", content: { type: "text", text: "P01a is too dark" } } });
+
+  await conversations.setProfile(conversation.id, "p2");
+  await until(() => second!.prompts.length === 1 && conversations.get(conversation.id).status === "idle");
+  await sending;
+  const prompt = second!.prompts[0]!;
+  expect(prompt.find((text) => text.includes("<mirador-handover>"))).toContain("User: judge the pictures\n\n(reasoning: P01a is too dark)");
+  expect(prompt.slice(-2)).toEqual(["Continue where you left off.", "image P01a"]);
+});
+
+test("a command stopped by a move to another agent goes out again there, as no brief goes with a command", async () => {
+  const { conversations, conversation, agents } = serviceOn(
+    [
+      { id: "p1", name: "Work", harness: "claude" },
+      { id: "p2", name: "Mistral Vibe", harness: "vibe" },
+    ],
+    ["p1"],
+  );
+  const [first, second] = agents;
+  const sending = conversations.send(conversation.id, "/review the parser", []).catch(() => {});
+  await until(() => first!.prompts.length === 1 && conversations.get(conversation.id).status === "running");
+
+  await conversations.setProfile(conversation.id, "p2");
+  await until(() => second!.prompts.length === 1 && conversations.get(conversation.id).status === "idle");
+  await sending;
+  expect(second!.prompts[0]).toEqual(["/review the parser"]);
 });
 
 test("a profile switch that changes a pi agent's session folder stays in its session, as pi-acp finds sessions across it", async () => {

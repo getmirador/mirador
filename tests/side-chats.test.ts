@@ -5,6 +5,7 @@ import {
   askedOutsideQuotes,
   canHoldSideChatsToReading,
   conversationAsText,
+  conversationHandedOver,
   isSideChatBrief,
   quoted,
   sideChatAccessIsAChoice,
@@ -93,6 +94,93 @@ describe("what a side chat's agent hears first", () => {
     const masking = (message: string) => message.replaceAll("hunter2hunter2", "•••");
     const events = [agentSaid(1, `${"x".repeat(50)} hunter2hunter2 done`)];
     expect(conversationAsText(events, 26, masking)).toBe("Assistant: …xxxxx ••• done");
+  });
+});
+
+describe("the conversation handed to another agent", () => {
+  const asIs = (result: string) => result;
+  const thought = (seq: number, text: string): StoredEvent => ({
+    seq,
+    at: seq,
+    event: { type: "acp", update: { sessionUpdate: "agent_thought_chunk", messageId: `t${seq}`, content: { type: "text", text } } },
+  });
+  const ran = (seq: number, title: string, result: string): StoredEvent => ({
+    seq,
+    at: seq,
+    event: { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: `c${seq}`, title, status: "completed", content: [{ type: "content", content: { type: "text", text: result } }] } },
+  });
+  const turnEnded = (seq: number, stopReason: "end_turn" | "cancelled"): StoredEvent => ({ seq, at: seq, event: { type: "turn-end", stopReason } });
+
+  test("holds the reasoning and results of the work no reply sums up, and only the messages and steps of turns that got one", () => {
+    const events = [
+      userSaid(1, "plan the parser"), thought(2, "old reasoning"), ran(3, "Read old.ts", "old result"), agentSaid(4, "Here is the plan."), turnEnded(5, "end_turn"),
+      userSaid(6, "judge the pictures"), thought(7, "P01a is too dark"), ran(8, "ls", "P01a.jpg"), turnEnded(9, "cancelled"),
+    ];
+    expect(conversationHandedOver(events, asIs)).toBe(
+      "User: plan the parser\n\n(tool: Read old.ts)\n\nAssistant: Here is the plan.\n\nUser: judge the pictures\n\n(reasoning: P01a is too dark)\n\n(tool: ls)\nP01a.jpg",
+    );
+  });
+
+  test("keeps what several moves in a row cut short", () => {
+    const events = [userSaid(1, "judge the pictures"), thought(2, "P01a is too dark"), turnEnded(3, "cancelled"), userSaid(4, "Continue where you left off."), thought(5, "P01b is fine"), turnEnded(6, "cancelled")];
+    expect(conversationHandedOver(events, asIs)).toBe("User: judge the pictures\n\n(reasoning: P01a is too dark)\n\nUser: Continue where you left off.\n\n(reasoning: P01b is fine)");
+  });
+
+  test("keeps the request of the unfinished work where its steps are too many to keep", () => {
+    const steps = Array.from({ length: 20 }, (_, index) => ran(index + 3, `step ${index}`, ""));
+    const events = [userSaid(1, "first question"), turnEnded(2, "end_turn"), userSaid(2.5, "judge the pictures"), ...steps];
+    expect(conversationHandedOver(events, asIs, 40)).toBe("(earlier messages left out)\n\nUser: judge the pictures\n\n(earlier messages left out)\n\n(tool: step 18)\n\n(tool: step 19)");
+  });
+
+  test("reasoning and results have an allowance of their own, so they push no message out", () => {
+    const events = [userSaid(1, "judge the pictures"), thought(2, "a".repeat(50)), ran(3, "ls", "b".repeat(30)), thought(4, "c".repeat(20))];
+    expect(conversationHandedOver(events, asIs, 50, 60)).toBe(`User: judge the pictures\n\n(reasoning: …${"a".repeat(9)})\n\n(tool: ls)\n${"b".repeat(30)}\n\n(reasoning: ${"c".repeat(20)})`);
+  });
+
+  test("shows the start and end of a long result, with its secrets hidden before the cut", () => {
+    const hiding = (result: string) => result.replaceAll("hunter2", "•••");
+    const long = `hunter2 start ${"x".repeat(2_000)} end hunter2`;
+    const handedOver = conversationHandedOver([userSaid(1, "run it"), ran(2, "bun test", long)], hiding);
+    expect(handedOver).toContain("(tool: bun test)\n••• start xxx");
+    expect(handedOver.endsWith("xxx end •••")).toBe(true);
+    expect(handedOver.length).toBeLessThan(1_100);
+  });
+
+  test("leaves out a message that went back to the queue after the turn it was sent into had ended", () => {
+    const returned: StoredEvent = { seq: 5, at: 5, event: { type: "steered-messages-returned", seqs: [2] } };
+    const events = [userSaid(1, "plan the parser"), userSaid(2, "and the tests"), agentSaid(3, "Here is the plan."), turnEnded(4, "end_turn"), returned];
+    expect(conversationHandedOver(events, asIs)).toBe("User: plan the parser\n\nAssistant: Here is the plan.");
+  });
+
+  test("a subagent still at work from an answered turn doesn't pass for the agent itself", () => {
+    const bySubagent = (event: StoredEvent): StoredEvent => {
+      if (event.event.type !== "acp") return event;
+      return { ...event, event: { type: "acp", update: { ...event.event.update, _meta: { claudeCode: { parentToolUseId: "task" } } } as never } };
+    };
+    const startedSubagent: StoredEvent = {
+      seq: 2,
+      at: 2,
+      event: { type: "acp", update: { sessionUpdate: "tool_call", toolCallId: "task", title: "Look for the parser", status: "completed", _meta: { claudeCode: { toolName: "Task" } } } },
+    };
+    const events = [
+      userSaid(1, "plan the parser"), startedSubagent, agentSaid(3, "It is being looked for."), turnEnded(4, "end_turn"),
+      userSaid(5, "judge the pictures"), bySubagent(thought(6, "where is it")), bySubagent(ran(7, "Read parser.ts", "export")), bySubagent(agentSaid(8, "Found it.")), thought(9, "P01a is too dark"),
+    ];
+    expect(conversationHandedOver(events, asIs)).toBe(
+      "User: plan the parser\n\n(tool: Look for the parser)\n\nAssistant: It is being looked for.\n\nUser: judge the pictures\n\n(reasoning: P01a is too dark)",
+    );
+  });
+
+  test("cuts no emoji in half", () => {
+    const cuts = (length: number) => [
+      conversationHandedOver([userSaid(1, "go"), thought(2, "😀".repeat(10))], asIs, 60_000, length),
+      conversationHandedOver([userSaid(1, "go"), ran(2, "ls", `${"a".repeat(length)}${"😀".repeat(1_000)}`)], asIs),
+      conversationAsText([agentSaid(1, "😀".repeat(30))], length + 20),
+    ];
+    for (const text of [...cuts(6), ...cuts(7)]) {
+      expect(text).toContain("…");
+      expect(text.isWellFormed()).toBe(true);
+    }
   });
 });
 

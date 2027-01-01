@@ -86,7 +86,7 @@ export const handoverBrief = (conversation: string, reason: HandoverReason = "an
     `<${HANDOVER_TAG}>`,
     handoverOpening[reason],
     `<conversation>\n${conversation}\n</conversation>`,
-    "What was changed in that session is in the workspace's files. Carry on from here with the user's message that follows.",
+    "The steps listed there have been taken already, and what they changed is in the workspace's files. Carry on from here with the message that follows.",
     `</${HANDOVER_TAG}>`,
   ].join("\n");
 
