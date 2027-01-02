@@ -676,6 +676,8 @@ interface Runtime {
   startChoices?: ConversationChoices;
   /** Its first message goes once its worktree is made. */
   waitsForItsWorktree?: boolean;
+  /** The initial prompt held while `waitsForItsWorktree`, so a restart can persist it to the queue instead of losing it. */
+  firstMessageForWorktree?: { text: string; authorId?: string; fromPlugin?: string; fromScript?: boolean; fromMirador?: boolean };
   /** The plugin that started it stopped it while its worktree was being made, so its first message never goes. */
   stoppedBeforeItsFirstTurn?: boolean;
   /** The reply the last stopped turn still owes: its late chunks are dropped, or held back until another reply's id or the next turn's end tells whether they were the orphan or that turn's answer. */
@@ -888,8 +890,10 @@ export class ConversationService {
   private toolCallFinished: (conversationId: string, toolCallId: string, ending: { cutShortByStop: boolean }) => void = () => {};
   private hearReply: HearReply = () => {};
   private pluginTellsItsCaller: (plugin: string) => boolean = () => false;
-  /** Delegated replies already recorded in SQLite whose `hearReply` has not yet prompted the caller. */
+  /** Delegated replies whose `hearReply` has not yet prompted the caller (for plugins that tell their caller). */
   private readonly repliesBeingDelivered = new Map<string, Set<string>>();
+  /** In-flight `deliverOwedReply` handoffs by delegated conversation ID, deduplicated and awaited on restart until they prompt or settle. */
+  private readonly deliveriesInFlight = new Map<string, Promise<void>>();
   private hearActivity: (conversationId: string, activity: PluginActivity) => void = () => {};
   private turnsHeard: TurnListener = { turnStarted: () => {}, turnEnded: () => {} };
   private broughtTasks = NO_BROUGHT_TASKS;
@@ -1298,7 +1302,7 @@ export class ConversationService {
       const neverStarted = (ended: "stopped" | "failed") => {
         if (this.store.findConversation(conversation.id)?.ownedByPlugin) this.hearActivity(conversation.id, { kind: "turn-ended", ended });
       };
-      if (worktree) this.startOnceInItsWorktree(conversation.id, opened, startTurn, neverStarted).catch(() => {});
+      if (worktree) this.startOnceInItsWorktree(conversation.id, opened, { text: prompt, ...writtenBy }, startTurn, neverStarted).catch(() => {});
       else {
         opened.catch(() => {});
         startTurn().catch(() => {});
@@ -1314,13 +1318,17 @@ export class ConversationService {
   private async startOnceInItsWorktree(
     conversationId: string,
     opened: Promise<unknown>,
+    firstMessage: { text: string; authorId?: string; fromPlugin?: string; fromScript?: boolean; fromMirador?: boolean },
     startTurn: () => Promise<unknown>,
     neverStarted: (ended: "stopped" | "failed", error?: unknown) => void,
   ) {
     const runtime = this.runtime(conversationId);
     runtime.waitsForItsWorktree = true;
+    runtime.firstMessageForWorktree = firstMessage;
     const failure = await opened.then(() => null, (error: unknown) => ({ error }));
+    if (this.stopping) return;
     runtime.waitsForItsWorktree = false;
+    runtime.firstMessageForWorktree = undefined;
     if (!failure && !runtime.stoppedBeforeItsFirstTurn) return void (await startTurn());
     if (runtime.stoppedBeforeItsFirstTurn) neverStarted("stopped");
     else neverStarted("failed", failure?.error);
@@ -1405,6 +1413,7 @@ export class ConversationService {
     this.startOnceInItsWorktree(
       conversation.id,
       this.ensureSession(conversation.id),
+      { text: prompt },
       () => this.prompt(conversation.id, prompt, { startsTurn: true }),
       (ended, error) => this.deliverOwedReply(conversation.id, ended, error),
     ).catch(() => {});
@@ -1803,12 +1812,14 @@ export class ConversationService {
   }
 
   /**
-   * Once, when the work of a conversation a plugin's tool or action started ends. The reply is kept before the plugin hears it, so
-   * a crash in between can't tell it twice; a caller deleted since hears nothing. What it ran on is read as it ended.
+   * Once, when the work of a conversation a plugin's tool or action started ends. The reply is recorded once the plugin
+   * prompts its caller (or resolves without prompting), so a crash or restart before then retries rather than dropping
+   * it; a caller deleted since hears nothing. What it ran on is read as it ended.
    * A turn that ends waiting for a job that will wake the agent isn't that end: the turn after the wake-up is.
    * `cause` is why it failed, when that came before a turn could tell.
    */
   private deliverOwedReply(conversationId: string, endedAs?: ConversationReply["ended"], cause?: unknown) {
+    if (this.deliveriesInFlight.has(conversationId)) return;
     const conversation = this.store.findConversation(conversationId);
     const startedBy = conversation?.startedBy;
     if (!conversation || !startedBy || startedBy.reply) return;
@@ -1821,25 +1832,47 @@ export class ConversationService {
     const told: ConversationReply = { ...reply, ended, ...(ended === "failed" && problem && { problem: masked(problem) }) };
     const tellsCaller = this.pluginTellsItsCaller(startedBy.plugin);
     const hasCaller = this.store.hasConversation(startedBy.conversationId);
+    let recorded = false;
+    const recordReply = () => {
+      if (recorded) return;
+      recorded = true;
+      this.store.recordDelegatedReply(conversationId, { ended: told.ended, opening: told.text && cutWithEllipsis(told.text, REPLY_OPENING_GRAPHEMES) });
+      this.lookAgainWhetherToContinue(conversationId);
+      this.republish(conversationId);
+    };
+    if (!hasCaller) {
+      recordReply();
+      return;
+    }
     const untrack = () => this.untrackReplyBeingDelivered(startedBy.conversationId, conversationId);
-    if (tellsCaller && hasCaller) this.trackReplyBeingDelivered(startedBy.conversationId, conversationId);
-    this.store.recordDelegatedReply(conversationId, { ended: told.ended, opening: told.text && cutWithEllipsis(told.text, REPLY_OPENING_GRAPHEMES) });
-    this.lookAgainWhetherToContinue(conversationId);
-    this.republish(conversationId);
-    if (!hasCaller) return;
+    const beforePrompt = Promise.withResolvers<void>();
+    const onPrompted = () => {
+      recordReply();
+      untrack();
+      beforePrompt.resolve();
+    };
+    if (tellsCaller) this.trackReplyBeingDelivered(startedBy.conversationId, conversationId);
     const started = this.startedOf(conversation);
     this.ranOnOfTurn(conversation, turn, told.ended)
-      .then((ranOn) => this.hearReply(started, startedBy, ranOn ? { ...told, ranOn } : told, untrack))
+      .then((ranOn) => this.hearReply(started, startedBy, ranOn ? { ...told, ranOn } : told, onPrompted))
+      .then(() => {
+        recordReply();
+      })
       .catch((error: unknown) => {
         console.error(`the ${startedBy.plugin} plugin failed to hear the reply of ${conversationId}:`, error);
-        if (tellsCaller) {
-          this.notifications.notify(conversationId, finishedReasonOf(turn));
+        if (this.stopping) return;
+        if (!recorded) {
+          recordReply();
+          if (tellsCaller) this.notifications.notify(conversationId, finishedReasonOf(turn));
         }
       })
       .finally(() => {
+        beforePrompt.resolve();
+        this.deliveriesInFlight.delete(conversationId);
         untrack();
-        if (tellsCaller) this.settleHeldTurnEnd(startedBy.conversationId);
+        if (tellsCaller && !this.stopping) this.settleHeldTurnEnd(startedBy.conversationId);
       });
+    this.deliveriesInFlight.set(conversationId, beforePrompt.promise);
   }
 
   /** A turn that ended before its agent answered anything ran on no model. */
@@ -4117,7 +4150,7 @@ export class ConversationService {
     if (fromUser && this.get(conversationId).startedBy?.dismissed) this.restoreDelegation(conversationId);
     if (fromUser && this.get(conversationId).pluginFold) this.takeOutOfFold(conversationId);
     const runtime = this.runtime(conversationId);
-    const sendsAtOnce = !runtime.running && !this.holdsQueue(runtime) && runtime.queuedMessages.length === 0;
+    const sendsAtOnce = !this.stopping && !runtime.running && !this.holdsQueue(runtime) && runtime.queuedMessages.length === 0;
     if (sendsAtOnce) return this.prompt(conversationId, text, { imageIds, authorId, fromScript, fromMirador, fromPlugin, roomMessageId, broughtTaskId, answersQuestion, startsTurn: true });
     const message: QueuedMessage = {
       id: crypto.randomUUID(),
@@ -4135,7 +4168,7 @@ export class ConversationService {
     };
     this.setQueue(conversationId, runtime, first ? [message, ...runtime.queuedMessages] : [...runtime.queuedMessages, message]);
     this.publish(this.get(conversationId));
-    if (!runtime.running) this.sendNextQueuedMessage(conversationId);
+    if (!this.stopping && !runtime.running) this.sendNextQueuedMessage(conversationId);
     else if (!afterTurn) this.steerQueuedMessages(conversationId);
   }
 
@@ -5099,6 +5132,10 @@ export class ConversationService {
    */
   async prepareForRestart(): Promise<string[]> {
     this.stopping = true;
+    const deliveriesWait =
+      this.deliveriesInFlight.size > 0
+        ? Promise.race([Promise.allSettled([...this.deliveriesInFlight.values()]), Bun.sleep(TURN_STOP_TIMEOUT_MS)])
+        : undefined;
     const running = [...this.runtimes].filter(([, runtime]) => runtime.running).map(([conversationId]) => conversationId);
     const beforeStop = new Map<string, { openCommands: string[]; ranCommands: boolean }>();
     for (const conversationId of running) {
@@ -5107,12 +5144,38 @@ export class ConversationService {
       const ranCommands = openCommands.length > 0 || runtime.turn?.ranCommand === true;
       beforeStop.set(conversationId, { openCommands, ranCommands });
     }
-    await Promise.all(running.map((conversationId) => Promise.race([this.stopTurnToCarryOn(conversationId), Bun.sleep(TURN_STOP_TIMEOUT_MS)])));
-    const stillToContinue = running.filter((conversationId) => this.runtime(conversationId).running || !agentFinishedItsTurn(this.store.listOutline(conversationId)));
+    await Promise.all([
+      ...(deliveriesWait ? [deliveriesWait] : []),
+      ...running.map((conversationId) => Promise.race([this.stopTurnToCarryOn(conversationId), Bun.sleep(TURN_STOP_TIMEOUT_MS)])),
+    ]);
+    const stillToContinue = new Set(
+      running.filter((conversationId) => this.runtime(conversationId).running || !agentFinishedItsTurn(this.store.listOutline(conversationId))),
+    );
+    for (const [conversationId, runtime] of this.runtimes) {
+      const firstMessage = runtime.firstMessageForWorktree;
+      if (!runtime.waitsForItsWorktree || runtime.stoppedBeforeItsFirstTurn || !firstMessage) continue;
+      if (!this.store.hasConversation(conversationId)) continue;
+      const outline = this.store.listOutline(conversationId);
+      if (unfinishedTurnRequest(outline) || outline.some(endsTurn)) continue;
+      const message: QueuedMessage = {
+        id: crypto.randomUUID(),
+        text: firstMessage.text,
+        imageIds: [],
+        ...(firstMessage.authorId && { authorId: firstMessage.authorId }),
+        ...(firstMessage.fromScript && { fromScript: true }),
+        ...(firstMessage.fromMirador && { fromMirador: true }),
+        ...(firstMessage.fromPlugin && { fromPlugin: firstMessage.fromPlugin }),
+        writtenAt: Date.now(),
+      };
+      this.setQueue(conversationId, runtime, [message, ...runtime.queuedMessages]);
+      runtime.firstMessageForWorktree = undefined;
+      stillToContinue.add(conversationId);
+    }
+    const stoppedTurns = [...stillToContinue];
     const surviving: Record<string, RestartBackgroundContext> = {};
-    const toCheck = new Set<string>([...stillToContinue, ...this.asyncTasks.activeByConversation().keys()]);
+    const toCheck = new Set<string>([...stoppedTurns, ...this.asyncTasks.activeByConversation().keys()]);
     for (const conversationId of toCheck) {
-      const turnCommands = stillToContinue.includes(conversationId) ? beforeStop.get(conversationId) : undefined;
+      const turnCommands = stillToContinue.has(conversationId) ? beforeStop.get(conversationId) : undefined;
       const context: RestartBackgroundContext = {
         restarted: "host",
         asyncTasks: this.survivingAsyncTasks(conversationId),
@@ -5123,7 +5186,7 @@ export class ConversationService {
     }
     writeRestartBackgroundTasks(this.config.dataDir, surviving);
     this.restartBackgroundTasksSaved = true;
-    return stillToContinue;
+    return stoppedTurns;
   }
 
   /**
@@ -5326,8 +5389,16 @@ export class ConversationService {
    */
   private async resumeStoppedTurn(conversationId: string, stoppedSessionId: string | null) {
     if (!this.store.hasConversation(conversationId)) return;
-    const request = unfinishedTurnRequest(this.store.listOutline(conversationId));
-    if (!request) return this.letTheTurnRest(conversationId);
+    const outline = this.store.listOutline(conversationId);
+    const request = unfinishedTurnRequest(outline);
+    if (!request) {
+      const runtime = this.runtime(conversationId);
+      if (runtime.queuedMessages.length > 0 && !outline.some(endsTurn)) {
+        runtime.holdingQueue = false;
+        if (this.sendNextQueuedMessage(conversationId)) return;
+      }
+      return this.letTheTurnRest(conversationId);
+    }
     // Read before the session reopens: an answer given meanwhile closes the question, yet the turn still waited on it.
     const waitedOnAnswer = turnWaitedOnAnswer({ askMode: this.get(conversationId).askMode, askedAt: this.waitingAskAt(conversationId), turnBeganAt: request.beganAt });
     const runtime = this.runtime(conversationId);

@@ -244,7 +244,7 @@ describe("a caller ending its turn while delegated tasks are running or reportin
     void conversations.shutdown();
   });
 
-  test("stays quiet while a recorded reply is still being delivered, then notifies once onPrompted runs even before hearReply resolves", async () => {
+  test("stays quiet while a reply is still being delivered, then records it and notifies once onPrompted runs even before hearReply resolves", async () => {
     const { store, conversations, driver, needsTheUser } = callerHost({ withBoard: true });
     let firePrompted!: () => void;
     let resolvePrompt!: () => void;
@@ -265,7 +265,7 @@ describe("a caller ending its turn while delegated tasks are running or reportin
 
     driver.deliverOwedReply("c1", "finished");
     await entered;
-    expect(store.findConversation("c1")?.startedBy?.reply).not.toBeNull();
+    expect(store.findConversation("c1")?.startedBy?.reply).toBeNull();
 
     driver.notifyTurnEnded("c0", { stopReason: "end_turn" });
     expect(needsTheUser("c0")).toEqual([]);
@@ -274,6 +274,7 @@ describe("a caller ending its turn while delegated tasks are running or reportin
     firePrompted();
     await Promise.resolve();
     await Promise.resolve();
+    expect(store.findConversation("c1")?.startedBy?.reply).not.toBeNull();
 
     driver.notifyTurnEnded("c0", { stopReason: "end_turn" });
     expect(needsTheUser("c0")).toEqual(["finished"]);
