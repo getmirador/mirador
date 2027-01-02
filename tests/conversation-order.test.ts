@@ -4,6 +4,7 @@ import { UNTITLED, type Conversation } from "../shared/model.ts";
 import {
   adjacentConversation,
   conversationsIn,
+  conversationsWaitingForYou,
   delegatedInRoom,
   delegatedInRooms,
   nextWaitingConversation,
@@ -271,9 +272,54 @@ describe("a plugin's folds in the sidebar", () => {
 
   test("hold a workspace's kept conversations, a fold per key by name, the newest first, named as the newest names it", () => {
     expect(pluginFoldsIn({ conversations }, "w")).toEqual([
-      { key: "routines:deps", name: "Dependency check", conversations: [conversations[3]!] },
-      { key: "routines:price", name: "Price watch", conversations: [conversations[2]!, conversations[1]!] },
+      { key: "routines:deps", name: "Dependency check", conversations: [conversations[3]!], listed: [conversations[3]!] },
+      { key: "routines:price", name: "Price watch", conversations: [conversations[2]!, conversations[1]!], listed: [conversations[2]!, conversations[1]!] },
     ]);
     expect(pluginFoldsIn({ conversations }, "nowhere")).toEqual([]);
+  });
+
+  describe("with a run that handed a task over", () => {
+    const startedByRun = { conversationId: "price-1", plugin: "delegate", reply: null, dismissed: false };
+    const task = (details: Partial<Conversation> = {}) => conversation("task", { createdAt: 8, startedBy: startedByRun, ...details });
+    const listedWith = (...others: Conversation[]) => conversationsIn({ conversations: [...conversations, ...others] }, "w").map(({ id }) => id);
+    const priceFoldWith = (...others: Conversation[]) => pluginFoldsIn({ conversations: [...conversations, ...others] }, "w").find(({ key }) => key === "routines:price")!;
+    const idsOf = (some: Conversation[]) => some.map(({ id }) => id);
+
+    test("keep the task and a side chat of the run under it in the fold, not as rows of the list, and count the runs alone", () => {
+      const aside = conversation("aside", { createdAt: 9, sideChatOf: "price-2" });
+      expect(listedWith(task(), aside)).toEqual(["mine", "asks"]);
+      expect(idsOf(priceFoldWith(task(), aside).listed)).toEqual(["price-2", "aside", "price-1", "task"]);
+      expect(idsOf(priceFoldWith(task(), aside).conversations)).toEqual(["price-2", "price-1"]);
+    });
+
+    test("leave the task out of the keys that step through the list", () => {
+      const state = { workspaces: [{ id: "w" } as never], conversations: [...conversations, task()], selectedConversationId: null };
+      expect(numberedConversation(state, 3)).toBeNull();
+    });
+
+    test("list a task that waits for the user, whose fold may be closed", () => {
+      const asking = task({ waitingFor: "question" });
+      expect(listedWith(asking)).toContain("task");
+      expect(idsOf(priceFoldWith(asking).listed)).toEqual(["price-2", "price-1"]);
+      expect(conversationsWaitingForYou({ workspaces: [{ id: "w" } as never], conversations: [...conversations, asking], broughtConversations: [], broughtShownInRooms: false }).map(({ id }) => id)).toContain("task");
+    });
+
+    test("keep a side chat of the task out of the list with it, and in the list with a task that waits there or was dismissed", () => {
+      const asideOfTask = conversation("aside", { createdAt: 9, sideChatOf: "task" });
+      expect(listedWith(task(), asideOfTask)).toEqual(["mine", "asks"]);
+      expect(listedWith(task({ waitingFor: "question" }), asideOfTask)).toEqual(["mine", "asks", "task", "aside"]);
+      expect(listedWith(task({ startedBy: { ...startedByRun, dismissed: true } }), asideOfTask)).toEqual(["mine", "asks", "aside"]);
+    });
+
+    test("leave a task in another workspace than its run in that one's list", () => {
+      expect(conversationsIn({ conversations: [...conversations, task({ workspaceId: "other" })] }, "other").map(({ id }) => id)).toEqual(["task"]);
+      expect(idsOf(priceFoldWith(task({ workspaceId: "other" })).listed)).toEqual(["price-2", "price-1"]);
+    });
+
+    test("show a dismissed task or one put away nowhere in the fold, and a task of a run that is in the list under that run", () => {
+      expect(idsOf(priceFoldWith(task({ startedBy: { ...startedByRun, dismissed: true } })).listed)).toEqual(["price-2", "price-1"]);
+      expect(idsOf(priceFoldWith(task({ reminder: { at: 10, mode: "away" } })).listed)).toEqual(["price-2", "price-1"]);
+      expect(listedWith(task({ startedBy: { ...startedByRun, conversationId: "asks" } }))).toEqual(["mine", "asks", "task"]);
+    });
   });
 });
