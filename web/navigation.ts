@@ -81,16 +81,20 @@ export function delegatedInRooms(state: RoomDelegationState): Conversation[] {
 export const showsUnderRoom = (conversation: Conversation, roomKey: string, callersOpened: ReadonlySet<string>) =>
   callersOpened.has(roomKey) || Boolean(conversation.waitingFor);
 
+/** The callers in the order given, each with those of `others` it called right after it. */
+const eachWithThoseUnderIt = (callers: Conversation[], others: Conversation[]) =>
+  callers.flatMap((caller) => [caller, ...others.filter((conversation) => callerIdOf(conversation) === caller.id)]);
+
 /**
  * A workspace's conversations in the order the sidebar lists them: favourites first, then the order the user chose (by
  * default where they put them, a new one first), with one a plugin's tool started, and a side chat, right under the
  * conversation it belongs to; a delegated task until the user dismisses it, and a dismissed one again while it waits
- * for the user. Those delegated by a listed room's agent appear under that room instead.
+ * for the user. Those delegated by a listed room's agent appear under that room instead, and those of a conversation in
+ * a plugin's fold in that fold.
  */
 export function conversationsIn(state: RoomDelegationState, workspaceId: string): Conversation[] {
-  const inOrder = orderedVisible(state, (conversation) => conversation.workspaceId === workspaceId && roomOwnerOf(state, conversation) === null && !isKeptInFold(conversation));
-  const callerOf = (conversation: Conversation) => (isUnderCaller(conversation, inOrder) ? callerIdOf(conversation) : null);
-  return inOrder.filter((conversation) => !callerOf(conversation)).flatMap((caller) => [caller, ...inOrder.filter((conversation) => callerOf(conversation) === caller.id)]);
+  const inOrder = orderedVisible(state, (conversation) => conversation.workspaceId === workspaceId && roomOwnerOf(state, conversation) === null && !isInAFold(conversation, state.conversations));
+  return eachWithThoseUnderIt(rowsAmong(inOrder, inOrder), inOrder);
 }
 
 export type WaitingLists = RoomDelegationState & Pick<NavigationState, "workspaces"> & Pick<AppState, "broughtConversations" | "broughtShownInRooms">;
@@ -112,24 +116,36 @@ export const putAwayIn = (state: Pick<NavigationState, "conversations">, workspa
 /** A plugin keeps it in a fold of the sidebar, unless it waits for the user's answer, when the list shows it until then. */
 export const isKeptInFold = (conversation: Conversation) => conversation.pluginFold !== undefined && !conversation.waitingFor;
 
+/** Whether a plugin keeps it in a fold, or keeps the one there that handed it over or that it is a side chat of; one that waits for the user is in the list until then, as the fold may be closed. */
+function isInAFold(conversation: Conversation, everyConversation: Conversation[]): boolean {
+  if (conversation.waitingFor || isPutAway(conversation.reminder) || isDismissedAndSettled(conversation)) return false;
+  if (isKeptInFold(conversation)) return true;
+  const callerId = callerIdOf(conversation);
+  const caller = callerId === undefined ? undefined : everyConversation.find(({ id, workspaceId }) => id === callerId && workspaceId === conversation.workspaceId);
+  return caller !== undefined && isInAFold(caller, everyConversation);
+}
+
 /** One of a workspace's plugin folds: its conversations, the newest first, and the name the newest gives it. */
 export interface PluginFoldShown {
   key: string;
   name: string;
   conversations: Conversation[];
+  /** Those conversations, each with the tasks it handed over and its side chats right under it, as in the workspace's list. */
+  listed: Conversation[];
 }
 
 const foldKeyOf = ({ ownedByPlugin, pluginFold }: Conversation) => `${ownedByPlugin}:${pluginFold!.key}`;
 
 /** A workspace's plugin folds, by name, as the sidebar shows them under its list; one put away for later is in Later instead. */
 export function pluginFoldsIn(state: Pick<NavigationState, "conversations">, workspaceId: string): PluginFoldShown[] {
-  const kept = state.conversations
-    .filter((conversation) => conversation.workspaceId === workspaceId && isKeptInFold(conversation) && !isPutAway(conversation.reminder))
+  const inFolds = state.conversations
+    .filter((conversation) => conversation.workspaceId === workspaceId && isInAFold(conversation, state.conversations))
     .sort((a, b) => b.createdAt - a.createdAt);
+  const kept = inFolds.filter(isKeptInFold);
   return [...new Set(kept.map(foldKeyOf))]
     .map((key) => {
       const conversations = kept.filter((conversation) => foldKeyOf(conversation) === key);
-      return { key, name: conversations[0]!.pluginFold!.name, conversations };
+      return { key, name: conversations[0]!.pluginFold!.name, conversations, listed: eachWithThoseUnderIt(conversations, inFolds) };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }

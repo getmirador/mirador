@@ -1,7 +1,7 @@
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addWorkspace, createProfile, sendMessage, signIn, untilFramePainted } from "./helpers.ts";
+import { addWorkspace, callCanvasTool, createProfile, sendMessage, signIn, untilFramePainted } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -13,6 +13,7 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async () => {
   cpSync(join(import.meta.dirname, "..", "tests", "fixtures", "folding-plugins", "keeper"), join(host.dataDir, "plugins", "keeper"), { recursive: true });
+  cpSync(join(import.meta.dirname, "..", "tests", "fixtures", "canvas-plugins", "board"), join(host.dataDir, "plugins", "board"), { recursive: true });
   writeBunProgram(host.fakeProgramsDir, "opencode", join(import.meta.dirname, "fake-acp-agent.ts"), { FAKE_ACP_PROMPTS: promptsFile });
   writeFileSync(promptsFile, "");
   await host.start();
@@ -60,6 +61,27 @@ test("a plugin keeps the runs it starts in a fold of their own, and brings one u
     await expect(fold(page).locator(".waiting-pill")).toHaveCount(0);
     await fold(page).locator("li", { hasText: "Price watch run 1" }).click();
     await expect(page.locator(".chat-header:visible")).toContainText("Price watch run 1");
+  });
+
+  await test.step("a run shows as working while a task it handed over works, and keeps the task under it in the fold", async () => {
+    const runId = page.url().match(/#\/c\/(.+)$/)![1]!;
+    const run = fold(page).locator(`li[data-reorder-id="${runId}"]`);
+    await expect(run.locator(".dot")).toHaveClass(/status-idle/);
+    const taskTitle = "STOPPED QUIET Look up the old price";
+    await callCanvasTool(host, runId, "hand_over", { profile: profileName, task: taskTitle });
+    await expect(run.locator(".dot"), "the run works through its task").toHaveClass(/status-running/);
+    await expect(workspaceList(page).getByText(taskTitle), "the task is no row of the list").toHaveCount(0);
+    await expect(foldToggle(page), "the fold counts its runs alone").toHaveText("Price watch · 3");
+
+    await run.getByRole("button", { name: "1 delegated" }).click();
+    const task = fold(page).locator("li.under-caller", { hasText: taskTitle });
+    await expect(task.locator(".dot")).toHaveClass(/status-running/);
+
+    const card = page.locator(".delegated-tasks:visible li", { hasText: taskTitle });
+    await card.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(run.locator(".dot"), "the run is idle again once its task stopped").toHaveClass(/status-idle/);
+    await card.getByRole("button", { name: "Dismiss" }).click();
+    await expect(task).toHaveCount(0);
   });
 
   await test.step("a run the user writes in moves into the list", async () => {
