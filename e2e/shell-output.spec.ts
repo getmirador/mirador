@@ -14,7 +14,7 @@ test.afterAll(async () => {
   await host.cleanUp();
 });
 
-const shellCommand = (toolCallId: string, description: string, command: string, status: "completed" | "failed", output: string) => ({
+const shellCommand = (toolCallId: string, description: string | null, command: string, status: "completed" | "failed", output: string, runBy = "") => ({
   type: "acp",
   update: {
     sessionUpdate: "tool_call",
@@ -22,7 +22,7 @@ const shellCommand = (toolCallId: string, description: string, command: string, 
     title: command,
     kind: "execute",
     status,
-    rawInput: { command, description },
+    rawInput: { command: `${runBy}${command}`, ...(description !== null && { description }) },
     content: [{ type: "content", content: { type: "text", text: output } }],
   },
 });
@@ -32,6 +32,7 @@ const checkedTheBuild = [
   shellCommand("toolu_tests", "Run the unit tests", "bun test", "completed", "12 pass"),
   shellCommand("toolu_types", "Type check", "bunx tsc --noEmit", "failed", "error TS2322"),
   shellCommand("toolu_grep", "Count the specs", 'grep -c "test(" e2e/*.ts | tail -1', "completed", "e2e/zoom.spec.ts:3"),
+  shellCommand("exec-status", null, "git status --short\ngit log -1", "completed", "M README.md", "powershell.exe -Command "),
   { type: "turn-end", stopReason: "end_turn" },
 ];
 
@@ -91,6 +92,15 @@ test("a shell command the agent ran shows what ran with its output a click away,
     await expect(typeCheck.locator(".shell-typed")).toBeHidden();
     await typeCheck.locator("summary").click();
     await expect(typeCheck.locator(".shell-typed")).toHaveText("bunx tsc --noEmit");
+  });
+
+  await test.step("a command its agent gives no description, as Codex never does, is that one line itself", async () => {
+    const status = card("git status --short");
+    await expect(status.locator(".shell-description")).toHaveText("git status --short git log -1");
+    await expect(status.locator(".shell-typed")).toBeHidden();
+    await chooseInSettings(page, "Shell commands", "Command, output when opened", "Transcript");
+    await expect(status.locator(".shell-description")).toHaveText("Shell command");
+    await expect(status.locator(".shell-typed")).toBeVisible();
   });
 
   await test.step("command and output shows everything, as before", async () => {

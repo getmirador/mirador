@@ -9157,6 +9157,10 @@ input.rename {
   color: var(--text);
 }
 
+.shell-description.is-command {
+  font-family: var(--mono);
+}
+
 .shell-exit {
   flex-shrink: 0;
   color: var(--danger);

@@ -32,6 +32,7 @@ import { readableToolTitle as readableToolTitleOf } from "../shared/tool-title.t
 import { panelCommandLine, refusedPanelCommand } from "../shared/panel-commands.ts";
 import { adjacentPlaceholder, placeholdersIn, type TextRange } from "../shared/prompt-templates.ts";
 import { commandShownClosed, outputStartsOpen } from "../shared/shell-output.ts";
+import { oneLine } from "../shared/written-text.ts";
 import type { ShareCounts } from "../shared/shares.ts";
 import { replyReadingOf } from "../shared/spoken-replies.ts";
 import { awaitingDelivery, outputOf, type UserCommand } from "../shared/user-commands.ts";
@@ -541,12 +542,14 @@ function ShellCard({ block }: { block: ToolBlock }) {
   const finished = status === "completed" || status === "failed";
   const awaitingPermission = useContext(ToolCallsAwaitingPermission).has(block.toolCallId);
   const commandLine = <CommandLine command={command} directory={directory} />;
+  /** The title, since codex-acp leaves out of it the shell that its raw input names before the command. */
+  const commandAsHeading = description === null && !commandShownClosed(style) ? oneLine(block.title) : "";
   return (
     <details className={`shell tool-${status}`} open={outputStartsOpen(style, failed)}>
       <summary>
         <div className="shell-header">
           <span className="tool-status">{statusIcons[status]}</span>
-          <span className="shell-description">{description ?? words.tool.shellCommand}</span>
+          <span className={`shell-description ${commandAsHeading && "is-command"}`}>{description ?? (commandAsHeading || words.tool.shellCommand)}</span>
           {failed && <span className="shell-exit">{exitCode !== null ? words.tool.exit(exitCode) : words.tool.failed}</span>}
         </div>
         {commandShownClosed(style) && <div className="shell-body">{commandLine}</div>}
