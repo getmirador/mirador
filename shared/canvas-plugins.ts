@@ -648,6 +648,13 @@ export interface PluginBackgroundContext extends ProfilesSettings {
   /** What the plugin keeps across workspaces and rooms, as a window's storage. */
   storage: CanvasPluginStorage;
   /**
+   * Stops the turn of a conversation this plugin's tool or action started from any caller, as that caller's Stop
+   * would, without needing a tool call's context (e.g. to enforce a persisted time limit after a host restart).
+   * Resolves doing nothing for one that no longer exists, whose work already ended, or that this plugin didn't start.
+   * Plugin API 46 brought it.
+   */
+  stopStarted(conversationId: string): Promise<void>;
+  /**
    * Aborts when the plugin is replaced or removed while Mirador runs: clear your timers and close what you opened. Setting
    * api to 45 or later says your background work heeds it. Start what goes on running only in background work: Mirador can't
    * stop a timer or a watcher that a module or a tool starts, which would go on beside the new code.

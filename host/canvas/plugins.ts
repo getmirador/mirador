@@ -501,8 +501,15 @@ export class CanvasPlugins {
       rooms: () => this.roomsWithPlugin(plugin),
       inRoom: (roomId) => this.roomTabContext(plugin, roomId),
       storage: this.storageOf(plugin),
+      stopStarted: (conversationId) => this.stopStartedByPlugin(plugin.manifest.name, conversationId),
       ...this.profilesSettings(plugin),
     };
+  }
+
+  private async stopStartedByPlugin(plugin: string, conversationId: string): Promise<void> {
+    const startedBy = this.store.findConversation(conversationId)?.startedBy;
+    if (!startedBy || startedBy.plugin !== plugin || startedBy.reply) return;
+    await this.stopStarted(startedBy.conversationId, plugin, conversationId);
   }
 
   private roomsWithPlugin(plugin: CanvasPlugin): PluginRoom[] {

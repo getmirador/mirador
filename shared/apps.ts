@@ -59,9 +59,13 @@ import { quoted } from "./quoted.ts";
  * read its tokens and cost; API 43 tells an app's `describe` which part of its document the agent asked app_state for;
  * API 44 lets a plugin's workspace tab or own window start a native OS file drag in Mirador's desktop app with
  * `mirador.startFileDrag`. API 45 gives a plugin's background work a `stopped` signal that aborts when the plugin is
- * replaced or removed while Mirador runs.
+ * replaced or removed while Mirador runs. API 46 lets a plugin's background work stop a conversation it started from
+ * any caller, e.g. to enforce a persisted time limit after a host restart.
  */
-export const APP_PLUGIN_API = 45;
+export const APP_PLUGIN_API = 46;
+
+/** The first plugin API whose background work may stop a conversation the plugin started from any caller. */
+export const STOP_STARTED_BACKGROUND_API = 46;
 
 /** The first plugin API whose workspace tab or own window may start a native OS file drag in Mirador's desktop app. */
 export const START_FILE_DRAG_PLUGIN_API = 44;

@@ -1366,4 +1366,35 @@ describe("loading canvas plugins", () => {
     await callTool("show_report", {});
     expect(items()[0]).toMatchObject({ opensWithRoom: true, roomSetting: "open-reports" });
   });
+
+  test("background() stopStarted stops only unfinished conversations started by that plugin", async () => {
+    let stopStartedInBackground: ((id: string) => Promise<void>) | undefined;
+    const store = storeWithConversation();
+    const c1 = store.findConversation("c1")!;
+    store.insertConversation({ ...c1, id: "c2" });
+    store.insertConversation({ ...c1, id: "c3" });
+    store.insertConversation({ ...c1, id: "c4" });
+    store.recordStartedBy("c2", { conversationId: "c1", plugin: "board" });
+    store.recordStartedBy("c3", { conversationId: "c1", plugin: "other" });
+    store.recordStartedBy("c4", { conversationId: "c1", plugin: "board" });
+    store.recordDelegatedReply("c4", { ended: "finished", opening: "Done" });
+    const stopped: string[] = [];
+    const { plugins } = await canvasPluginHost(FIXTURES, store, {
+      board: {
+        ...board,
+        background(context: { stopStarted(id: string): Promise<void> }) {
+          stopStartedInBackground = context.stopStarted;
+        },
+      },
+    });
+    plugins.stopsConversationsWith(async (callerId, plugin, conversationId) => {
+      stopped.push(`${callerId}:${plugin}:${conversationId}`);
+    });
+    plugins.startBackgroundWork();
+    await stopStartedInBackground!("c2");
+    await stopStartedInBackground!("c3");
+    await stopStartedInBackground!("c4");
+    await stopStartedInBackground!("missing");
+    expect(stopped).toEqual(["c1:board:c2"]);
+  });
 });
