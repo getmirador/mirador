@@ -8455,9 +8455,11 @@ export function interruptedTurnCommands(events: StoredEvent[]): { openCommands: 
 /**
  * What the next host has to send again for the turn a stop left unfinished: the messages of the turn still open, or,
  * if the stop ended the turn, of the turn it ended. Null when no turn waits unfinished — the agent finished its own,
- * or the log holds no request — so a resume never sends another turn's message.
+ * or the log holds no request — so a resume never sends another turn's message. A session that could not be reopened
+ * ends no turn: the turn goes on in the fresh one.
  */
-export function unfinishedTurnRequest(events: StoredEvent[]): TurnRequest | null {
+export function unfinishedTurnRequest(log: StoredEvent[]): TurnRequest | null {
+  const events = log.filter(({ event }) => !failedToResume(event));
   const open = turnRequestWithin(events.slice(events.findLastIndex(endsTurn) + 1), events);
   if (open) return open;
   return agentFinishedItsTurn(events) ? null : lastTurnRequest(events);

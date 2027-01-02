@@ -191,6 +191,14 @@ describe("a host continuing turns the previous one stopped for a restart", () =>
     expect(unfinishedTurnRequest(events)?.firstText).toBe("Fix the build");
   });
 
+  test("continues a turn cut short whose session then could not be reopened, or that began in place of such a session", () => {
+    const lost: ConversationEvent = { type: "error", message: "gone", problem: { code: "could-not-resume", cause: "Session not found" }, handsOver: true };
+    const asked = (events: ConversationEvent[]) => unfinishedTurnRequest(events.map((event, index) => ({ seq: index + 1, at: index, event })))?.firstText;
+    expect(asked([said("What colour is the sky?"), worked, ended, said("Fix the build"), worked, cancelled, lost])).toBe("Fix the build");
+    expect(asked([said("What colour is the sky?"), worked, ended, said("Fix the build"), lost, worked, cancelled])).toBe("Fix the build");
+    expect(asked([said("What colour is the sky?"), worked, ended, lost])).toBeUndefined();
+  });
+
   test("asks for nothing when the agent finished the turn itself", () => {
     const events = [said("What colour is the sky?"), worked, ended].map((event, index) => ({ seq: index + 1, at: index, event }));
     expect(unfinishedTurnRequest(events)).toBeNull();

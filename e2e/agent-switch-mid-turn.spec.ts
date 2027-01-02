@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { addWorkspace, conversationSettings, createProfile, sendMessage, signIn, startConversation, waitForTurnToEnd } from "./helpers.ts";
+import { addWorkspace, conversationSettings, createProfile, sendMessage, signIn, signInWithWorkspace, startConversation, waitForTurnToEnd } from "./helpers.ts";
 import { TestHost, writeBunProgram } from "./test-host.ts";
 
 const host = new TestHost({ fakePrograms: true });
@@ -46,4 +46,22 @@ test("a conversation moved to Mistral Vibe in the middle of a turn goes on there
   expect(heard).toContain(`User: ${heldRequest}`);
   expect(heard).toContain(`(tool: Read the-plan)\n${RESULT}`);
   expect(heard.indexOf("</mirador-handover>")).toBeLessThan(heard.lastIndexOf("Continue where you left off."));
+});
+
+test("a turn stopped by a switch to a profile whose agent cannot resume the session goes on there in a fresh one", async ({ page }) => {
+  await signInWithWorkspace(page, host);
+  for (const [name, environment] of [["holding", ""], ["forgetful", "FAKE_ACP_RESUME_FAILS=1"]] as const) {
+    const profiles = await createProfile(page, name, environment, "", "opencode");
+    await profiles.getByRole("button", { name: "Close" }).click();
+  }
+  await page.getByLabel("Agent", { exact: true }).selectOption({ label: "holding · opencode" });
+  await startConversation(page, { withModels: false });
+  await sendMessage(page, heldRequest);
+  await expect(page.locator(".timeline:visible .tool")).toHaveCount(1);
+
+  await (await conversationSettings(page)).getByLabel("Profile", { exact: true }).selectOption({ label: "forgetful" });
+  await expect(page.locator(".timeline:visible")).toContainText("Could not resume the previous agent session", { timeout: 60_000 });
+  await expect(page.locator(".timeline:visible .message.user")).toHaveText([heldRequest, "Continue where you left off."], { timeout: 60_000 });
+  await waitForTurnToEnd(page);
+  expect(promptsTo("opencode")).toContain(`(tool: Read the-plan)\n${RESULT}`);
 });

@@ -305,6 +305,30 @@ test("a turn a fresh-session profile switch stopped goes on there from the brief
   expect(requests).toHaveLength(1);
 });
 
+test("a turn stopped by a switch to a profile that cannot resume its session goes on there from the brief", async () => {
+  const folder = `CLAUDE_CONFIG_DIR=${join(scratch, `claude-shared-${crypto.randomUUID()}`)}`;
+  const { store, conversations, conversation, agents } = serviceOn(
+    [
+      { id: "p1", name: "Claude A", harness: "claude", environment: folder },
+      { id: "p2", name: "Claude B", harness: "claude", environment: folder },
+    ],
+    ["p1"],
+    ["p2"],
+  );
+  const [first, second] = agents;
+  const sending = conversations.send(conversation.id, "plan the parser", []).catch(() => {});
+  await until(() => first!.prompts.length === 1 && conversations.get(conversation.id).status === "running");
+  store.appendEvent(conversation.id, { type: "acp", update: { sessionUpdate: "agent_thought_chunk", messageId: "t1", content: { type: "text", text: "a grammar first" } } });
+
+  await conversations.setProfile(conversation.id, "p2");
+  await until(() => second!.prompts.length === 1 && conversations.get(conversation.id).status === "idle");
+  await sending;
+  expect(second!.resumed).toEqual(["p1-session-1"]);
+  const prompt = second!.prompts[0]!;
+  expect(prompt.find((text) => text.includes("previous session could not be reopened"))).toContain("User: plan the parser\n\n(reasoning: a grammar first)");
+  expect(prompt.at(-1)).toBe("Continue where you left off.");
+});
+
 test("a turn stopped by a move to another agent goes on there with what it had found, and with the request's images", async () => {
   const { store, conversations, conversation, agents } = serviceOn(
     [
