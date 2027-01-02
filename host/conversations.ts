@@ -678,6 +678,8 @@ interface Runtime {
   waitsForItsWorktree?: boolean;
   /** The initial prompt held while `waitsForItsWorktree`, so a restart can persist it to the queue instead of losing it. */
   firstMessageForWorktree?: { text: string; authorId?: string; fromPlugin?: string; fromScript?: boolean; fromMirador?: boolean };
+  /** The queued message id created when `prepareForRestart()` persisted `firstMessageForWorktree`, so a concurrent stop can drop it. */
+  persistedFirstMessageId?: string;
   /** The plugin that started it stopped it while its worktree was being made, so its first message never goes. */
   stoppedBeforeItsFirstTurn?: boolean;
   /** The reply the last stopped turn still owes: its late chunks are dropped, or held back until another reply's id or the next turn's end tells whether they were the orphan or that turn's answer. */
@@ -1293,7 +1295,10 @@ export class ConversationService {
     const givenTitle = titleFrom(title ?? "");
     const sandboxed = !worktree && (inSandbox ?? this.existingWorkspace(workspaceId).sandbox.on) ? ({ inSandbox: true } as const) : {};
     const conversation = this.insertConversation(workspaceId, launch, givenTitle || UNTITLED, givenTitle !== "", worktree, undefined, { ...sandboxed, ...(ownedBy && { ownedByPlugin: ownedBy.plugin, ...(ownedBy.fold && { pluginFold: ownedBy.fold }) }) });
-    if (choices.model || choices.effort) this.runtime(conversation.id).startChoices = choices;
+    if (choices.model || choices.effort) {
+      this.runtime(conversation.id).startChoices = choices;
+      this.store.setStartChoices(conversation.id, choices);
+    }
     this.setStatus(conversation.id, "starting");
     const opened = this.ensureSession(conversation.id);
     opened.then(() => this.idleUnlessBusyByNow(conversation.id)).catch(() => {});
@@ -1505,6 +1510,13 @@ export class ConversationService {
   private stopBeforeItsFirstTurn(conversationId: string) {
     const runtime = this.runtime(conversationId);
     runtime.stoppedBeforeItsFirstTurn = true;
+    runtime.firstMessageForWorktree = undefined;
+    if (runtime.persistedFirstMessageId) {
+      const id = runtime.persistedFirstMessageId;
+      runtime.persistedFirstMessageId = undefined;
+      const kept = runtime.queuedMessages.filter((message) => message.id !== id);
+      if (kept.length !== runtime.queuedMessages.length) this.setQueue(conversationId, runtime, kept);
+    }
     if (runtime.setupCommandId) this.commands.stop(runtime.setupCommandId);
   }
 
@@ -5169,6 +5181,7 @@ export class ConversationService {
       };
       this.setQueue(conversationId, runtime, [message, ...runtime.queuedMessages]);
       runtime.firstMessageForWorktree = undefined;
+      runtime.persistedFirstMessageId = message.id;
       stillToContinue.add(conversationId);
     }
     const stoppedTurns = [...stillToContinue];
@@ -5595,6 +5608,7 @@ export class ConversationService {
     await this.keepToRoomPreset(conversationId, created.sessionId);
     await this.keepToRoomAgentModel(conversationId, created.sessionId);
     runtime.startChoices = undefined;
+    this.store.setStartChoices(conversationId, null);
     if (isFirstSession && !conversation.sideChatOf && !this.sandboxOf(conversation)) this.offerNewerAgent(conversationId, harness).catch(() => {});
     return created.sessionId;
   }
@@ -6145,7 +6159,7 @@ export class ConversationService {
   ) {
     const { id } = conversation;
     const test = this.onUsersOwnSetup(conversation) ? this.config.testModelOverride : {};
-    const chosen = this.runtime(id).startChoices ?? {};
+    const chosen = this.runtime(id).startChoices ?? this.store.startChoicesOf(id) ?? {};
     const holdUntil = Date.now() + this.startChoicesTimeoutMs;
     await this.restoreConfigChoices(id, sessionId, toRestore.filter(({ category }) => category === "model"));
     if (applyingProfile) await this.applyProfileModel(id, sessionId, holdUntil);

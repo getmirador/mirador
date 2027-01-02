@@ -7,7 +7,7 @@ import { chmodSync, existsSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { APP_RECENT_FILES, isPluginUpdateMode, pluginNamesIn, pluginWorkspaceDefaultsIn, workspacePluginsIn, type AppRecentFile, type AppStorageItems, type PluginUpdateMode, type TakenBackBecause, type WorkspacePluginDefault } from "../shared/apps.ts";
 import type { AvailableCommand, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable";
-import type { ConversationKind, PlanQuotaSample, PlanQuotaWindowKind } from "../shared/canvas-plugins.ts";
+import type { ConversationChoices, ConversationKind, PlanQuotaSample, PlanQuotaWindowKind } from "../shared/canvas-plugins.ts";
 import type { AntigravityQuotaGroup } from "./antigravity-quotas.ts";
 import type {
   AdoptMode,
@@ -521,6 +521,7 @@ const addedColumns = [
   { table: "rooms", column: "started_from_in_room", definition: "INTEGER NOT NULL DEFAULT 0" },
   { table: "machines", column: "position", definition: "INTEGER" },
   { table: "conversations", column: "computer_yolo", definition: "INTEGER NOT NULL DEFAULT 0" },
+  { table: "conversations", column: "start_choices", definition: "TEXT" },
 ];
 
 /** An external session being continued or forked until `loadSession` finishes replaying it into the conversation. */
@@ -2067,6 +2068,25 @@ export class Store {
 
   setPendingAdoption(conversationId: string, adoption: PendingSessionAdoption | null) {
     this.db.query("UPDATE conversations SET pending_adoption = ? WHERE id = ?").run(adoption ? JSON.stringify(adoption) : null, conversationId);
+  }
+
+  /** Model/effort choices picked for a new conversation's first session, kept across restart until that session opens. */
+  startChoicesOf(conversationId: string): ConversationChoices | null {
+    const row = this.db.query("SELECT start_choices FROM conversations WHERE id = ?").get(conversationId) as { start_choices: string | null } | null;
+    if (!row?.start_choices) return null;
+    try {
+      const parsed = JSON.parse(row.start_choices) as Partial<ConversationChoices>;
+      const model = typeof parsed.model === "string" ? parsed.model : undefined;
+      const effort = typeof parsed.effort === "string" ? parsed.effort : undefined;
+      return model || effort ? { ...(model && { model }), ...(effort && { effort }) } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  setStartChoices(conversationId: string, choices: ConversationChoices | null) {
+    const stored = choices && (choices.model || choices.effort) ? JSON.stringify({ ...(choices.model && { model: choices.model }), ...(choices.effort && { effort: choices.effort }) }) : null;
+    this.db.query("UPDATE conversations SET start_choices = ? WHERE id = ?").run(stored, conversationId);
   }
 
   /** The seq of the failure that left the session before the current one without a record: the current one began without the conversation up to it. */
