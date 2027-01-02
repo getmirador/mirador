@@ -278,6 +278,7 @@ test("a sandboxed workspace's conversation moved to a profile that can't run in 
 
   await conversations.send(conversation.id, "go");
 
+  await until(() => turnFailure(conversation.id) !== undefined);
   const refused = turnFailure(conversation.id)?.problem;
   expect(refused).toEqual({ code: "workspace-sandbox-not-ready", why: { kind: "blocked", blocker: { kind: "agent-signs-in-elsewhere", agent: "Subscriber", how: "subscription", profileId: "subscriber" } } });
   expect(englishProblem(refused!)).toEndWith("Pick a profile that can run there, or turn the sandbox off for this workspace.");

@@ -75,7 +75,7 @@ function agentOf(harness: HarnessId, name: string) {
   return Object.assign(agent, { process });
 }
 
-type TestProfile = { id: string; harness?: HarnessId; folder?: string; fallback?: UsageLimitFallback };
+type TestProfile = { id: string; harness?: HarnessId; folder?: string; fallback?: UsageLimitFallback; model?: string };
 
 const asks = (profileId: string): UsageLimitFallback => ({ profileId, withoutAsking: false });
 const withoutAsking = (profileId: string): UsageLimitFallback => ({ profileId, withoutAsking: true });
@@ -84,14 +84,14 @@ function serviceOn(profiles: TestProfile[]) {
   const store = new Store(":memory:");
   const project = join(scratch, `project-${crypto.randomUUID()}`);
   mkdirSync(project);
-  profiles.forEach(({ id, harness = "claude", folder = "shared", fallback }) =>
+  profiles.forEach(({ id, harness = "claude", folder = "shared", fallback, model = null }) =>
     store.saveProfile({
       id,
       name: id,
       harness,
       environment: `CLAUDE_CONFIG_DIR=${join(scratch, folder)}\nAGY_PATH=${join(scratch, "no-agy")}`,
       prelaunch: "",
-      model: null,
+      model,
       mode: null,
       effort: null,
       bypassPermissions: false,
@@ -625,7 +625,7 @@ type Pick = (conversations: ConversationService, id: string) => Promise<unknown>
 const onto = (profileId: string): Pick => (conversations, id) => conversations.setProfile(id, profileId);
 const goingOnWith = (profileId: string): Pick => (conversations, id) => conversations.continueOnProfile(id, profileId);
 
-/** Where the conversation, a message queued behind its first turn, ends up when the picks come at once: each waits for the one before to open. */
+/** Where the conversation, a message queued behind its first turn, ends up when the picks come at once. */
 async function pickedAtOnce(stoppedBy: "its limit" | "the first pick", picks: Pick[], { cantStart }: { cantStart?: "third" } = {}) {
   const harness = stoppedBy === "its limit" ? "claude" : "opencode";
   const { conversations, agents, launch, userMessages } = serviceOn([{ id: "work", harness, fallback: asks("spare") }, { id: "spare", harness }, { id: "third", harness }]);
@@ -667,6 +667,320 @@ test("a turn the first of several profiles picked at once cut short goes on once
   expect(await pickedAtOnce("the first pick", [onto("spare"), onto("third")])).toEqual(onceOnThird);
   expect(await pickedAtOnce("the first pick", [onto("spare"), onto("spare")])).toEqual(onceOnSpare);
   expect(await pickedAtOnce("the first pick", [onto("spare"), onto("a deleted profile")])).toEqual(onceOnSpare);
+});
+
+test("picks queued behind an opening session skip the intermediate profiles and send on the last one", async () => {
+  const { conversations, agents, launch, store } = serviceOn([{ id: "work" }, { id: "spare" }, { id: "third" }]);
+  const { id } = conversations.create("w1", launch);
+  const first = conversations.setProfile(id, "spare");
+  const last = conversations.setProfile(id, "third");
+  await conversations.send(id, "after the picks", []);
+  await Promise.all([first, last]);
+  await until(() => conversations.get(id).status === "idle");
+  expect(store.listEvents(id).flatMap(({ event }) => event.type === "profile-changed" ? [event.profileName] : [])).toEqual(["third"]);
+  expect(agents.map((agent) => agent.prompts)).toEqual([[], [], [["after the picks"]]]);
+});
+
+test("a new pick can leave an unanswered new session behind and closes it when it arrives", async () => {
+  const { conversations, agents, launch } = serviceOn([{ id: "work" }, { id: "spare" }, { id: "third" }]);
+  const spare = agents[1]!.process;
+  const asked = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  spare.newSession = async () => {
+    asked.resolve();
+    await answer.promise;
+    return { sessionId: "late", configOptions: [] };
+  };
+  const closed: string[] = [];
+  spare.closeSession = async (id?: string) => void closed.push(id!);
+  const { id } = conversations.create("w1", launch);
+  await conversations.setProfile(id, "spare");
+  await asked.promise;
+  try {
+    const switched = conversations.setProfile(id, "third");
+    await until(() => conversations.get(id).profileId === "third" && conversations.get(id).status === "idle", 2_000);
+    await switched;
+  } finally {
+    answer.resolve();
+  }
+  await until(() => closed.length > 0);
+  expect(closed).toEqual(["late"]);
+  expect(conversations.get(id)).toMatchObject({ profileId: "third", acpSessionId: "third-session-1", status: "idle" });
+});
+
+/** Opens the next new session of the agent only once let, so that picks can come while it opens. */
+function holdsNewSessions(agent: { process: { newSession: () => Promise<{ sessionId: string; configOptions: never[] }> } }) {
+  const held = Promise.withResolvers<void>();
+  const asked = Promise.withResolvers<void>();
+  const openNow = agent.process.newSession;
+  agent.process.newSession = async () => {
+    asked.resolve();
+    await held.promise;
+    return openNow();
+  };
+  return { asked: asked.promise, answer: held.resolve };
+}
+
+/** As from the page, where each pick is a message of its own. */
+const betweenPicks = () => Bun.sleep(5);
+
+test("going back to the profile that still opens ends up open on it, whatever was picked in between", async () => {
+  for (const opening of ["waits for the session left to close", "waits for its new session"] as const) {
+    for (const pause of [betweenPicks, async () => {}]) {
+      const { conversations, agents, launch } = serviceOn([{ id: "work" }, { id: "spare" }, { id: "third" }]);
+      const { id } = conversations.create("w1", launch);
+      await until(() => conversations.get(id).status === "idle");
+      const closing = Promise.withResolvers<void>();
+      if (opening === "waits for the session left to close") agents[0]!.process.closeSession = () => closing.promise;
+      const spare = holdsNewSessions(agents[1]!);
+      await conversations.setProfile(id, "spare");
+      if (opening === "waits for its new session") await spare.asked;
+      const picks = [conversations.setProfile(id, "third")];
+      await pause();
+      picks.push(conversations.setProfile(id, "spare"));
+      await pause();
+      closing.resolve();
+      spare.answer();
+      await Promise.all(picks);
+      await until(() => conversations.get(id).status === "idle", 2_000);
+      expect(conversations.get(id).profileId).toBe("spare");
+      await conversations.send(id, "hello", []);
+      expect(agents.map(({ prompts }) => prompts)).toEqual([[], [["hello"]], []]);
+    }
+  }
+});
+
+test("a profile picked twice while its session goes unanswered can still be left behind", async () => {
+  const { conversations, agents, launch } = serviceOn([{ id: "work" }, { id: "spare" }, { id: "third" }]);
+  const { id } = conversations.create("w1", launch);
+  await until(() => conversations.get(id).status === "idle");
+  const spare = holdsNewSessions(agents[1]!);
+  await conversations.setProfile(id, "spare");
+  await spare.asked;
+  const again = conversations.setProfile(id, "spare");
+  await betweenPicks();
+  const last = conversations.setProfile(id, "third");
+  try {
+    await until(() => conversations.get(id).profileId === "third" && conversations.get(id).status === "idle", 2_000);
+  } finally {
+    spare.answer();
+  }
+  await Promise.all([again, last]);
+});
+
+test("a pick that fails once it left an opening session behind opens the profile the conversation stays on", async () => {
+  const { conversations, agents, launch } = serviceOn([{ id: "work" }, { id: "spare" }, { id: "third" }]);
+  const { id } = conversations.create("w1", launch);
+  await until(() => conversations.get(id).status === "idle");
+  const spare = holdsNewSessions(agents[1]!);
+  await conversations.setProfile(id, "spare");
+  await spare.asked;
+  const internals = conversations as unknown as { sessionStoreOf: () => string | null };
+  const sessionStoreOf = internals.sessionStoreOf;
+  internals.sessionStoreOf = () => {
+    internals.sessionStoreOf = sessionStoreOf;
+    throw new Error("its folder can't be read");
+  };
+  await expect(conversations.setProfile(id, "third")).rejects.toThrow("its folder can't be read");
+  spare.answer();
+  await until(() => conversations.get(id).status === "idle", 2_000);
+  expect(conversations.get(id).profileId).toBe("spare");
+});
+
+test("a message sent while a picked profile opens goes only to the one picked last", async () => {
+  const { conversations, agents, launch, userMessages } = serviceOn([{ id: "work" }, { id: "spare" }, { id: "third" }]);
+  const { id } = conversations.create("w1", launch);
+  await until(() => conversations.get(id).status === "idle");
+  const spare = holdsNewSessions(agents[1]!);
+  await conversations.setProfile(id, "spare");
+  await spare.asked;
+  await conversations.send(id, "hello", []);
+  await conversations.send(id, "and again", []);
+  await conversations.setProfile(id, "third");
+  await until(() => agents[2]!.prompts.length === 2 && conversations.get(id).status === "idle", 2_000);
+  spare.answer();
+  await settled();
+  expect(agents.map(({ prompts }) => prompts)).toEqual([[], [], [["hello"], ["and again"]]]);
+  expect(userMessages(id)).toEqual(["hello", "and again"]);
+});
+
+test("a model chosen on a profile that is left before it opened is dropped without an error", async () => {
+  const { conversations, agents, launch } = serviceOn([{ id: "work" }, { id: "spare" }, { id: "third" }]);
+  const { id } = conversations.create("w1", launch);
+  await until(() => conversations.get(id).status === "idle");
+  const spare = holdsNewSessions(agents[1]!);
+  await conversations.setProfile(id, "spare");
+  await spare.asked;
+  const chosen = conversations.setConfigOption(id, "model", "opus");
+  await conversations.setProfile(id, "third");
+  await chosen;
+  spare.answer();
+  await until(() => conversations.get(id).status === "idle", 2_000);
+  expect(conversations.get(id).profileId).toBe("third");
+});
+
+const turnEnds = (store: Store, id: string) => store.listEvents(id).flatMap(({ event }) => (event.type === "turn-end" ? [event.stopReason] : []));
+
+test("Stop pressed while a picked profile opens stops the message sent meanwhile, and only that one", async () => {
+  const { conversations, agents, launch, store } = serviceOn([{ id: "work", harness: "opencode" }, { id: "spare", harness: "opencode" }]);
+  const { id } = conversations.create("w1", launch);
+  await until(() => conversations.get(id).status === "idle");
+  const spare = agents[1]!;
+  const opening = holdsNewSessions(spare);
+  spare.worksUntilStopped = true;
+  await conversations.setProfile(id, "spare");
+  await opening.asked;
+  await conversations.send(id, "hello", []);
+  await conversations.cancel(id);
+  await conversations.send(id, "and again", []);
+  opening.answer();
+  await until(() => spare.prompts.length === 2, 2_000);
+  expect(turnEnds(store, id)).toEqual(["cancelled"]);
+  expect(conversations.get(id).status).toBe("running");
+  await conversations.cancel(id);
+  await until(() => conversations.get(id).status === "idle", 2_000);
+  expect(spare.prompts).toEqual([["hello"], ["and again"]]);
+});
+
+test("Stop pressed while a picked profile opens does nothing to a message sent after it", async () => {
+  const { conversations, agents, launch, store } = serviceOn([{ id: "work" }, { id: "spare" }]);
+  const { id } = conversations.create("w1", launch);
+  await until(() => conversations.get(id).status === "idle");
+  const opening = holdsNewSessions(agents[1]!);
+  await conversations.setProfile(id, "spare");
+  await opening.asked;
+  await conversations.cancel(id);
+  await conversations.send(id, "hello", []);
+  opening.answer();
+  await until(() => agents[1]!.prompts.length === 1 && conversations.get(id).status === "idle", 2_000);
+  expect(turnEnds(store, id)).toEqual(["end_turn"]);
+});
+
+/** Its sessions offer two models, and it answers the change to another only once let. */
+function holdsModelChanges(agent: { process: object }) {
+  const models = (currentValue: string) => [
+    { id: "model", name: "Model", category: "model" as const, type: "select" as const, currentValue, options: ["small", "large"].map((value) => ({ value, name: value })) },
+  ];
+  const held = Promise.withResolvers<void>();
+  const closed: string[] = [];
+  const changes: string[] = [];
+  let sessions = 0;
+  Object.assign(agent.process, {
+    newSession: async () => ({ sessionId: `slow-session-${++sessions}`, configOptions: models("small") }),
+    resumeSession: async () => ({ configOptions: models("small") }),
+    setConfigOption: async (sessionId: string, _configId: string, value: string) => {
+      changes.push(`${sessionId} ${value}`);
+      await held.promise;
+      return { configOptions: models(value) };
+    },
+    closeSession: async (sessionId: string) => void closed.push(sessionId),
+  });
+  return { changes, closed, answer: held.resolve };
+}
+
+test("a new pick doesn't wait for the one before to take its profile's model", async () => {
+  for (const before of ["a new session", "a session it resumes"] as const) {
+    const { conversations, agents, launch, store } = serviceOn([{ id: "work" }, { id: "spare", model: "large" }, { id: "third" }]);
+    const { id } = conversations.create("w1", launch);
+    await until(() => conversations.get(id).status === "idle");
+    if (before === "a session it resumes") await conversations.send(id, "hello", []);
+    const spare = holdsModelChanges(agents[1]!);
+    await conversations.setProfile(id, "spare");
+    await until(() => spare.changes.length === 1);
+    await conversations.send(id, "after the picks", []);
+    const session = conversations.get(id).acpSessionId!;
+    await conversations.setProfile(id, "third");
+    await until(() => agents[2]!.prompts.length === 1 && conversations.get(id).status === "idle", 2_000);
+    expect(spare.closed).toEqual([session]);
+    spare.answer();
+    await settled();
+    expect(conversations.get(id)).toMatchObject({ profileId: "third", configOptions: [] });
+    expect(agents[1]!.prompts).toEqual([]);
+    expect(store.listEvents(id).filter(({ event }) => event.type === "error")).toEqual([]);
+  }
+});
+
+test("going back to a profile left while it took its model opens it on that model before the message goes out", async () => {
+  const { conversations, agents, launch } = serviceOn([{ id: "work" }, { id: "spare", model: "large" }, { id: "third" }]);
+  const { id } = conversations.create("w1", launch);
+  await until(() => conversations.get(id).status === "idle");
+  const spare = holdsModelChanges(agents[1]!);
+  await conversations.setProfile(id, "spare");
+  await until(() => spare.changes.length === 1);
+  const picks = [conversations.setProfile(id, "third"), conversations.setProfile(id, "spare")];
+  await conversations.send(id, "hello", []);
+  await Promise.all(picks);
+  await until(() => spare.changes.length === 2, 2_000);
+  expect(agents[1]!.prompts).toEqual([]);
+  spare.answer();
+  await until(() => agents[1]!.prompts.length === 1 && conversations.get(id).status === "idle", 2_000);
+  expect(spare.closed).toEqual(["slow-session-1"]);
+  expect(spare.changes).toEqual(["slow-session-1 large", "slow-session-2 large"]);
+  expect(conversations.get(id)).toMatchObject({ profileId: "spare", acpSessionId: "slow-session-2", configOptions: [{ currentValue: "large" }] });
+});
+
+test("a pick made while the fallback takes its model takes the stopped turn along at once", async () => {
+  const { conversations, agents, launch, userMessages } = serviceOn([{ id: "work", fallback: asks("spare") }, { id: "spare", folder: "another", model: "large" }, { id: "third" }]);
+  agents[0]!.limitedUntil = resetIn(2);
+  const spare = holdsModelChanges(agents[1]!);
+  const { id } = conversations.create("w1", launch);
+  await conversations.send(id, "plan the parser", []);
+  await conversations.continueOnProfile(id, "spare");
+  await until(() => spare.changes.length === 1);
+  await conversations.setProfile(id, "third");
+  await until(() => agents[2]!.prompts.length === 1 && conversations.get(id).status === "idle", 2_000);
+  spare.answer();
+  await settled();
+  expect(conversations.get(id)).toMatchObject({ profileId: "third", usageLimit: null });
+  expect(agents[1]!.prompts).toEqual([]);
+  expect(userMessages(id)).toHaveLength(2);
+});
+
+test("a conversation deleted while two picks wait leaves nothing behind", async () => {
+  const { conversations, launch } = serviceOn([{ id: "work" }, { id: "spare" }, { id: "third" }]);
+  const { runtimes } = conversations as unknown as { runtimes: Map<string, unknown> };
+  const { id } = conversations.create("w1", launch);
+  const picks = [conversations.setProfile(id, "spare")];
+  await betweenPicks();
+  picks.push(conversations.setProfile(id, "third"));
+  const ended = Promise.allSettled(picks);
+  await betweenPicks();
+  conversations.delete(id);
+  await ended;
+  await settled();
+  expect(runtimes.has(id)).toBe(false);
+});
+
+test("the agent hears of a restart only from a switch that moved it, with what the turn cut short had under way", async () => {
+  const cutShortThenPicked = async (last: string) => {
+    const { conversations, agents, launch } = serviceOn([{ id: "work", harness: "opencode" }, { id: "spare", harness: "opencode" }, { id: "third", harness: "opencode" }]);
+    const internals = conversations as unknown as { runtimes: Map<string, { running: boolean; turn?: { ranCommand?: boolean } }> };
+    const work = agents[0]!;
+    work.worksUntilStopped = true;
+    const stop = work.process.cancel;
+    const stopping = Promise.withResolvers<void>();
+    work.process.cancel = async () => {
+      await stopping.promise;
+      stop();
+      work.worksUntilStopped = false;
+    };
+    const { id } = conversations.create("w1", launch);
+    void conversations.send(id, "start the server", []).catch(() => {});
+    await until(() => work.prompts.length === 1);
+    internals.runtimes.get(id)!.turn!.ranCommand = true;
+    const picks = [conversations.setProfile(id, "spare")];
+    await betweenPicks();
+    picks.push(conversations.setProfile(id, last));
+    await betweenPicks();
+    stopping.resolve();
+    await Promise.all(picks);
+    const agent = last === "work" ? work : agents[2]!;
+    const turnsBefore = last === "work" ? 1 : 0;
+    await until(() => agent.prompts.length === turnsBefore + 1 && conversations.get(id).status === "idle", 2_000);
+    return agent.prompts.at(-1)!.join("\n");
+  };
+  expect(await cutShortThenPicked("work")).toBe(CONTINUE);
+  expect(await cutShortThenPicked("third")).toContain("<mirador-restart>");
 });
 
 test("a turn goes on after a later pick even when the session the first pick was opening is let go of", async () => {

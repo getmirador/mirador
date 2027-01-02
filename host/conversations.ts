@@ -421,7 +421,49 @@ interface StoppedTurnContinued {
 }
 
 /** What goes on once a profile switch is through: the turn it cut short in that session, or the stopped turn it was asked to continue. */
-type TurnToTakeUp = { cutShortIn: string | null } | { continuing: StoppedTurnContinued };
+type TurnToTakeUp = { cutShortIn: string | null; underWay: RestartBackgroundContext | null } | { continuing: StoppedTurnContinued };
+
+const LEFT_BEHIND = Symbol("left behind");
+
+/**
+ * Only a start, a brand new session or the choices an open session takes can be left behind. A resume or load may own
+ * the very session the next profile needs.
+ */
+class ProfileOpening {
+  /** Set once the session is open and only its choices are left to take. */
+  sessionId?: string;
+  private skipped = Promise.withResolvers<typeof LEFT_BEHIND>();
+  isLeft = false;
+
+  /** With `mustOpen`, only the choices can be left behind. */
+  constructor(private readonly mustOpen: boolean) {}
+
+  skip() {
+    this.isLeft = true;
+    this.skipped.resolve(LEFT_BEHIND);
+  }
+
+  /** The profile was picked again. What the skip ended already is opened anew once the switches are through. */
+  keep() {
+    if (!this.isLeft) return;
+    this.isLeft = false;
+    this.skipped = Promise.withResolvers<typeof LEFT_BEHIND>();
+  }
+
+  async waitFor<T>(begin: () => Promise<T>, discard?: (late: T) => Promise<void>): Promise<T> {
+    if (this.mustOpen && this.sessionId === undefined) return begin();
+    if (this.isLeft) throw new ProfileSuperseded();
+    const begun = begin();
+    const result = await Promise.race([begun, this.skipped.promise]);
+    if (result !== LEFT_BEHIND) return result;
+    void begun.then(discard).catch(() => {});
+    throw new ProfileSuperseded();
+  }
+}
+
+class ProfileSuperseded extends Error {
+  override message = "The conversation moved to another profile before this one's session opened.";
+}
 
 /** Antigravity has no native ACP steering, so Mirador cancels between steps and immediately sends queued steer messages in the next turn. */
 export const steersBetweenStepsByCancel = (harness: HarnessId) => harness === "antigravity";
@@ -445,6 +487,8 @@ interface PromptStart {
   extraMessages?: QueuedMessage[];
   /** Starts the steered continuation turn without emitting a second turn-started activity event or TurnListener turnStarted. */
   continuedFromSteer?: boolean;
+  /** Stopped while it waited in the queue, so the agent hears of the message but doesn't work on it. */
+  stoppedInQueue?: boolean;
   /** The original turn's first user-message seq when continuing a cancel-steered turn, so TurnListener hears one turn. */
   continuedTurnSeq?: number;
   /** The brought task the original turn is working on, kept in hand without stamping it onto the steered user-message event. */
@@ -569,6 +613,11 @@ interface Runtime {
   /** The latest profile switch; the next one starts after it. */
   profileSwitch?: Promise<void>;
   profileSwitchesAsked: number;
+  openingProfile?: ProfileOpening;
+  /** A newer pick left the session of the conversation's profile unopened, so unless that pick opens its own, this one opens after all. */
+  leftUnopened?: boolean;
+  /** The message first in the queue when Stop was pressed while a picked profile opened. */
+  stoppedMessageId?: string;
   /** Left by a profile switch that a newer one was asked for behind, which takes it up on the profile it ends on. */
   leftToTakeUp?: TurnToTakeUp;
   pendingPermissions: Map<string, PendingPermission>;
@@ -3077,15 +3126,30 @@ export class ConversationService {
    * the agent's sessions in another folder in a fresh session of its own; either hears the conversation so far as text
    * with its next message.
    */
-  setProfile(conversationId: string, profileId: string, continuing?: StoppedTurnContinued) {
+  async setProfile(conversationId: string, profileId: string, continuing?: StoppedTurnContinued) {
     const runtime = this.runtime(conversationId);
+    // A refused pick must leave the last valid one in place.
+    if (runtime.profileSwitch || runtime.openingProfile) profileToLaunch(this.store, { harness: this.agentToSwitchTo(conversationId, profileId), profileId });
+    if (this.get(conversationId).profileId === profileId) runtime.openingProfile?.keep();
+    else if (!runtime.running) runtime.openingProfile?.skip();
     if (!continuing) this.dropDecision(runtime);
     const asked = ++runtime.profileSwitchesAsked;
     const isLatest = () => runtime.profileSwitchesAsked === asked;
     const switched = (runtime.profileSwitch ?? Promise.resolve())
-      .then(() => this.switchProfile(conversationId, profileId, isLatest, continuing))
+      .then(() => this.switchProfile(conversationId, runtime, profileId, isLatest, continuing))
       .finally(() => {
-        if (isLatest()) this.takeUpWhatIsLeft(conversationId, runtime);
+        if (!isLatest()) return;
+        runtime.profileSwitch = undefined;
+        if (runtime.leftUnopened && this.store.hasConversation(conversationId)) {
+          const { leftToTakeUp } = runtime;
+          runtime.leftToTakeUp = undefined;
+          const conversation = this.get(conversationId);
+          const released = this.releaseSession(conversationId, runtime, conversation.acpSessionId);
+          if (!this.agentHasRecorded(conversationId)) this.save({ ...conversation, acpSessionId: null });
+          return this.openOnItsProfile(conversationId, runtime, leftToTakeUp, isLatest, { released });
+        }
+        this.takeUpWhatIsLeft(conversationId, runtime);
+        this.sendNextQueuedMessage(conversationId);
       });
     runtime.profileSwitch = switched.catch(() => {});
     return switched;
@@ -3105,7 +3169,7 @@ export class ConversationService {
   private leaveToLaterSwitches(conversationId: string, runtime: Runtime, turn: TurnToTakeUp) {
     runtime.leftToTakeUp = turn;
     const asked = runtime.profileSwitchesAsked;
-    void runtime.profileSwitch?.then(() => {
+    void (runtime.profileSwitch ?? Promise.resolve()).then(() => {
       if (runtime.profileSwitchesAsked === asked) this.takeUpWhatIsLeft(conversationId, runtime);
     });
   }
@@ -3116,9 +3180,10 @@ export class ConversationService {
     this.goOnWithStoppedTurn(conversationId, turn.continuing);
   }
 
-  private async switchProfile(conversationId: string, profileId: string, isLatest: () => boolean, continuing?: StoppedTurnContinued) {
-    const runtime = this.runtime(conversationId);
+  private async switchProfile(conversationId: string, runtime: Runtime, profileId: string, isLatest: () => boolean, continuing?: StoppedTurnContinued) {
+    if (!isLatest() && !continuing) return;
     await runtime.sessionId?.catch(() => {});
+    if (!isLatest() && !continuing) return;
     if (this.get(conversationId).profileId === profileId) {
       if (!continuing) return;
       runtime.leftToTakeUp = { continuing };
@@ -3148,9 +3213,16 @@ export class ConversationService {
         throw error;
       });
     }
-    if (restartSnapshot) runtime.restartContext = mergeRestartBackgroundContext(runtime.restartContext, restartSnapshot);
     const conversation = this.get(conversationId);
-    const turnToTakeUp = interrupted ? { cutShortIn: conversation.acpSessionId } : continuing ? { continuing } : leftToTakeUp;
+    const turnToTakeUp = interrupted ? { cutShortIn: conversation.acpSessionId, underWay: restartSnapshot } : continuing ? { continuing } : leftToTakeUp;
+    if (!isLatest() && !continuing) {
+      runtime.leftToTakeUp = turnToTakeUp;
+      return;
+    }
+    const cutShortUnderWay = turnToTakeUp && "cutShortIn" in turnToTakeUp ? turnToTakeUp.underWay : null;
+    for (const underWay of [cutShortUnderWay, restartSnapshot]) {
+      if (underWay) runtime.restartContext = mergeRestartBackgroundContext(runtime.restartContext, underWay);
+    }
     const released = this.releaseSession(conversationId, runtime, conversation.acpSessionId);
     this.stopDedicatedHarness(conversation.profileId, conversationId);
     if (beginsANewSession) {
@@ -3180,14 +3252,34 @@ export class ConversationService {
       ...(continuing?.automatically && runtime.usageLimit && { atUsageLimit: { resetsAt: runtime.usageLimit.wait.resetsAt } }),
       ...(continuing?.automatically && continuing.errorSeq !== undefined && { afterProviderError: true as const }),
     });
+    this.openOnItsProfile(conversationId, runtime, turnToTakeUp, isLatest, {
+      released,
+      ...(continuing && { couldNotGoOn: (error) => this.returnToLeftProfile(conversation, { profile, movedSeq }, error) }),
+    });
+  }
+
+  /** Opens the session of the profile the conversation is on now, then goes on with the turn that waits for it and with the queue. */
+  private openOnItsProfile(
+    conversationId: string,
+    runtime: Runtime,
+    turnToTakeUp: TurnToTakeUp | undefined,
+    isLatest: () => boolean,
+    { released, couldNotGoOn }: { released?: Promise<void>; couldNotGoOn?: (error: unknown) => void } = {},
+  ) {
+    // Whether a fallback's session opens decides if the stopped turn goes on, wherever the conversation ends up.
+    const opening = new ProfileOpening(couldNotGoOn !== undefined);
+    if (!isLatest()) opening.skip();
+    runtime.openingProfile = opening;
+    runtime.leftUnopened = false;
     this.ensureSession(conversationId, async () => {
       this.setBusy(conversationId, "switching-profile");
       await released;
-      const sessionId = await this.openSession(conversationId, { applyProfile: true });
+      const sessionId = await this.openSession(conversationId, { applyProfile: true, opening });
       this.setStatus(conversationId, "idle");
       return sessionId;
     })
       .then(() => {
+        if (runtime.openingProfile === opening) runtime.openingProfile = undefined;
         if (runtime.running) {
           runtime.holdingQueue = false;
           return;
@@ -3198,11 +3290,16 @@ export class ConversationService {
         this.sendNextQueuedMessage(conversationId);
       })
       .catch((error: unknown) => {
+        if (runtime.openingProfile === opening) runtime.openingProfile = undefined;
+        if (error instanceof ProfileSuperseded) {
+          if (turnToTakeUp) this.leaveToLaterSwitches(conversationId, runtime, turnToTakeUp);
+          return;
+        }
         runtime.holdingQueue = false;
         if (turnToTakeUp && "cutShortIn" in turnToTakeUp) {
           this.deliverOwedReply(conversationId, "failed", error);
           this.broughtTasks.settleLost(conversationId);
-        } else if (continuing) this.returnToLeftProfile(conversation, { profile, movedSeq }, error);
+        } else couldNotGoOn?.(error);
         this.sendNextQueuedMessage(conversationId);
       });
   }
@@ -3415,7 +3512,12 @@ export class ConversationService {
 
   async setConfigOption(conversationId: string, configId: string, value: ConfigValue) {
     this.assertModeAllowed(this.get(conversationId), configId, value);
-    const sessionId = await this.ensureSession(conversationId);
+    const sessionId = await this.ensureSession(conversationId).catch((error: unknown) => {
+      if (error instanceof ProfileSuperseded) return null;
+      throw error;
+    });
+    // The choice was for a profile the conversation has left since.
+    if (sessionId === null) return;
     const conversation = this.get(conversationId);
     this.assertModeAllowed(conversation, configId, value);
     const response = await this.harnessFor(conversation).setConfigOption(sessionId, configId, value);
@@ -3589,7 +3691,7 @@ export class ConversationService {
   async prompt(
     conversationId: string,
     text: string,
-    { imageIds = [], authorId, fromScript = false, fromMirador = false, fromPlugin, roomMessageId, broughtTaskId, writtenAt, answersQuestion, continuesTurn = false, startsTurn = false, extraMessages = [], continuedFromSteer = false, continuedTurnSeq, continuedTaskId }: PromptStart = {},
+    { imageIds = [], authorId, fromScript = false, fromMirador = false, fromPlugin, roomMessageId, broughtTaskId, writtenAt, answersQuestion, continuesTurn = false, startsTurn = false, extraMessages = [], continuedFromSteer = false, stoppedInQueue = false, continuedTurnSeq, continuedTaskId }: PromptStart = {},
   ) {
     const runtime = this.runtime(conversationId);
     this.promptCacheKeepAlive.disarm(conversationId);
@@ -3610,7 +3712,7 @@ export class ConversationService {
     let endTurn = () => {};
     runtime.turnEnded = new Promise((resolve) => (endTurn = resolve));
     const activeBroughtTaskId = broughtTaskId ?? continuedTaskId;
-    const turn: TurnInProgress = { steered: [], ended: false, beganAt: Date.now(), lastReplyMessageId: null, awaitedUser: false, fromScript, reply: "", lastMessage: "", lastChunk: "", toolCalls: [], ...(activeBroughtTaskId && { broughtTaskId: activeBroughtTaskId }) };
+    const turn: TurnInProgress = { steered: [], ended: false, beganAt: Date.now(), lastReplyMessageId: null, awaitedUser: false, fromScript, reply: "", lastMessage: "", lastChunk: "", toolCalls: [], ...(activeBroughtTaskId && { broughtTaskId: activeBroughtTaskId }), ...(stoppedInQueue && { stoppedBeforePrompt: true }) };
     runtime.turn = turn;
     runtime.openToolCalls.clear();
     this.forgetUnseenTurnEnd(conversationId);
@@ -4687,8 +4789,10 @@ export class ConversationService {
       turn.stoppedToSteer = false;
     }
     this.endComputerWork(conversationId);
-    if (force) return this.forceCancel(conversationId);
     const runtime = this.runtime(conversationId);
+    const waitsOnlyForItsProfile = !runtime.running && !runtime.holdingQueue && (runtime.profileSwitch || runtime.openingProfile);
+    if (waitsOnlyForItsProfile) runtime.stoppedMessageId = runtime.queuedMessages[0]?.id;
+    if (force) return this.forceCancel(conversationId);
     if (runtime.setupCommandId) this.commands.stop(runtime.setupCommandId);
     runtime.pendingPermissions.forEach(({ settle }) => settle(null));
     const conversation = this.get(conversationId);
@@ -5070,6 +5174,12 @@ export class ConversationService {
     const opening: Promise<string> = (this.get(conversationId).worktree ? this.openAfterItsWorktree(conversationId, open) : open()).catch((error) => {
       if (runtime.sessionId && runtime.sessionId !== opening) throw error;
       runtime.sessionId = undefined;
+      if (error instanceof ProfileSuperseded) {
+        // One that is open already is closed by whatever opens next, which needs the process it runs on.
+        if (!runtime.openingProfile?.sessionId) runtime.harness = undefined;
+        runtime.leftUnopened = true;
+        throw error;
+      }
       if (this.store.hasConversation(conversationId)) {
         this.setStatus(conversationId, "error", errorMessage(error), problemOf(error).problem);
       }
@@ -5322,7 +5432,7 @@ export class ConversationService {
     return runtime.harness;
   }
 
-  private async openSession(conversationId: string, { applyProfile = false }: { applyProfile?: boolean } = {}): Promise<string> {
+  private async openSession(conversationId: string, { applyProfile = false, opening }: { applyProfile?: boolean; opening?: ProfileOpening } = {}): Promise<string> {
     const pendingAdoption = this.store.pendingAdoptionOf(conversationId);
     if (pendingAdoption) return this.loadExternalSession(conversationId, pendingAdoption, { applyProfile });
     const runtime = this.runtime(conversationId);
@@ -5330,7 +5440,7 @@ export class ConversationService {
     const isFirstSession = conversation.acpSessionId === null;
     const setupKept = this.keepsSessionSetup(conversation);
     const harness = this.processToOpenOn(conversation);
-    const capabilities = await this.startedFor(conversationId, harness);
+    const capabilities = await this.startedFor(conversationId, harness, opening);
     const sessionRequest = await this.sessionRequest(conversationId);
 
     const canResume = Boolean(capabilities.agentCapabilities?.sessionCapabilities?.resume) && !replaysHistoryOnResume(conversation.harness) && !reopensByLoading(conversation.harness);
@@ -5345,6 +5455,7 @@ export class ConversationService {
           : await this.loadWithoutReplay(harness, conversation.acpSessionId, sessionRequest, replay);
         const resumedOptions = await this.optionsWithRoomsWorkspaceModel(conversation, harness, conversation.acpSessionId, resumed);
         this.bindSession(conversationId, conversation.acpSessionId, resumedOptions);
+        if (opening) opening.sessionId = conversation.acpSessionId;
         if (conversation.sideChatOf && this.owesSideChatBrief(conversationId)) runtime.sideChatHandover ??= this.sideChatHandoverFor(conversation);
         runtime.owesCanvasGuidance = conversation.harness === "vibe" && !holdsCanvasGuidance(replay);
         replay
@@ -5363,6 +5474,7 @@ export class ConversationService {
         await this.keepToRoomAgentModel(conversationId, conversation.acpSessionId);
         return conversation.acpSessionId;
       } catch (reopenError) {
+        if (reopenError instanceof ProfileSuperseded) throw reopenError;
         this.closeSessionIfConversationDeleted(conversationId, harness, conversation.acpSessionId);
         const error = asCodexSessionHeld(reopenError);
         const handsOver = hasBegunSinceCleared(this.store.listOutline(conversationId));
@@ -5374,11 +5486,13 @@ export class ConversationService {
     }
 
     this.forgetContextUsage(conversationId);
-    const created = await harness.newSession(sessionRequest);
+    const create = () => harness.newSession(sessionRequest);
+    const created = await (opening ? opening.waitFor(create, ({ sessionId }) => harness.closeSession(sessionId)) : create());
     this.closeSessionIfConversationDeleted(conversationId, harness, created.sessionId);
     const createdOptions = await this.optionsWithRoomsWorkspaceModel(conversation, harness, created.sessionId, created);
     this.muteNotifier(conversation, created.sessionId);
     this.bindSession(conversationId, created.sessionId, createdOptions);
+    if (opening) opening.sessionId = created.sessionId;
     runtime.owesCanvasGuidance = conversation.harness === "vibe";
     runtime.roomContextLost = Boolean(conversation.roomId) && (!isFirstSession || this.contextClearedBefore(conversationId) || this.startedANewSessionBefore(conversationId));
     const lostSessionFailedAt = failureLeavingNoRecord(this.store.listOutline(conversationId))?.seq ?? null;
@@ -5680,7 +5794,9 @@ export class ConversationService {
     const folders = sandbox?.folders ?? [];
     const additionalDirectories = folders.length > 0 && (await this.currentProcessOf(conversation)?.takesAdditionalDirectories()) ? folders.map(({ path }) => path) : [];
     const kept = await this.claudeSettingsKept(conversation, settingSourcesLeftOut(claudeSetup, withoutUserSettings), cwd);
-    this.runtime(conversationId).settingsDisableBackgroundTasks =
+    // A conversation deleted while its session opens has no runtime to update.
+    const runtime = this.runtimes.get(conversationId);
+    const settingsDisableBackgroundTasks =
       conversation.harness === "claude"
         ? await backgroundTasksDisabledInSettings(
             this.claudeConfigDirOf(conversation),
@@ -5689,6 +5805,7 @@ export class ConversationService {
             this.runsInSandbox(conversation) ? null : undefined,
           )
         : false;
+    if (runtime) runtime.settingsDisableBackgroundTasks = settingsDisableBackgroundTasks;
     return {
       cwd,
       mcpServers: [this.runsInSandbox(conversation) ? this.canvasServerFor(conversationId, sandboxCanvasAddress(conversationId)) : this.canvasServerFor(conversationId)],
@@ -5968,7 +6085,7 @@ export class ConversationService {
     const { harness } = this.runtime(conversationId);
     const offersIt = (options: acp.SessionConfigOption[]) => modelChoiceFor(options, model) !== null;
     if (offersIt(configOptions)) return;
-    const offered = await harness?.optionsOnceOffering(sessionId, configOptions, offersIt);
+    const offered = await this.unlessLeft(conversationId, sessionId, async () => harness?.optionsOnceOffering(sessionId, configOptions, offersIt));
     // Those that came while the session's history was read again were put aside with it.
     if (offered && offersIt(offered) && this.isOnSession(conversationId, sessionId) && !offersIt(this.get(conversationId).configOptions)) {
       this.saveConfigOptions(conversationId, offered);
@@ -6029,9 +6146,15 @@ export class ConversationService {
     await this.waitForAnswer(conversationId, sessionId, change, value, OPTION_ANSWER_TIMEOUT_MS);
   }
 
+  /** What a session just opened waits for, given up once a newer pick leaves its profile. */
+  private unlessLeft<T>(conversationId: string, sessionId: string, wait: () => Promise<T>): Promise<T> {
+    const opening = this.runtime(conversationId).openingProfile;
+    return opening?.sessionId === sessionId ? opening.waitFor(wait) : wait();
+  }
+
   /** An agent that hasn't answered a change within `waitMs` leaves the session slow to answer, and the conversation says so. */
   private async waitForAnswer(conversationId: string, sessionId: string, { current, answered }: OptionChange, value: ConfigValue, waitMs: number) {
-    const answeredInTime = await Promise.race([answered.then(() => true), Bun.sleep(waitMs).then(() => false)]);
+    const answeredInTime = await this.unlessLeft(conversationId, sessionId, () => Promise.race([answered.then(() => true), Bun.sleep(waitMs).then(() => false)]));
     if (answeredInTime) return;
     this.sessionsSlowToAnswer.add(sessionId);
     this.append(
@@ -6049,13 +6172,16 @@ export class ConversationService {
     const current = this.get(conversationId).configOptions.find(({ id }) => id === configId);
     const harness = this.runtime(conversationId).harness;
     if (!current || current.currentValue === value || !harness) return undefined;
+    const opening = this.runtime(conversationId).openingProfile;
+    // The profile picked after one that was left may go on in the same session, on a process of its own.
+    const stillThere = () => this.isOnSession(conversationId, sessionId) && !opening?.isLeft;
     const answered = harness.setConfigOption(sessionId, configId, value).then(
       (response) => {
         this.sessionsSlowToAnswer.delete(sessionId);
-        if (this.isOnSession(conversationId, sessionId)) this.saveConfigOptions(conversationId, response.configOptions);
+        if (stillThere()) this.saveConfigOptions(conversationId, response.configOptions);
       },
       (error) => {
-        if (this.isOnSession(conversationId, sessionId)) this.append(conversationId, problemEvent({ code: "could-not-set-option", option: current.name, value: String(value), ...causeOf(error, errorMessage(error)) }));
+        if (stillThere()) this.append(conversationId, problemEvent({ code: "could-not-set-option", option: current.name, value: String(value), ...causeOf(error, errorMessage(error)) }));
       },
     );
     return { current, answered };
@@ -6224,13 +6350,13 @@ export class ConversationService {
    * The agent's process, started: a conversation waiting for it says meanwhile what a sandbox starting for it waits for,
    * a conversation that joins the wait part-way through too, and goes back to what it was doing once it started.
    */
-  private async startedFor(conversationId: string, harness: HarnessProcess) {
+  private async startedFor(conversationId: string, harness: HarnessProcess, opening?: ProfileOpening) {
     const waiting = this.waitingForProcess.get(harness) ?? new Set<string>();
     this.waitingForProcess.set(harness, waiting.add(conversationId));
     const step = this.sandboxStartSteps.get(harness);
     if (step) this.setBusy(conversationId, step);
     try {
-      return await harness.start();
+      return await (opening ? opening.waitFor(() => harness.start()) : harness.start());
     } finally {
       waiting.delete(conversationId);
       if (waiting.size === 0 && this.waitingForProcess.get(harness) === waiting) this.waitingForProcess.delete(harness);
@@ -7567,7 +7693,7 @@ export class ConversationService {
   }
 
   private whatHoldsQueue(runtime: Runtime, { ignoreSteer = false } = {}) {
-    if (runtime.holdingQueue) return "the queue waits for a profile switch or for a stopped turn to go on";
+    if (runtime.profileSwitch || runtime.openingProfile || runtime.holdingQueue) return "the queue waits for a profile switch or for a stopped turn to go on";
     if (this.stopping) return "the host is stopping";
     if (runtime.waitsForItsWorktree) return "the queue waits for the first message, which goes once the worktree is made";
     if (runtime.usageLimit?.timer !== undefined) return "the queue waits for the usage limit to reset";
@@ -7827,6 +7953,7 @@ export class ConversationService {
       writtenAt: next.writtenAt,
       answersQuestion: next.answersQuestion,
       startsTurn: true,
+      stoppedInQueue: next.id === runtime.stoppedMessageId,
     }).catch(() => {});
     return true;
   }
